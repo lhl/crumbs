@@ -101,8 +101,18 @@ def classify_one(image_path: Path) -> dict:
         data=json.dumps(body).encode(), headers={"Content-Type": "application/json"},
     )
     resp = json.load(urllib.request.urlopen(req, timeout=900))
-    content = resp["choices"][0]["message"]["content"]
-    return {"parsed": normalize_labels(_extract_json(content)), "raw": resp, "content": content}
+    choice = resp["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise ValueError("classification exceeded output token budget")
+    content = choice["message"]["content"] or ""
+    parsed = _extract_json(content)
+    if (not isinstance(parsed, dict) or
+            not all(key in parsed for key in SCHEMA["required"]) or
+            not isinstance(parsed["evidence_types"], list) or
+            not all(isinstance(item, str) for item in parsed["evidence_types"]) or
+            parsed["confidence"] not in SCHEMA["properties"]["confidence"]["enum"]):
+        raise ValueError("invalid classification fields")
+    return {"parsed": normalize_labels(parsed), "raw": resp, "content": content}
 
 
 def classify_all(conn, workers: int = 4) -> dict:

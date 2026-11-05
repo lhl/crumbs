@@ -33,6 +33,13 @@ def glimmer_body(messages, max_tokens: int, schema: dict) -> dict:
     }
     if GLIMMER_MODEL:
         body["model"] = GLIMMER_MODEL
+        # The FP8 checkpoint template uses reasoning_strength and otherwise
+        # defaults to high. Continue an assistant-to-user message so constrained
+        # decoding starts in the answer, not in the recipient/reasoning header.
+        body["chat_template_kwargs"] = {"reasoning_strength": "none"}
+        body["messages"] = [*messages, {"role": "assistant", "content": ""}]
+        body["add_generation_prompt"] = False
+        body["continue_final_message"] = True
         body["response_format"] = {
             "type": "json_schema",
             "json_schema": {"name": "crumbs", "schema": schema},

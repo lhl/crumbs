@@ -112,9 +112,28 @@ class PipelineTests(unittest.TestCase):
                 if model:
                     self.assertEqual(body["model"], model)
                     self.assertEqual(body["response_format"]["json_schema"]["schema"], extract.SCHEMA)
+                    self.assertEqual(body["chat_template_kwargs"], {"reasoning_strength": "none"})
+                    self.assertEqual(body["messages"], [{"role": "assistant", "content": ""}])
+                    self.assertFalse(body["add_generation_prompt"])
+                    self.assertTrue(body["continue_final_message"])
                 else:
                     self.assertNotIn("model", body)
                     self.assertEqual(body["response_format"]["schema"], extract.SCHEMA)
+                    self.assertEqual(body["chat_template_kwargs"], {"reasoning_effort": "none"})
+                    self.assertNotIn("continue_final_message", body)
+
+    def test_classification_rejects_truncated_and_malformed_outputs(self):
+        cases = [(TRIAGE, "length"),
+                 ({"category": "food", "evidence_types": []}, "stop"),
+                 ({**TRIAGE, "evidence_types": "dish"}, "stop"),
+                 ({**TRIAGE, "confidence": "certain"}, "stop")]
+        for parsed, reason in cases:
+            raw = json.dumps({"choices": [{"message": {"content": json.dumps(parsed)},
+                                           "finish_reason": reason}]}).encode()
+            with self.subTest(parsed=parsed, reason=reason), patch.object(
+                    classify.urllib.request, "urlopen", side_effect=lambda *a, **k: io.BytesIO(raw)):
+                with self.assertRaises(ValueError):
+                    classify.classify_one(self.analysis / "hash1.jpg")
 
     def test_extraction_commits_before_next_model_wait_and_resumes(self):
         other = sqlite3.connect(self.path, timeout=0.1, check_same_thread=False)

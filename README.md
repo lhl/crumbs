@@ -93,6 +93,7 @@ Your data lives in the git-ignored `data/` directory. `crumbs --help` lists ever
 | [demo/DEMO.md](demo/DEMO.md) | The demo's measured numbers and pipeline |
 | [docs/muse/](docs/muse/) | Connecting a Muse agent: skill doc and setup |
 | [spike/map-globe/README.md](spike/map-globe/README.md) | The globe/map PWA and fully local tiles |
+| [docs/AUDIT.md](docs/AUDIT.md) | Post-hackathon audit: known bugs, stubs, and the roadmap for new sources, stays, and trips |
 | [worklog/](worklog/) | Immutable per-unit records of what was built, measured, and decided |
 | [HACKATHON.md](HACKATHON.md) | The hackathon participant guide: rules, judging, deadlines |
 

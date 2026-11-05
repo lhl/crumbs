@@ -96,14 +96,18 @@ def classify_one(image_path: Path) -> dict:
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
             {"type": "text", "text": PROMPT},
         ]}], 512, SCHEMA)
-    req = urllib.request.Request(
-        f"{config.GLIMMER_URL}/v1/chat/completions",
-        data=json.dumps(body).encode(), headers={"Content-Type": "application/json"},
-    )
-    resp = json.load(urllib.request.urlopen(req, timeout=900))
-    choice = resp["choices"][0]
-    if choice.get("finish_reason") == "length":
-        raise ValueError("classification exceeded output token budget")
+    for budget in (512, 4096):
+        body["max_tokens"] = budget
+        req = urllib.request.Request(
+            f"{config.GLIMMER_URL}/v1/chat/completions",
+            data=json.dumps(body).encode(), headers={"Content-Type": "application/json"},
+        )
+        resp = json.load(urllib.request.urlopen(req, timeout=900))
+        choice = resp["choices"][0]
+        if choice.get("finish_reason") != "length":
+            break
+    else:
+        raise ValueError("classification exceeded output token budget after retry")
     content = choice["message"]["content"] or ""
     parsed = _extract_json(content)
     if (not isinstance(parsed, dict) or

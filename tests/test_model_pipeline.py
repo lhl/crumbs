@@ -122,6 +122,20 @@ class PipelineTests(unittest.TestCase):
                     self.assertEqual(body["chat_template_kwargs"], {"reasoning_effort": "none"})
                     self.assertNotIn("continue_final_message", body)
 
+    def test_classification_retries_length_with_larger_budget(self):
+        bodies = []
+
+        def response(request, timeout):
+            bodies.append(json.loads(request.data))
+            reason = "length" if len(bodies) == 1 else "stop"
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps(TRIAGE)},
+                                                       "finish_reason": reason}]}).encode())
+
+        with patch.object(classify.urllib.request, "urlopen", response):
+            result = classify.classify_one(self.analysis / "hash1.jpg")
+        self.assertEqual(result["parsed"]["category"], "food")
+        self.assertEqual([b["max_tokens"] for b in bodies], [512, 4096])
+
     def test_classification_rejects_truncated_and_malformed_outputs(self):
         cases = [(TRIAGE, "length"),
                  ({"category": "food", "evidence_types": []}, "stop"),

@@ -134,7 +134,7 @@ class PipelineTests(unittest.TestCase):
         with patch.object(classify.urllib.request, "urlopen", response):
             result = classify.classify_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"]["category"], "food")
-        self.assertEqual([b["max_tokens"] for b in bodies], [512, 4096])
+        self.assertEqual([b["max_tokens"] for b in bodies], [8192, 32768])
 
     def test_classification_rejects_truncated_and_malformed_outputs(self):
         cases = [(TRIAGE, "length"),

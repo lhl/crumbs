@@ -95,8 +95,8 @@ def classify_one(image_path: Path) -> dict:
         [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
             {"type": "text", "text": PROMPT},
-        ]}], 512, SCHEMA)
-    for budget in (512, 4096):
+        ]}], 8192, SCHEMA)
+    for budget in (8192, 32768):
         body["max_tokens"] = budget
         req = urllib.request.Request(
             f"{config.GLIMMER_URL}/v1/chat/completions",

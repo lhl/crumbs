@@ -229,7 +229,7 @@ Privacy for every source: prices, guest/host names, confirmation codes, and emai
 
 | ID | Feature |
 |---|---|
-| FEAT-PLC-01 | **Offline POIs by default:** import OSM extracts (e.g. Geofabrik regions, or Overture Places, license to confirm) for the regions the corpus covers into the area cache (REF-12). Online Overpass stays opt-in, used only for uncached cells, and once a cell is cached it is not queried again (refresh is explicit). |
+| FEAT-PLC-01 | **Offline POIs by default:** import OSM regional extracts (e.g. Geofabrik) and Overture Places (lead decision; record its license and attribution) for the regions the corpus covers into the area cache (REF-12). Online Overpass stays opt-in, used only for uncached cells, and once a cell is cached it is not queried again (refresh is explicit). |
 | FEAT-PLC-02 | **Script-aware name matching:** NFKC normalization, kana↔romaji, simplified↔traditional, token-set similarity, generic-word penalties, multilingual OSM name tags, Foursquare venue names. Evaluate on the signage cases and on check-ins once imported. |
 | FEAT-PLC-03 | **Offline gazetteer:** GeoNames (already used by the labeler) for neighborhoods, cities, regions, and countries. Feeds Ask, trip/segment naming, and the place-resolution hierarchy. |
 | FEAT-PLC-04 | **Place identity across providers:** `place_links` merging OSM, Foursquare, Google, booking properties, and airports, with reasons. Repeat visits unify on one canonical place. |
@@ -237,7 +237,7 @@ Privacy for every source: prices, guest/host names, confirmation codes, and emai
 
 ### 4.4 Models: categorization, descriptions, SAM, embeddings (FEAT-MDL)
 
-Compute assumption (lead, §6): the 4× RTX PRO 6000 box and a 4× H20 box are available, so full-corpus re-runs are cheap. We should re-run classification, extraction, SAM, and embeddings over the whole corpus whenever a schema or prompt version changes, and evaluate before switching. Measurements on Strix Halo stay as the portability floor.
+Compute assumption (lead, §6): the 4× RTX PRO 6000 box and a 4× H20 box are available, so full-corpus re-runs are cheap. We should re-run classification, extraction, SAM, and embeddings over the whole corpus whenever a schema or prompt version changes, and evaluate before switching. **Strix Halo is a hard requirement:** a model or variant is adopted only after a measured Strix Halo run. This rules out, for example, a DINOv3 size or a context length that doesn't fit or is too slow on Strix Halo.
 
 | ID | Feature |
 |---|---|
@@ -245,7 +245,7 @@ Compute assumption (lead, §6): the 4× RTX PRO 6000 box and a 4× H20 box are a
 | FEAT-MDL-02 | **Determinism and calibration:** temperature 0 for closed-set fields, or a Glimmer-DE restricted readout for calibrated per-option probabilities (prefix-cached vLLM/SGLang removes the per-question image prefill cost measured on llama.cpp). Thresholds come from calibration (REC-06). |
 | FEAT-MDL-03 | **Captions:** one factual sentence per photo (what is visible, never where), sharing the triage call's image prefill. Makes photos without text searchable, and gives text embeddings input. |
 | FEAT-MDL-04 | **SAM 3.1 integration.** Measured: bf16, ≈0.5 s/prompt on Strix Halo, ≈12.6 photos/s across 3 dev-box servers at 640 px, full-corpus run done for sign/menu/receipt/dish/storefront, but the masks are not in the DB. Not measured: whether crops improve extraction (EXT-04). In priority order: (a) **crop-and-zoom from the original-resolution photo** for signs, menus, receipts, and sleeves, sent to Glimmer: run the EXT-04 comparison on labeled evidence photos and adopt it on a win; (b) **routing:** text-region masks as a cheap router into extraction, which today misses text photos; (c) **dish crops** for same-dish embeddings; (d) **privacy redaction** (faces, people, plates) for share cards and the public demo; (e) **lodging prompts** (room, bed, key card, lobby sign) for stays. Store a `regions` table (media, model, prompt, score, bbox, mask RLE or file in `data/`, run_id). Boxes are always stored; masks only where a stage uses them. |
-| FEAT-MDL-05 | **Embeddings:** (a) DINOv3 (have it, unused by the pipeline) for burst collapse, best-photo selection, and same-place/same-storefront links across visits as reconcile evidence; with the compute available, evaluate the larger DINOv3 variants against ViT-L. (b) A text-aligned image model (PE-Core, already run zero-shot but vectors not kept, or Meta CLIP 2 for multilingual queries) for text→photo search. (c) A local multilingual text-embedding model over extractions and captions ("eel" ↔ "unagi" ↔ "鰻"). (d) sqlite-vec index per model, keyed `(media_id, model, region_id NULL)` so crop embeddings sit beside whole-image ones. |
+| FEAT-MDL-05 | **Embeddings:** (a) DINOv3 (have it, unused by the pipeline) for burst collapse, best-photo selection, and same-place/same-storefront links across visits as reconcile evidence; evaluate larger DINOv3 variants against ViT-L, but adopt one only if it runs acceptably on Strix Halo. (b) A text-aligned image model (PE-Core, already run zero-shot but vectors not kept, or Meta CLIP 2 for multilingual queries) for text→photo search. (c) A local multilingual text-embedding model over extractions and captions ("eel" ↔ "unagi" ↔ "鰻"). (d) sqlite-vec index per model, keyed `(media_id, model, region_id NULL)` so crop embeddings sit beside whole-image ones. |
 | FEAT-MDL-06 | **Document extraction:** per-type structured schemas for screenshots and photos of boarding passes, booking confirmations, tickets, and receipts (names, dates, codes, totals), linked to FEAT-SRC events by code/date. |
 | FEAT-MDL-07 | **Meal inference:** breakfast/lunch/dinner/snack/drinks from local time (after BUG-07/08) plus content; no new model. |
 | FEAT-MDL-08 | **Evaluation:** extend the labeler to stratified samples for each new field; extend `score` to report per-field accuracy and calibration; never switch production models without a scored comparison. |
@@ -272,7 +272,7 @@ Compute assumption (lead, §6): the 4× RTX PRO 6000 box and a 4× H20 box are a
 | FEAT-UI-04 | **Corrections:** merge/split/rename at every level, through REF-03. |
 | FEAT-UI-05 | **Settings/privacy:** sources, network-call disclosure (Overpass opt-in), data location, export/delete. |
 | FEAT-AGT-01 | **New agent tools:** `search_photos(text)`, `similar_photos(id)`, `stays(city|trip)`, `trip_timeline(trip)`, `flights(…)`, `checkins_at(place)`, gazetteer-backed areas. |
-| FEAT-AGT-02 | **Larger context and better serving:** with GPU boxes available, serve Glimmer with a longer context than the 8k used on Strix Halo, so anchored questions can read more moments. |
+| FEAT-AGT-02 | **Larger context and better serving:** measure how much Glimmer context Strix Halo can serve beyond today's 8k (KV-cache memory, prefill speed), and size the agent's moment budget to fit. The GPU boxes can serve more, but Strix Halo sets the limit. |
 | FEAT-AGT-03 | **Background organizer:** watch folders and new exports, then run the stale stages incrementally (AGT-06, IMP-05). |
 | FEAT-AGT-04 | **Taste profile, shortlists, contextual surfacing, share cards** (AGT-05/07/08, PWA-11/12/13), with SAM redaction for shared images. |
 
@@ -308,10 +308,11 @@ Phases 2 and 3 can run in parallel once Phase 1 is done.
 - **Schema:** must cover multiple resolutions of locations, visits, and trips (FEAT-SCH-01).
 - **Overpass:** opt-in online lookup. Once an area is cached it should not be needed again. That requires REF-12: today's cache is keyed per visit, so regrouping re-queries Overpass (BUG-02).
 - **Compute:** the 4× RTX PRO 6000 and 4× H20 boxes can be made available; plan for full-corpus re-runs.
+- **API framework:** FastAPI is accepted (REF-08).
+- **Offline POI source:** OSM regional extracts plus Overture Places (FEAT-PLC-01). Record Overture's license and attribution in the unit that imports it.
+- **Strix Halo is a requirement:** every production model and stage must run on Strix Halo. The GPU boxes speed up re-runs and evaluation, but a model that only works there cannot be adopted. Any model or variant adopted in Phase 3 needs a measured Strix Halo run (speed, memory, quality versus the GPU result).
 
 ### Still open
 
 1. **Visit semantics:** OK to redefine "visit" as a single stop (L2) and expose days (L3) separately? This changes what `visit_id` means in the API and Muse skill.
-2. **API framework:** FastAPI (REF-08) adds the first runtime dependency. Is that acceptable, or should we keep stdlib-only for the server?
-3. **Offline POI source:** OSM regional extracts only, or also evaluate Overture Places (different license and coverage)?
-4. **Model hosting split:** which models run on which box during re-runs (e.g. Glimmer on PRO 6000, SAM/DINOv3/PE on H20), and does Strix Halo remain a required target for every new model?
+2. **Re-run hosting split:** which models run on which GPU box during full-corpus re-runs (e.g. Glimmer on PRO 6000, SAM/DINOv3/PE on H20). This is an operational choice and can be settled when Phase 3 starts.

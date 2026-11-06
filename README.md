@@ -68,7 +68,7 @@ Full numbers, engines and caveats are in [MODELS.md](MODELS.md).
 Requires Python 3.11+, exiftool, ImageMagick, and Node.js for the PWA. Glimmer is served by `llama-server --jinja` at `GLIMMER_URL` (default `http://127.0.0.1:18080`).
 
 ```bash
-pip install -e .                       # add .[models] on the box that runs DINOv3
+pip install -e .                       # add .[models] on the box that runs DINOv3, .[dev] for tests
 crumbs init-db
 crumbs import-photos ~/Pictures/export     # EXIF, timestamps, 1024 px analysis copies
 crumbs import-locations ~/wanderings.json  # optional location history (GeoJSON)
@@ -81,7 +81,7 @@ crumbs serve                               # local API on 127.0.0.1:8770
 cd spike/map-globe && npm install && sh tools/fetch-tiles.sh && npm run dev   # PWA on :5173
 ```
 
-Your data lives in the git-ignored `data/` directory. `crumbs --help` lists every stage.
+Your data lives in the git-ignored `data/` directory. `crumbs --help` lists every stage. Run the tests with `pytest`.
 
 ## Docs
 

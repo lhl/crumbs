@@ -9,11 +9,22 @@ checkpoint produced the vectors.
 import os
 import struct
 import time
-from pathlib import Path
 
 from . import config
 
-MODEL_LABEL = "dinov3-vitl16-lvd1689m"  # keep in sync with DINOV3_MODEL used
+# Label stored with every vector. Defaults to the ViT-L/16 LVD-1689M checkpoint
+# the corpus was embedded with; set DINOV3_LABEL when DINOV3_MODEL points at a
+# different checkpoint so its vectors are kept apart.
+MODEL_LABEL = os.environ.get("DINOV3_LABEL", "dinov3-vitl16-lvd1689m")
+
+
+def _device(torch) -> str:
+    """CUDA/ROCm when present (ROCm torch also reports as cuda), else CPU."""
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
 def embed_all(conn, batch_size: int = 32) -> dict:
@@ -24,7 +35,8 @@ def embed_all(conn, batch_size: int = 32) -> dict:
     model_dir = config.DINOV3_MODEL
     if not model_dir:
         raise SystemExit("DINOV3_MODEL env var must point at a local DINOv3 checkpoint")
-    model = DINOv3ViTModel.from_pretrained(model_dir, dtype=torch.float32).to("cuda").eval()
+    device = _device(torch)
+    model = DINOv3ViTModel.from_pretrained(model_dir, dtype=torch.float32).to(device).eval()
     proc = DINOv3ViTImageProcessor.from_pretrained(model_dir)
 
     rows = conn.execute(
@@ -39,7 +51,7 @@ def embed_all(conn, batch_size: int = 32) -> dict:
         # convert("RGB"): grayscale-source photos otherwise produce 1-channel
         # tensors and crash the batch stack (found on the 2025/2026 corpus).
         imgs = [Image.open(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg").convert("RGB") for r in chunk]
-        inputs = proc(images=imgs, return_tensors="pt").to("cuda")
+        inputs = proc(images=imgs, return_tensors="pt").to(device)
         with torch.no_grad():
             out = model(**inputs).pooler_output.float().cpu()
         for r, vec in zip(chunk, out):
@@ -64,10 +76,16 @@ def similarity_report(conn, threshold: float = 0.98) -> dict:
     ids = [r["media_id"] for r in rows]
     mat = np.stack([np.frombuffer(r["vector"], dtype=np.float32) for r in rows])
     mat = mat / np.linalg.norm(mat, axis=1, keepdims=True)
-    sims = mat @ mat.T
+    # Blocked upper triangle: never materializes the full n x n matrix
+    # (53k photos would need ~11 GB as float32).
     pairs = []
-    for i in range(len(ids)):
-        for j in range(i + 1, len(ids)):
-            if sims[i, j] >= threshold:
-                pairs.append((ids[i], ids[j], round(float(sims[i, j]), 4)))
+    block = 2048
+    for start in range(0, len(ids), block):
+        sims = mat[start:start + block] @ mat.T
+        rows, cols = np.nonzero(sims >= threshold)
+        for r, col in zip(rows.tolist(), cols.tolist()):
+            i = start + r
+            if col > i:
+                pairs.append((ids[i], ids[col], round(float(sims[r, col]), 4)))
+    pairs.sort(key=lambda p: -p[2])
     return {"vectors": len(ids), "threshold": threshold, "pairs": pairs}

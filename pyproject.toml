@@ -3,12 +3,20 @@ name = "crumbs"
 version = "0.1.0"
 description = "Crumbs — local-only travel and food history reconstruction (Meta AI Hackathon 2026)"
 requires-python = ">=3.11"
-dependencies = []
+# Core stages (import, group, reconcile, API) use the standard library only;
+# numpy is needed for embedding similarity reports.
+dependencies = ["numpy"]
 
 [project.optional-dependencies]
 # Heavy/local model deps are installed on the processing box, not required to
 # import the package or run importer/grouping/export stages.
 models = ["torch", "transformers", "Pillow"]
+dev = ["pytest", "pyflakes"]
+
+[tool.pytest.ini_options]
+# Only the repo's tests: the ignored data/ tree can hold unrelated tooling tests.
+testpaths = ["tests"]
+pythonpath = ["."]
 
 [project.scripts]
 crumbs = "crumbs.cli:main"

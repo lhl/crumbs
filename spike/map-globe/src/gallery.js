@@ -5,6 +5,15 @@ import { setImg } from './api.js';
 import { photoThumb } from './data.js';
 
 const PAGE = 120;
+// Category filter for the grid; remembered across galleries (and reloads, when storage works).
+const FILTERS = [
+  ['all', 'All', () => true],
+  ['food', '🍽️ Food', (p) => p.category === 'food'],
+  ['other', 'Not food', (p) => p.category !== 'food'],
+];
+let filter = 'all';
+try { filter = localStorage.getItem('crumbs.galleryFilter') || 'all'; } catch { /* storage blocked */ }
+if (!FILTERS.some(([k]) => k === filter)) filter = 'all';
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function fillImg(img, p, size) {
@@ -22,7 +31,9 @@ const lazy = new IntersectionObserver((entries) => {
 }, { rootMargin: '300px' });
 
 export function createGallery({ panel, viewer, describe, actions = [] }) {
-  let glist = []; // what the panel grid shows
+  let all = []; // photos handed to show(), before the category filter
+  let title = '', subtitle = '';
+  let glist = []; // what the panel grid shows (filtered)
   let shown = 0;
   let list = []; // what the viewer steps through (a gallery, a visit, an Ask card)
   let index = -1;
@@ -51,12 +62,30 @@ export function createGallery({ panel, viewer, describe, actions = [] }) {
     panel.querySelector('.g-more').hidden = shown >= glist.length;
   }
 
-  function show(title, photos, subtitle = '') {
-    glist = photos;
+  function show(t, photos, sub = '') {
+    all = photos;
+    title = t;
+    subtitle = sub;
+    draw();
+  }
+
+  function draw() {
+    const pass = FILTERS.find(([k]) => k === filter)[2];
+    glist = filter === 'all' ? all : all.filter(pass);
     shown = 0;
-    panel.innerHTML = `<div class="g-head"><b>${esc(title)}</b> <span class="muted">${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'}${subtitle ? ` · ${esc(subtitle)}` : ''}</span></div>
+    const counts = Object.fromEntries(FILTERS.map(([k, , f]) => [k, k === 'all' ? all.length : all.filter(f).length]));
+    const chips = FILTERS.map(([k, label]) =>
+      `<button class="g-chip${k === filter ? ' on' : ''}" data-f="${k}" aria-pressed="${k === filter}">${label} <span class="muted">${counts[k].toLocaleString()}</span></button>`).join('');
+    const n = glist.length;
+    panel.innerHTML = `<div class="g-head"><div><b>${esc(title)}</b> <span class="muted">${n.toLocaleString()} photo${n === 1 ? '' : 's'}${subtitle ? ` · ${esc(subtitle)}` : ''}</span></div>
+      ${all.length ? `<div class="g-filters" role="group" aria-label="Filter photos">${chips}</div>` : ''}</div>
       <div class="g-grid"></div><button class="g-more" hidden>Show more</button>
-      ${photos.length ? '' : '<div class="muted g-empty">No photos here.</div>'}`;
+      ${n ? '' : `<div class="muted g-empty">${all.length ? 'No photos match this filter.' : 'No photos here.'}</div>`}`;
+    panel.querySelectorAll('.g-chip').forEach((b) => b.addEventListener('click', () => {
+      filter = b.dataset.f;
+      try { localStorage.setItem('crumbs.galleryFilter', filter); } catch { /* storage blocked */ }
+      draw();
+    }));
     const grid = panel.querySelector('.g-grid');
     grid.addEventListener('click', (e) => {
       const b = e.target.closest('.g-item');

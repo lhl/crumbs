@@ -52,6 +52,10 @@ button.on { background: #222; color: #fff; border-color: #222; }
 /* Gallery panel */
 #gallery { flex: 1; overflow-y: auto; padding: 8px 12px 16px; min-height: 0; }
 .g-head { font-size: 13px; margin-bottom: 6px; position: sticky; top: -8px; background: #fff; padding: 4px 0; z-index: 1; }
+.g-filters { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.g-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid #ccd; background: #fff; cursor: pointer; }
+.g-chip.on { background: #4361ee; border-color: #4361ee; color: #fff; }
+.g-chip.on .muted { color: #dde; }
 .g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
 .g-item { position: relative; padding: 0; border: 0; border-radius: 4px; overflow: hidden; aspect-ratio: 1; background: #eee; cursor: zoom-in; }
 .g-item img { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -97,6 +97,7 @@ The header says which source is shown. Real data is personal data: the API serve
 - Clicking a **cluster** opens its photos in the gallery (up to 5,000) and zooms in.
 - **Photos in view** lists every photo inside the current map view.
 - Choosing a **trip** lists that trip.
+- Filter chips above the grid (**All / Food / Not food**, with counts) narrow any gallery by the photo's production category; the choice carries over to the next gallery, and the viewer steps through the filtered list.
 - Clicking a **point, a gallery thumbnail, the selected photo, or an Ask card thumbnail** opens the viewer. ←/→ step through photos, Esc closes. "All photos from this visit" lists the visit, and "Show on map" flies there.
 
 **Status pills** poll `GET /v1/health` every 15 s. They show whether the API is reachable and whether the Glimmer model server is ready, loading, or offline. The Muse Glimmer agent toggle is disabled unless Glimmer is ready; Ask then uses the built-in parser.

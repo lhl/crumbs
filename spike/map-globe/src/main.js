@@ -3,6 +3,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
 import { generatePhotos, loadRealData, photoThumb, TRIPS } from './data.js';
+import { API, apiFetch, apiSetting, setImg } from './api.js';
+import { createGallery } from './gallery.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into public/ (git-ignored); see README.
@@ -73,6 +75,22 @@ let currentIdx = 0; // index into the *visible, time-ordered* photo list
 let playing = false;
 let playTimer = null;
 let thumbMarkers = [];
+let photoById = new Map();
+let photosByVisit = new Map();
+let visitMeta = new Map();
+let dataSource = 'synthetic';
+
+function indexPhotos() {
+  photoById = new Map(photos.map((p) => [p.id, p]));
+  photosByVisit = new Map();
+  for (const p of photos) {
+    if (p.visitId == null) continue;
+    if (!photosByVisit.has(p.visitId)) photosByVisit.set(p.visitId, []);
+    photosByVisit.get(p.visitId).push(p);
+  }
+}
+indexPhotos();
+const byMedia = (id) => photos.find((p) => p.mediaId === id);
 
 const $ = (id) => document.getElementById(id);
 // ?demo=1: presentation chrome for the demo video (no spike/debug controls),
@@ -135,7 +153,6 @@ function refreshSources() {
       type: 'Feature', geometry: { type: 'LineString', coordinates: trailFor(trip.id) },
     });
   }
-  buildList(list);
   updateScrub();
   renderThumbMarkers(list);
   updateStats(list);
@@ -151,27 +168,66 @@ function renderThumbMarkers(list) {
     const el = document.createElement('button');
     el.className = 'thumb-marker';
     el.dataset.id = p.id;
-    el.innerHTML = `<img alt="" src="${photoThumb(p, 68)}" loading="lazy">`;
-    el.addEventListener('click', () => selectPhoto(p.id, { fly: false }));
+    const img = document.createElement('img');
+    img.alt = '';
+    if (p.mediaId != null) setImg(img, p.mediaId, 'thumb'); else img.src = photoThumb(p, 68);
+    el.appendChild(img);
+    el.addEventListener('click', () => { selectPhoto(p.id, { fly: false }); openInContext(p); });
     thumbMarkers.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lon, p.lat]).addTo(map));
   }
 }
 
-function buildList(list) {
-  const ol = $('photo-list');
-  ol.innerHTML = '';
-  for (const p of list) {
-    const li = document.createElement('li');
-    li.dataset.id = p.id;
-    li.textContent = `${new Date(p.time).toLocaleString()} — ${p.title}`;
-    li.addEventListener('click', () => selectPhoto(p.id, { fly: true }));
-    ol.appendChild(li);
-  }
+function updateStats(list = visiblePhotos()) {
+  const src = { api: 'live from the local API', export: 'static export', synthetic: 'synthetic demo data' }[dataSource];
+  $('stats').textContent = `${list.length.toLocaleString()} photos · ${TRIPS.length} trips · ${src}`;
 }
 
-function updateStats(list = visiblePhotos()) {
-  const thumbs = activeTrip !== 'all' && list.length <= 300 ? list.length : 0;
-  $('stats').textContent = `${list.length.toLocaleString()} photos · ${TRIPS.length} trips · clustered GeoJSON + ${thumbs} DOM thumbs`;
+// -- Photos: gallery panel + full-size viewer ---------------------------------
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const when = (p) => p.capturedAt ? p.capturedAt.slice(0, 16) : (Number.isFinite(p.time) ? new Date(p.time).toLocaleString() : 'undated');
+const tripName = (id) => TRIPS.find((t) => t.id === id)?.name ?? (id === 'unassigned' ? 'no trip' : id);
+
+function describe(p) {
+  const v = visitMeta.get(p.visitId);
+  const visit = v ? `Visit ${esc(String(v.started_at).slice(0, 16))} → ${esc(String(v.ended_at).slice(11, 16))} · ${v.photo_count} photo${v.photo_count === 1 ? '' : 's'}` : 'not in a visit';
+  const ev = (p.evidence || []).map((e) => `<span class="chip">${esc(e)}</span>`).join('');
+  return `<div><b>${esc(when(p))}</b> · ${esc(p.emoji || '')} ${esc(p.category)} ${ev}</div>
+    <div class="muted">${esc(p.title)} · ${esc(tripName(p.tripId))} · ${visit}${p.lat != null ? ` · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : ''}</div>`;
+}
+
+const gallery = createGallery({
+  panel: $('gallery'),
+  viewer: $('viewer'),
+  describe,
+  actions: [
+    { label: 'Show on map', run: (p) => { gallery.close(); selectPhoto(p.id, { fly: true }); } },
+    { label: 'All photos from this visit', when: (p) => (photosByVisit.get(p.visitId)?.length || 0) > 1,
+      run: (p) => { gallery.close(); showVisit(p.visitId); } },
+  ],
+});
+
+function showVisit(visitId) {
+  const list = photosByVisit.get(visitId) || [];
+  const v = visitMeta.get(visitId);
+  gallery.show(v ? `Visit ${String(v.started_at).slice(0, 10)}` : 'Visit', list,
+    v ? `${String(v.started_at).slice(11, 16)}–${String(v.ended_at).slice(11, 16)}` : '');
+}
+
+// Open the viewer on one photo, stepping through its visit (or the gallery it came from).
+function openInContext(p, list = null) {
+  const ctx = list || photosByVisit.get(p.visitId) || [p];
+  gallery.open(ctx, Math.max(0, ctx.indexOf(p)));
+}
+
+function showInView() {
+  const b = map.getBounds();
+  const list = visiblePhotos().filter((p) => b.contains([p.lon, p.lat]));
+  gallery.show('Photos in view', list);
+}
+
+function showDefaultGallery() {
+  const list = visiblePhotos();
+  gallery.show(activeTrip === 'all' ? 'All photos' : tripName(activeTrip), list);
 }
 
 function updateScrub() {
@@ -187,10 +243,11 @@ function selectPhoto(id, { fly }) {
   const p = list.find((x) => x.id === id) || photos.find((x) => x.id === id);
   if (!p) return;
   currentIdx = Math.max(0, list.indexOf(p));
-  $('photo-card').innerHTML =
-    `<img alt="" src="${photoThumb(p, 240)}"><strong>${p.emoji} ${p.title}</strong><br>` +
-    `<span class="muted">${TRIPS.find((t) => t.id === p.tripId)?.name ?? p.tripId} · ${p.category}<br>${new Date(p.time).toLocaleString()}<br>${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</span>`;
-  document.querySelectorAll('#photo-list li').forEach((li) => li.classList.toggle('on', li.dataset.id === id));
+  const card = $('photo-card');
+  card.innerHTML = `<button class="card-img" title="Open photo"><img alt=""></button>${describe(p)}`;
+  const img = card.querySelector('img');
+  if (p.mediaId != null) setImg(img, p.mediaId, 'small'); else img.src = photoThumb(p, 240);
+  card.querySelector('.card-img').addEventListener('click', () => openInContext(p));
   document.querySelectorAll('.thumb-marker').forEach((el) => el.classList.toggle('on', el.dataset.id === id));
   // Trail progress: draw the active trip's trail up to this photo.
   const src = map.getSource(`trail-progress`);
@@ -239,12 +296,24 @@ function addLayers() {
   map.addLayer({ id: 'trail-progress', type: 'line', source: 'trail-progress',
     layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 4, 'line-opacity': 0.85 } });
 
-  map.on('click', 'clusters', (e) => {
+  // A cluster opens its photos in the gallery and zooms toward it.
+  map.on('click', 'clusters', async (e) => {
     const f = map.queryRenderedFeatures(e.point, { layers: ['clusters'] })[0];
-    map.getSource('photos').getClusterExpansionZoom(f.properties.cluster_id).then((zoom) =>
-      map.easeTo({ center: f.geometry.coordinates, zoom }));
+    const src = map.getSource('photos');
+    const id = f.properties.cluster_id;
+    const n = f.properties.point_count;
+    const leaves = await src.getClusterLeaves(id, Math.min(n, 5000), 0);
+    const list = leaves.map((l) => photoById.get(l.properties.id)).filter(Boolean).sort((a, b) => a.time - b.time);
+    gallery.show('Photos here', list, n > list.length ? `first ${list.length.toLocaleString()} of ${n.toLocaleString()}` : '');
+    const zoom = await src.getClusterExpansionZoom(id);
+    map.easeTo({ center: f.geometry.coordinates, zoom });
   });
-  map.on('click', 'photo-points', (e) => selectPhoto(e.features[0].properties.id, { fly: false }));
+  map.on('click', 'photo-points', (e) => {
+    const p = photoById.get(e.features[0].properties.id);
+    if (!p) return;
+    selectPhoto(p.id, { fly: false });
+    openInContext(p);
+  });
   for (const id of ['clusters', 'photo-points']) {
     map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
@@ -283,13 +352,19 @@ function fillTripOptions() {
   tripSelect.value = activeTrip;
 }
 fillTripOptions();
-loadRealData().then((real) => {
+showDefaultGallery();
+updateStats();
+loadRealData(apiFetch).then((real) => {
   if (!real) return;
   realData = true;
+  dataSource = real.source;
   $('btn-stress').style.display = 'none';
-  photos = real;
+  photos = real.photos;
+  visitMeta = real.visits;
+  indexPhotos();
   activeTrip = 'all'; currentIdx = 0;
   fillTripOptions();
+  showDefaultGallery();
   if (layersReady) {
     refreshSources();
     const first = visiblePhotos()[0];
@@ -305,7 +380,9 @@ tripSelect.addEventListener('change', (e) => {
     map.fitBounds(bounds, { padding: 60, maxZoom: 13 });
     selectPhoto(list[0].id, { fly: false });
   }
+  showDefaultGallery();
 });
+$('btn-inview').addEventListener('click', showInView);
 $('btn-stress').addEventListener('click', (e) => {
   photos = generatePhotos({ stress: 5000 });
   e.target.disabled = true; e.target.textContent = '+5,000 added';
@@ -331,30 +408,43 @@ function setPlaying(on) {
 }
 $('btn-play').addEventListener('click', () => setPlaying(!playing));
 
-// Ask panel: talks to the local Crumbs API (`crumbs serve`, port 8770). If it
-// is not running, the panel says so plainly instead of faking an answer.
-// Optional overrides live in this browser only (never in the bundle):
-//   localStorage.crumbsApi   = 'http://<host>:8770'
-//   localStorage.crumbsToken = '<CRUMBS_API_TOKEN>'
-function apiSetting(key, fallback) {
-  try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
-}
-const API = apiSetting('crumbsApi', 'http://127.0.0.1:8770');
-function apiFetch(path, opts = {}) {
-  const token = apiSetting('crumbsToken', '');
-  const headers = { ...(opts.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-  return fetch(API + path, { ...opts, headers });
-}
-const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Ask panel: talks to the local Crumbs API (`crumbs serve`, port 8770; see api.js).
+// If it is not running, the panel says so plainly instead of faking an answer.
 
-// Photos come through the API (bearer-protected), so load them as blobs.
-async function loadThumb(img) {
-  try {
-    const r = await apiFetch(`/v1/media/${img.dataset.media}/preview`);
-    if (!r.ok) throw new Error(String(r.status));
-    img.src = URL.createObjectURL(await r.blob());
-  } catch { img.replaceWith(Object.assign(document.createElement('span'), { className: 'thumb-missing', textContent: 'no preview' })); }
+// Status pills: is the API up, and is the Glimmer model server ready? The agent
+// toggle is only usable while Glimmer is ready; otherwise Ask uses the built-in parser.
+let agentWanted = $('ask-agent').checked;
+$('ask-agent').addEventListener('change', (e) => { agentWanted = e.target.checked; });
+function pill(id, cls, text, title = '') {
+  const el = $(id);
+  el.className = `pill ${cls}`;
+  el.textContent = text;
+  el.title = title;
 }
+async function pollStatus() {
+  let g = null;
+  try {
+    const r = await apiFetch('/v1/health');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || String(r.status));
+    pill('api-status', 'ok', 'API ✓', `${API} · ${d.counts.media_items.toLocaleString()} photos`);
+    g = d.glimmer;
+  } catch (e) {
+    pill('api-status', 'down', 'API offline', e instanceof TypeError ? `${API} not reachable — start it with: python3 -m crumbs.cli serve` : String(e.message));
+  }
+  const ready = g?.state === 'ready';
+  if (!g) pill('glimmer-status', 'unknown', 'Glimmer ?', 'unknown while the API is offline');
+  else if (ready) pill('glimmer-status', 'ok', `Glimmer ✓${g.model ? ` ${g.model}` : ''}`, `ready · ${g.latency_ms} ms · checked ${g.checked_at}`);
+  else if (g.state === 'loading') pill('glimmer-status', 'warn', 'Glimmer loading…', `checked ${g.checked_at}`);
+  else pill('glimmer-status', 'down', `Glimmer ${g.state}`, `checked ${g.checked_at} · agent Ask unavailable`);
+  const toggle = $('ask-agent');
+  toggle.disabled = !ready;
+  toggle.checked = ready && agentWanted;
+  $('agent-note').textContent = ready ? '' : ' — Glimmer not ready; Ask uses the built-in parser';
+}
+pollStatus();
+setInterval(pollStatus, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
 
 function placeHtml(c) {
   const p = c.place;
@@ -368,7 +458,7 @@ function placeHtml(c) {
 
 function cardHtml(c) {
   const dishes = c.dishes.map((d) => `<span class="dish" title="${esc(d.basis)}">${esc(d.name)}<i>${esc(d.basis)}</i></span>`).join('');
-  const thumbs = c.media.map((m) => `<img alt="" data-media="${m}">`).join('');
+  const thumbs = c.media.map((m, i) => `<button class="card-thumb" data-i="${i}"><img alt="" data-media="${m}"></button>`).join('');
   const rejected = c.place.rejected ? `<div class="muted">You said it wasn't ${esc(c.place.rejected)}.</div>` : '';
   let review = '';
   if (c.review) {
@@ -389,7 +479,13 @@ function cardHtml(c) {
 
 function renderCards(container, cards) {
   container.innerHTML = cards.map(cardHtml).join('');
-  container.querySelectorAll('img[data-media]').forEach(loadThumb);
+  container.querySelectorAll('img[data-media]').forEach((img) => setImg(img, Number(img.dataset.media), 'thumb'));
+  container.querySelectorAll('.ask-card').forEach((el, k) => {
+    const c = cards[k];
+    const list = c.media.map((m) => byMedia(m) || { id: `m${m}`, mediaId: m, title: `photo ${m}`, category: 'unclassified',
+      time: NaN, lat: null, lon: null, tripId: 'unassigned', evidence: [] });
+    el.querySelectorAll('.card-thumb').forEach((b) => b.addEventListener('click', () => gallery.open(list, Number(b.dataset.i))));
+  });
   container.querySelectorAll('.review button').forEach((b) => b.addEventListener('click', () => answerReview(b)));
 }
 

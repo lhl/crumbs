@@ -78,10 +78,27 @@ Not free (for contrast): Mapbox and MapTiler's hosted tiers are paid/keyed beyon
 
 ## Files
 
-- `src/main.js` — map setup, projections, clustering, trails, playback, FPS meter; `window.__spikeMap` is exposed for debugging.
-- `src/data.js` — deterministic synthetic dataset generator (+ stress mode) and the real-corpus loader.
+- `src/main.js`: map setup, projections, clustering, trails, playback, Ask panel, status pills, FPS meter. `window.__spikeMap` is exposed for debugging.
+- `src/data.js`: deterministic synthetic dataset generator (+ stress mode) and the real-corpus parser/loader.
+- `src/api.js`: local API client (base URL and token overrides in `localStorage`), plus photo preview loading.
+- `src/gallery.js`: photo gallery grid (side panel) and the full-size photo viewer.
+- `src/style.css`, `index.html`: UI with projection/style/trip controls, status pills, selected photo, gallery, viewer, and timeline scrubber.
 
 ## Real corpus mode
 
-When `public/crumbs-data.json` exists (produced by `python3 -m crumbs.cli export-spike` from the local evidence store, with analysis thumbnails copied to `public/photos/<media_id>.jpg`), the spike renders the **real** imported corpus — GPS photo points clustered on the offline globe, per-trip trails/lists, real thumbnails, and Glimmer categories on the cards — and hides the synthetic stress button. Both paths are personal data and git-ignored (`git check-ignore` verified); without them the spike falls back to the synthetic set. Current real-data caveats match the pipeline worklogs: trips are over-merged at sample sparsity, and no accuracy claim attaches to the categories until hand labels exist.
-- `src/style.css`, `index.html` — minimal UI: projection/style/trip controls, photo panel, timeline scrubber.
+The app loads real data in this order:
+1. **Live from the local API** (`python3 -m crumbs.cli serve`): `GET /v1/map` (owner only) returns the current photo points, visits, and trips.
+2. **A static export** at `public/crumbs-data.json` (`python3 -m crumbs.cli export-spike`) when the API is not running.
+3. **The synthetic set** otherwise.
+
+The header says which source is shown. Real data is personal data: the API serves it only to loopback pages (or with a token), and the static export is git-ignored.
+
+**Photos** come from the API as metadata-stripped previews (`/v1/media/<id>/preview?size=thumb|small|large`; 256/640/1024 px), generated on first request and cached under the data directory. The old `public/photos/` copy is no longer used.
+- Clicking a **cluster** opens its photos in the gallery (up to 5,000) and zooms in.
+- **Photos in view** lists every photo inside the current map view.
+- Choosing a **trip** lists that trip.
+- Clicking a **point, a gallery thumbnail, the selected photo, or an Ask card thumbnail** opens the viewer. ←/→ step through photos, Esc closes. "All photos from this visit" lists the visit, and "Show on map" flies there.
+
+**Status pills** poll `GET /v1/health` every 15 s. They show whether the API is reachable and whether the Glimmer model server is ready, loading, or offline. The Muse Glimmer agent toggle is disabled unless Glimmer is ready; Ask then uses the built-in parser.
+
+Caveats match the pipeline worklogs: trips are 4-day photo gaps (AUDIT BUG-12), visits are day segments (BUG-11), and no accuracy claim attaches to the categories beyond the scored food slice.

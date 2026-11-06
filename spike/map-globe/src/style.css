@@ -36,20 +36,68 @@ button.on { background: #222; color: #fff; border-color: #222; }
 .review { margin-top: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 #ask-box .review button { padding: 2px 10px; border-radius: 999px; }
 .review input { flex: 1; min-width: 80px; padding: 3px 6px; border: 1px solid #ccc; border-radius: 6px; font-size: 12px; }
-#photo-card { padding: 10px 12px; border-bottom: 1px solid #eee; font-size: 14px; }
-#photo-card img { width: 100%; border-radius: 8px; display: block; margin-bottom: 8px; }
-#photo-list { margin: 0; padding: 0 0 0 28px; overflow-y: auto; font-size: 13px; }
-#photo-list li { padding: 6px 8px; cursor: pointer; border-radius: 6px; }
-#photo-list li:hover { background: #f0f0f5; }
-#photo-list li.on { background: #ffe9e0; }
+#photo-card { padding: 10px 12px; border-bottom: 1px solid #eee; font-size: 13px; }
+#photo-card .card-img { display: block; width: 100%; padding: 0; border: 0; border-radius: 8px; overflow: hidden; margin-bottom: 6px; background: #eee; cursor: zoom-in; }
+#photo-card .card-img img { width: 100%; max-height: 220px; object-fit: cover; display: block; }
+.chip { font-size: 11px; background: #eef0f6; color: #445; border-radius: 999px; padding: 1px 7px; margin-left: 3px; }
+
+/* Status pills (API + Glimmer model server) */
+.pill { font-size: 12px; border-radius: 999px; padding: 1px 9px; border: 1px solid #ccd; background: #f5f5f8; color: #556; white-space: nowrap; cursor: default; }
+.pill.ok { background: #dff3e4; border-color: #a9dcb6; color: #1d6b34; }
+.pill.warn { background: #fff4d6; border-color: #f0d28a; color: #7a5600; }
+.pill.down { background: #fde4e4; border-color: #f2b5b5; color: #8a1c1c; }
+.agent-toggle:has(input:disabled) { color: #99a; }
+#agent-note { color: #8a5a00; }
+
+/* Gallery panel */
+#gallery { flex: 1; overflow-y: auto; padding: 8px 12px 16px; min-height: 0; }
+.g-head { font-size: 13px; margin-bottom: 6px; position: sticky; top: -8px; background: #fff; padding: 4px 0; z-index: 1; }
+.g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
+.g-item { position: relative; padding: 0; border: 0; border-radius: 4px; overflow: hidden; aspect-ratio: 1; background: #eee; cursor: zoom-in; }
+.g-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-item:hover { outline: 2px solid #4361ee; }
+.g-cat { position: absolute; left: 2px; bottom: 2px; font-size: 11px; background: rgba(255,255,255,.85); border-radius: 4px; padding: 0 2px; line-height: 1.3; }
+.g-more { display: block; margin: 10px auto 0; }
+.g-empty { padding: 12px 0; }
+.card-thumb { padding: 0; border: 0; background: none; border-radius: 4px; overflow: hidden; cursor: zoom-in; }
+
+/* Full-size viewer */
+#viewer { position: fixed; inset: 0; z-index: 50; }
+#viewer[hidden] { display: none; }
+.v-backdrop { position: absolute; inset: 0; background: rgba(10,10,14,.86); }
+.v-box { position: absolute; inset: 24px; display: flex; flex-direction: column; color: #eee; font-size: 13px; }
+.v-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.v-top .muted, .v-meta .muted { color: #aab; }
+.v-stage { flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; }
+.v-img { flex: 1; min-width: 0; max-height: 100%; height: 100%; object-fit: contain; }
+.v-stage button, .v-close { background: rgba(255,255,255,.12); color: #fff; border: 0; font-size: 22px; width: 42px; height: 42px; border-radius: 50%; padding: 0; }
+.v-stage button:disabled { opacity: .25; cursor: default; }
+.v-meta { margin-top: 8px; line-height: 1.5; }
+.v-meta .chip { background: rgba(255,255,255,.14); color: #dde; }
+.v-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.v-actions button { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.25); }
+.v-box .thumb-missing { flex: 1; aspect-ratio: auto; height: 100%; background: #222; color: #889; }
 #timeline { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid #ddd; }
 #timeline input { flex: 1; }
 .thumb-marker { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.4); overflow: hidden; cursor: pointer; padding: 0; background: #fff; }
 .thumb-marker img { width: 100%; height: 100%; display: block; }
 .thumb-marker.on { border-color: #e4572e; transform: scale(1.25); z-index: 2; }
-@media (max-width: 720px) { #panel { display: none; } }
+@media (max-width: 720px) {
+  /* Phone: the page scrolls; map on top, then Ask, the selected photo, and the gallery. */
+  #app { height: auto; min-height: 100vh; }
+  header { gap: 6px 8px; }
+  header > .muted:not(#stats), #fps, #tile-status, #controls .group:has(#style-select) { display: none; }
+  #controls { gap: 6px; padding: 6px 12px; }
+  #main { flex: none; flex-direction: column; }
+  #map { flex: none; height: 52vh; }
+  #panel { width: auto; border-left: 0; border-top: 1px solid #ddd; }
+  #gallery { overflow: visible; }
+  .g-head { top: 0; }
+  #timeline { position: sticky; bottom: 0; background: #fff; }
+  .v-box { inset: 8px; }
+}
 
 /* ?demo=1 presentation mode: hide spike/debug chrome, keep the map and Ask panel. */
 body.demo #controls, body.demo #stats, body.demo #fps, body.demo #tile-status, body.demo header .muted,
-body.demo .spike-tag, body.demo #photo-card, body.demo #photo-list, body.demo #timeline,
+body.demo .spike-tag, body.demo #photo-card, body.demo #gallery, body.demo .pill, body.demo #timeline,
 body.demo .maplibregl-ctrl-top-right { display: none !important; }

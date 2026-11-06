@@ -1,0 +1,127 @@
+// Photo gallery (side panel grid) and full-size viewer (overlay).
+// Works on the app's photo objects: real ones carry `mediaId` and load
+// previews from the API; synthetic ones fall back to generated placeholders.
+import { setImg } from './api.js';
+import { photoThumb } from './data.js';
+
+const PAGE = 120;
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function fillImg(img, p, size) {
+  if (p.mediaId != null) setImg(img, p.mediaId, size);
+  else img.src = photoThumb(p, size === 'thumb' ? 160 : 640);
+}
+
+// Load thumbnails only when they scroll near the panel's viewport.
+const lazy = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    lazy.unobserve(e.target);
+    fillImg(e.target, e.target.__photo, 'thumb');
+  }
+}, { rootMargin: '300px' });
+
+export function createGallery({ panel, viewer, describe, actions = [] }) {
+  let glist = []; // what the panel grid shows
+  let shown = 0;
+  let list = []; // what the viewer steps through (a gallery, a visit, an Ask card)
+  let index = -1;
+
+  function renderPage(grid) {
+    const end = Math.min(glist.length, shown + PAGE);
+    const frag = document.createDocumentFragment();
+    for (let i = shown; i < end; i++) {
+      const p = glist[i];
+      const b = document.createElement('button');
+      b.className = 'g-item';
+      b.title = p.capturedAt || new Date(p.time).toLocaleString();
+      b.dataset.i = String(i);
+      const img = document.createElement('img');
+      img.alt = '';
+      img.__photo = p;
+      b.appendChild(img);
+      if (p.category && p.category !== 'unclassified') {
+        b.appendChild(Object.assign(document.createElement('span'), { className: `g-cat cat-${p.category}`, textContent: p.emoji || '' }));
+      }
+      frag.appendChild(b);
+      lazy.observe(img);
+    }
+    grid.appendChild(frag);
+    shown = end;
+    panel.querySelector('.g-more').hidden = shown >= glist.length;
+  }
+
+  function show(title, photos, subtitle = '') {
+    glist = photos;
+    shown = 0;
+    panel.innerHTML = `<div class="g-head"><b>${esc(title)}</b> <span class="muted">${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'}${subtitle ? ` · ${esc(subtitle)}` : ''}</span></div>
+      <div class="g-grid"></div><button class="g-more" hidden>Show more</button>
+      ${photos.length ? '' : '<div class="muted g-empty">No photos here.</div>'}`;
+    const grid = panel.querySelector('.g-grid');
+    grid.addEventListener('click', (e) => {
+      const b = e.target.closest('.g-item');
+      if (b) open(glist, Number(b.dataset.i));
+    });
+    panel.querySelector('.g-more').addEventListener('click', () => renderPage(grid));
+    renderPage(grid);
+    panel.scrollTop = 0;
+  }
+
+  function render() {
+    const p = list[index];
+    if (!p) return;
+    const img = viewer.querySelector('.v-img');
+    img.removeAttribute('src');
+    fillImg(img, p, 'large');
+    viewer.querySelector('.v-meta').innerHTML = describe(p);
+    viewer.querySelector('.v-pos').textContent = `${index + 1} / ${list.length}`;
+    viewer.querySelector('.v-prev').disabled = index <= 0;
+    viewer.querySelector('.v-next').disabled = index >= list.length - 1;
+    const bar = viewer.querySelector('.v-actions');
+    bar.innerHTML = '';
+    for (const a of actions) {
+      if (a.when && !a.when(p)) continue;
+      const btn = Object.assign(document.createElement('button'), { textContent: a.label });
+      btn.addEventListener('click', () => a.run(p));
+      bar.appendChild(btn);
+    }
+  }
+
+  function open(photos, i) {
+    list = photos;
+    index = Math.max(0, Math.min(i, photos.length - 1));
+    viewer.hidden = false;
+    document.body.classList.add('viewing');
+    render();
+    viewer.querySelector('.v-close').focus();
+  }
+
+  function close() {
+    viewer.hidden = true;
+    document.body.classList.remove('viewing');
+  }
+
+  function step(d) {
+    const n = index + d;
+    if (n >= 0 && n < list.length) { index = n; render(); }
+  }
+
+  viewer.innerHTML = `<div class="v-backdrop"></div>
+    <div class="v-box" role="dialog" aria-label="Photo viewer">
+      <div class="v-top"><span class="v-pos muted"></span><button class="v-close" aria-label="Close">✕</button></div>
+      <div class="v-stage"><button class="v-prev" aria-label="Previous">‹</button><img class="v-img" alt=""><button class="v-next" aria-label="Next">›</button></div>
+      <div class="v-meta"></div><div class="v-actions"></div>
+    </div>`;
+  viewer.querySelector('.v-backdrop').addEventListener('click', close);
+  viewer.querySelector('.v-close').addEventListener('click', close);
+  viewer.querySelector('.v-prev').addEventListener('click', () => step(-1));
+  viewer.querySelector('.v-next').addEventListener('click', () => step(1));
+  document.addEventListener('keydown', (e) => {
+    if (viewer.hidden) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'ArrowRight') step(1);
+  });
+
+  return { show, open, close, shown: () => glist };
+}

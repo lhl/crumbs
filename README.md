@@ -61,7 +61,7 @@ Full numbers, engines and caveats are in [MODELS.md](MODELS.md).
 
 - **Stays on your box:** photos, EXIF/GPS, location history, the database, and all model inference. The map uses local PMTiles, and the map view makes zero external requests.
 - **What you choose to share:** the optional [Muse bridge](docs/muse/SETUP.md) lets a Muse agent ask Crumbs questions over your private tailnet, using a read-only token capped at a redacted privacy tier. The full archive stays on the box; only the answers to those questions go out.
-- **Network lookup:** `places-fetch` asks OpenStreetMap's Overpass service for restaurants around your food visits and caches the results locally. That reveals the areas queried, but no photos or history. An offline map-data importer is planned.
+- **Network lookup (opt-in):** `places-fetch` asks OpenStreetMap's Overpass service for restaurants in the ~1 km grid cells around your food visits. Each cell is cached locally and never queried again. That reveals the areas queried, but no photos or history. Everything after that (`candidates`, `reconcile`) runs offline from the cache. An offline map-data importer is planned.
 
 ## Run it
 
@@ -74,7 +74,8 @@ crumbs import-photos ~/Pictures/export     # EXIF, timestamps, 1024 px analysis 
 crumbs import-locations ~/wanderings.json  # optional location history (GeoJSON)
 crumbs group && crumbs stays && crumbs embed
 crumbs classify && crumbs extract          # Muse Glimmer passes
-crumbs places-fetch && crumbs reconcile    # place candidates (OSM lookup) + review questions
+crumbs places-fetch                        # optional, online: cache OSM places for uncached areas
+crumbs candidates && crumbs reconcile      # offline: place candidates + review questions
 crumbs ask --agent "where did I have soup dumplings in Taipei?"
 
 crumbs serve                               # local API on 127.0.0.1:8770

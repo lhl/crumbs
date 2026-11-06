@@ -1,18 +1,28 @@
-"""Place registry + visit triangulation, v1 (REC-07).
+"""Place registry + visit triangulation (REC-07), with an area-keyed cache.
 
-Populates a locally cached registry of named food/drink places around
-GPS-bearing, food-bearing visits, and records ranked PlaceCandidates per
-visit. Evidence discipline (PLAN section 4, use case 8): GPS proximity only
-ever creates *candidates* with their distance shown; confirmation needs a
+Two stages, split so that only one of them ever touches the network:
+
+1. `fetch_places(conn, ...)` (CLI `places-fetch`, **opt-in online**): asks
+   OpenStreetMap's Overpass API for named food/drink places in every
+   ~1 km grid cell (0.01 deg) around food visits that has not been fetched
+   before, and records each fetched cell in `place_fetch_cells`. Overpass
+   sees the cell bounding boxes queried (areas, not photos or history).
+   Once a cell is cached it is never queried again, so regrouping or
+   re-running never needs the network (AUDIT BUG-02 / REF-12).
+2. `build_candidates(conn, ...)` (CLI `candidates`, offline): for every
+   GPS-bearing food visit, ranked PlaceCandidates from cached places within
+   the radius. Pure function of the current visits and the cache, so it is
+   re-run after every regroup.
+
+Evidence discipline (PLAN section 4, use case 8): GPS proximity only ever
+creates *candidates* with their distance shown; confirmation needs a
 check-in, a signage-text match, or the user.
 
-Dev-stage lookup source is the Overpass API (OSM). That is a `lookup`
-network call and it reveals the queried *area* (a visit centroid) to the
-Overpass operator — acceptable for development on the lead's own data, and
-NOT the product default: the shipped path reads POIs from locally held
-PMTiles extracts (Kyoto/Taipei/Lisbon already; per-trip extracts at import)
-so no coordinate ever leaves the device. Results are cached in SQLite, so
-each area is fetched at most once.
+Places cached before the cell table existed came from 300 m circles around
+earlier visits; they stay in the registry and feed candidates, but their
+cells count as unfetched until fetched by cell. Planned: an offline
+importer for OSM regional extracts and Overture Places (FEAT-PLC-01), which
+fills the same cache with no network lookups at all.
 """
 
 import json
@@ -28,7 +38,10 @@ OVERPASS_URLS = [
     "https://overpass.nchc.org.tw/api/interpreter",
 ]
 AMENITIES = "restaurant|cafe|bar|fast_food|food_court|pub|bakery|ice_cream|biergarten"
-ALGO = "places-v1(overpass)"
+CELL_DEG = 0.01
+SOURCE = "osm-overpass"
+ALGO = "places-v2(cached-gps)"
+LEGACY_ALGOS = ("places-v1(overpass)",)
 
 
 def haversine_m(lat1, lon1, lat2, lon2) -> float:
@@ -39,30 +52,51 @@ def haversine_m(lat1, lon1, lat2, lon2) -> float:
     return 6371000.0 * 2 * math.asin(math.sqrt(h))
 
 
-def overpass_around(lat: float, lon: float, radius_m: int) -> list[dict]:
-    ql = (
-        f"[out:json][timeout:30];"
-        f'(node["amenity"~"{AMENITIES}"]["name"](around:{radius_m},{lat},{lon});'
-        f'way["amenity"~"{AMENITIES}"]["name"](around:{radius_m},{lat},{lon}););'
-        f"out center 60;"
-    )
+# -- grid cells ---------------------------------------------------------------
+
+def cell_of(lat: float, lon: float) -> tuple[int, int]:
+    return math.floor(lat / CELL_DEG), math.floor(lon / CELL_DEG)
+
+
+def cell_key(cell: tuple[int, int]) -> str:
+    return f"{cell[0]}:{cell[1]}"
+
+
+def cell_bbox(cell: tuple[int, int]) -> tuple[float, float, float, float]:
+    """(south, west, north, east) of a cell."""
+    s, w = cell[0] * CELL_DEG, cell[1] * CELL_DEG
+    return round(s, 6), round(w, 6), round(s + CELL_DEG, 6), round(w + CELL_DEG, 6)
+
+
+def cells_around(lat: float, lon: float, radius_m: float) -> set[tuple[int, int]]:
+    """Every cell that intersects the bounding box of a circle."""
+    dlat = radius_m / 111_320.0
+    dlon = radius_m / (111_320.0 * max(0.01, math.cos(math.radians(lat))))
+    (i0, j0), (i1, j1) = cell_of(lat - dlat, lon - dlon), cell_of(lat + dlat, lon + dlon)
+    return {(i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)}
+
+
+# -- online fetch (opt-in) --------------------------------------------------------
+
+def _overpass(ql: str) -> dict:
     last_err = None
     for attempt in range(3 * len(OVERPASS_URLS)):
         url = OVERPASS_URLS[attempt % len(OVERPASS_URLS)]
         req = urllib.request.Request(
             url,
             data=urllib.parse.urlencode({"data": ql}).encode(),
-            headers={"User-Agent": "crumbs-dev/0.1 (local place-registry prototype)"},
+            headers={"User-Agent": "crumbs/0.1 (local place-registry cache)"},
         )
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
-                data = json.load(resp)
-            break
+                return json.load(resp)
         except Exception as e:  # 504/429/timeout: back off and try the next mirror
             last_err = e
             time.sleep(2 * (attempt + 1))
-    else:
-        raise RuntimeError(f"all Overpass mirrors failed: {last_err}")
+    raise RuntimeError(f"all Overpass mirrors failed: {last_err}")
+
+
+def _elements(data: dict) -> list[dict]:
     out = []
     for el in data.get("elements", []):
         plat = el.get("lat") or (el.get("center") or {}).get("lat")
@@ -78,6 +112,16 @@ def overpass_around(lat: float, lon: float, radius_m: int) -> list[dict]:
     return out
 
 
+def overpass_bbox(s: float, w: float, n: float, e: float) -> list[dict]:
+    """Named food/drink places inside a bounding box."""
+    bb = f"{s},{w},{n},{e}"
+    ql = (f"[out:json][timeout:60];"
+          f'(node["amenity"~"{AMENITIES}"]["name"]({bb});'
+          f'way["amenity"~"{AMENITIES}"]["name"]({bb}););'
+          f"out center;")
+    return _elements(_overpass(ql))
+
+
 def food_visits(conn):
     return conn.execute(
         """SELECT v.id, v.center_lat, v.center_lon FROM visits v
@@ -89,58 +133,93 @@ def food_visits(conn):
     ).fetchall()
 
 
-def fetch_candidates(conn, radius_m: int = 300, pause_s: float = 1.1) -> dict:
-    visits = food_visits(conn)
-    done_ids = {r[0] for r in conn.execute(
-        "SELECT DISTINCT visit_id FROM visit_place_candidates WHERE created_by = ?", (ALGO,))}
-    stats = {"visits_queried": 0, "places_seen": 0, "candidates": 0, "visits_with_candidates": 0,
-             "skipped_done": 0, "failed": 0}
-    for v in visits:
-        if v["id"] in done_ids:
-            stats["skipped_done"] += 1
-            continue
+def _fetched_cells(conn, source: str = SOURCE) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT cell FROM place_fetch_cells WHERE source = ?", (source,))}
+
+
+def needed_cells(conn, radius_m: int = 300) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    """(cells around food visits, those not fetched yet)."""
+    need: set[tuple[int, int]] = set()
+    for v in food_visits(conn):
+        need |= cells_around(v["center_lat"], v["center_lon"], radius_m)
+    done = _fetched_cells(conn)
+    return need, {c for c in need if cell_key(c) not in done}
+
+
+def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpass_bbox, limit=None) -> dict:
+    """Online, opt-in: fetch every not-yet-cached cell around food visits."""
+    need, missing = needed_cells(conn, radius_m)
+    todo = sorted(missing)[:limit] if limit else sorted(missing)
+    stats = {"cells_needed": len(need), "cells_cached": len(need) - len(missing),
+             "cells_fetched": 0, "places_seen": 0, "places_new": 0, "failed": 0}
+    for cell in todo:
         try:
-            found = overpass_around(v["center_lat"], v["center_lon"], radius_m)
+            found = fetcher(*cell_bbox(cell))
         except Exception as e:
             stats["failed"] += 1
-            print(f"visit {v['id']}: FAILED {e}", flush=True)
+            print(f"cell {cell_key(cell)}: FAILED {e}", flush=True)
             time.sleep(pause_s)
             continue
-        stats["visits_queried"] += 1
-        got = 0
-        for p in found:
+        with conn:
+            for p in found:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO places (external_id, name, kind, cuisine, lat, lon, source) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (p["external_id"], p["name"], p["kind"], p["cuisine"], p["lat"], p["lon"], SOURCE))
+                stats["places_new"] += cur.rowcount
             conn.execute(
-                "INSERT OR IGNORE INTO places (external_id, name, kind, cuisine, lat, lon, source) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'osm-overpass')",
-                (p["external_id"], p["name"], p["kind"], p["cuisine"], p["lat"], p["lon"]),
-            )
-            (pid,) = conn.execute("SELECT id FROM places WHERE external_id = ?", (p["external_id"],)).fetchone()
-            d = haversine_m(v["center_lat"], v["center_lon"], p["lat"], p["lon"])
-            cur = conn.execute(
-                "INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by) "
-                "VALUES (?, ?, ?, 'gps', ?, ?)",
-                (v["id"], pid, round(d, 1), round(1.0 / (1.0 + d / 100.0), 4), ALGO),
-            )
-            stats["candidates"] += cur.rowcount
-            got += cur.rowcount
+                "INSERT OR REPLACE INTO place_fetch_cells (cell, source, places_found) VALUES (?, ?, ?)",
+                (cell_key(cell), SOURCE, len(found)))
+        stats["cells_fetched"] += 1
         stats["places_seen"] += len(found)
-        if got:
-            stats["visits_with_candidates"] += 1
-        conn.commit()
-        print(f"visit {v['id']}: {len(found)} places, {got} candidates", flush=True)
+        print(f"cell {cell_key(cell)}: {len(found)} places", flush=True)
         time.sleep(pause_s)
+    stats["cells_still_missing"] = len(missing) - stats["cells_fetched"]
     return stats
 
 
-def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str = None) -> list[dict]:
-    q = "SELECT * FROM places"
-    rows = conn.execute(q).fetchall()
+# -- offline candidates ---------------------------------------------------------
+
+def places_within(conn, lat: float, lon: float, radius_m: float, kind: str = None) -> list[dict]:
+    dlat = radius_m / 111_320.0
+    dlon = radius_m / (111_320.0 * max(0.01, math.cos(math.radians(lat))))
+    rows = conn.execute(
+        "SELECT * FROM places WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+        (lat - dlat, lat + dlat, lon - dlon, lon + dlon)).fetchall()
     out = []
     for r in rows:
         d = haversine_m(lat, lon, r["lat"], r["lon"])
         if d <= radius_m and (kind is None or r["kind"] == kind):
             out.append({**dict(r), "distance_m": round(d, 1)})
     return sorted(out, key=lambda x: x["distance_m"])
+
+
+def build_candidates(conn, radius_m: int = 300) -> dict:
+    """Offline: GPS PlaceCandidates for every food visit from the cached registry."""
+    with conn:
+        conn.execute("DELETE FROM visit_place_candidates WHERE created_by IN (?, ?)", (ALGO, *LEGACY_ALGOS))
+        visits = food_visits(conn)
+        done = _fetched_cells(conn)
+        stats = {"food_visits": len(visits), "visits_with_candidates": 0, "candidates": 0,
+                 "visits_in_unfetched_cells": 0}
+        for v in visits:
+            if any(cell_key(c) not in done for c in cells_around(v["center_lat"], v["center_lon"], radius_m)):
+                stats["visits_in_unfetched_cells"] += 1
+            found = places_within(conn, v["center_lat"], v["center_lon"], radius_m)
+            for p in found:
+                d = p["distance_m"]
+                conn.execute(
+                    "INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by) "
+                    "VALUES (?, ?, ?, 'gps', ?, ?)",
+                    (v["id"], p["id"], d, round(1.0 / (1.0 + d / 100.0), 4), ALGO))
+            if found:
+                stats["visits_with_candidates"] += 1
+                stats["candidates"] += len(found)
+    return stats
+
+
+def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str = None) -> list[dict]:
+    return places_within(conn, lat, lon, radius_m, kind)
 
 
 def search_name(conn, text: str) -> list[dict]:

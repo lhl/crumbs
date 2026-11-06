@@ -29,8 +29,12 @@ def main(argv=None) -> int:
     p_cls.add_argument("--workers", type=int, default=4)
     p_exp = sub.add_parser("export-spike", help="export visits/photos GeoJSON for spike/map-globe")
     p_exp.add_argument("--out", default="-")
-    p_pf = sub.add_parser("places-fetch", help="fetch OSM places around food visits (REC-07, dev lookup)")
+    p_pf = sub.add_parser("places-fetch", help="ONLINE, opt-in: fetch OSM places (Overpass) for uncached ~1 km cells around food visits, then rebuild candidates")
     p_pf.add_argument("--radius", type=int, default=300)
+    p_pf.add_argument("--limit", type=int, default=None, help="fetch at most this many cells")
+    p_pf.add_argument("--dry-run", action="store_true", help="only report how many cells would be fetched")
+    p_cand = sub.add_parser("candidates", help="offline: rebuild GPS place candidates from the cached registry (run after group)")
+    p_cand.add_argument("--radius", type=int, default=300)
     p_nb = sub.add_parser("nearby", help="search cached places near a coordinate")
     p_nb.add_argument("--lat", type=float, required=True)
     p_nb.add_argument("--lon", type=float, required=True)
@@ -118,9 +122,20 @@ def main(argv=None) -> int:
             print(f"wrote {args.out}: {len(data['features'])} features, "
                   f"{len(data['visits'])} visits, {len(data['trips'])} trips")
     elif args.cmd == "places-fetch":
-        from .places import fetch_candidates
+        from .places import build_candidates, fetch_places, needed_cells
 
-        print("places-fetch:", fetch_candidates(conn, radius_m=args.radius))
+        need, missing = needed_cells(conn, args.radius)
+        n = min(len(missing), args.limit) if args.limit else len(missing)
+        print(f"places-fetch: {len(need)} cells around food visits, {len(need) - len(missing)} cached, {len(missing)} not yet fetched")
+        if args.dry_run or not n:
+            return 0
+        print(f"contacting OpenStreetMap Overpass for {n} cell bounding boxes (areas only; no photos or history)")
+        print("places-fetch:", fetch_places(conn, radius_m=args.radius, limit=args.limit))
+        print("candidates:", build_candidates(conn, radius_m=args.radius))
+    elif args.cmd == "candidates":
+        from .places import build_candidates
+
+        print("candidates:", build_candidates(conn, radius_m=args.radius))
     elif args.cmd == "nearby":
         from .places import nearby
 

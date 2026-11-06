@@ -125,7 +125,7 @@ export async function loadRealData() {
         id: `m${p.media_id}`,
         tripId: p.trip_id != null ? `trip-${p.trip_id}` : 'unassigned',
         lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-        time: Date.parse(p.captured_at.replace(' ', 'T')),
+        time: Date.parse((p.captured_at || '').replace(' ', 'T')),
         title: p.rel_path.split('/').pop(),
         category: cat, emoji: EMOJI_ALL[cat] || '📍',
         hue: (p.media_id * 47) % 360,

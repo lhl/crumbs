@@ -31,11 +31,11 @@ def build_store(c):
         c.execute("INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,import_id) "
                   "VALUES (?,?,'synthetic','synthetic.jpg',?,1)", (vid, f"hash{vid}", f"{day} 12:10:00"))
         c.execute("INSERT INTO visit_media VALUES (?,?)", (vid, vid))
-        c.execute("INSERT INTO classifications (media_id,model,checkpoint,labels_json) VALUES (?,'synthetic','synthetic',?)",
+        c.execute("INSERT INTO classifications (media_id,model,checkpoint,labels_json) VALUES (?,'muse-glimmer-30b','synthetic',?)",
                   (vid, json.dumps({"category": "food"})))
         data = {"visible_text": text, "dish_candidates": [{"name": n, "basis": b} for n, b in dishes],
                 "place_name_candidates": [{"name": pname, "basis": "sign"}] if pname else []}
-        c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (?,'synthetic','synthetic',?)",
+        c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (?,'muse-glimmer-30b','synthetic',?)",
                   (vid, json.dumps(data)))
     c.execute("INSERT INTO visit_place_candidates (visit_id,place_id,distance_m,evidence,score,created_by) "
               "VALUES (1,1,40,'gps',17,'synthetic')")

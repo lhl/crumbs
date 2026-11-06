@@ -267,7 +267,7 @@ _ITEM_SQL = """SELECT m.id AS media_id, m.rel_path, m.captured_at, m.content_has
                   json_extract(c.labels_json, '$.category') AS category,
                   json_extract(c.labels_json, '$.evidence_types') AS evidence_types
            FROM media_items m
-           LEFT JOIN classifications c ON c.id = (SELECT MAX(id) FROM classifications WHERE media_id = m.id)"""
+           LEFT JOIN current_classification c ON c.media_id = m.id"""
 
 
 def _queue(conn, exclude=()):

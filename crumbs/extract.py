@@ -139,10 +139,9 @@ def match_place_names(conn) -> dict:
     """Promote candidates: extraction place-names vs registry places near the photo."""
     rows = conn.execute(
         """SELECT e.media_id, e.data_json, m.gps_lat, m.gps_lon, vm.visit_id
-           FROM extractions e JOIN media_items m ON m.id = e.media_id
+           FROM current_extraction e JOIN media_items m ON m.id = e.media_id
            LEFT JOIN visit_media vm ON vm.media_id = m.id
-           WHERE e.model = ? AND e.checkpoint = ? AND m.gps_lat IS NOT NULL""",
-        (MODEL, CHECKPOINT),
+           WHERE m.gps_lat IS NOT NULL"""
     ).fetchall()
     places = conn.execute("SELECT id, name, lat, lon FROM places").fetchall()
     made = 0

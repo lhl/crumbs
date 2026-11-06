@@ -313,8 +313,8 @@ def make_handler(conn):
                           json_extract(c.labels_json, '$.evidence_types') AS evidence_types,
                           e.data_json AS extraction
                    FROM media_items m
-                   LEFT JOIN classifications c ON c.id = (SELECT MAX(id) FROM classifications WHERE media_id = m.id)
-                   LEFT JOIN extractions e ON e.id = (SELECT MAX(id) FROM extractions WHERE media_id = m.id)
+                   LEFT JOIN current_classification c ON c.media_id = m.id
+                   LEFT JOIN current_extraction e ON e.media_id = m.id
                    ORDER BY m.captured_at"""
             ).fetchall()
             out = []
@@ -370,7 +370,7 @@ def make_handler(conn):
                           json_extract(c.labels_json, '$.category') AS category,
                           json_extract(c.labels_json, '$.evidence_types') AS evidence_types
                    FROM visit_media vm JOIN media_items m ON m.id = vm.media_id
-                   LEFT JOIN classifications c ON c.id = (SELECT MAX(id) FROM classifications WHERE media_id = m.id)
+                   LEFT JOIN current_classification c ON c.media_id = m.id
                    WHERE vm.visit_id = ? ORDER BY m.captured_at""", (visit_id,)).fetchall()
             cands = conn.execute(
                 """SELECT p.name, p.kind, p.cuisine, vc.distance_m, vc.evidence, vc.status
@@ -413,7 +413,7 @@ def make_handler(conn):
                     (v["id"],)).fetchall()
                 cats = conn.execute(
                     """SELECT json_extract(c.labels_json, '$.category') AS cat, COUNT(*) AS n
-                       FROM visit_media vm JOIN classifications c ON c.media_id = vm.media_id
+                       FROM visit_media vm JOIN current_classification c ON c.media_id = vm.media_id
                        WHERE vm.visit_id = ? GROUP BY cat""", (v["id"],)).fetchall()
                 visits.append({"visit_id": v["id"], "started_at": v["started_at"], "ended_at": v["ended_at"],
                                "distance_to_anchor_m": round(d), "photo_count": v["photo_count"],

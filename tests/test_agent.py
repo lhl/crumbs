@@ -122,10 +122,10 @@ def add_synthetic_day(c):
         c.execute("INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,import_id) "
                   "VALUES (?,?,'synthetic','synthetic.jpg',?,1)", (mid, f"hash{mid}", f"2025-11-26 {hm}:00"))
         c.execute("INSERT INTO visit_media VALUES (4,?)", (mid,))
-        c.execute("INSERT INTO classifications (media_id,model,checkpoint,labels_json) VALUES (?,'synthetic','synthetic',?)",
+        c.execute("INSERT INTO classifications (media_id,model,checkpoint,labels_json) VALUES (?,'muse-glimmer-30b','synthetic',?)",
                   (mid, json.dumps({"category": "food" if food else "other"})))
         if data:
-            c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (?,'synthetic','synthetic',?)",
+            c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (?,'muse-glimmer-30b','synthetic',?)",
                       (mid, json.dumps(data)))
     c.commit()
 

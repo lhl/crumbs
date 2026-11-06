@@ -29,8 +29,10 @@ class DemoTests(unittest.TestCase):
         with patch.object(config, "DATA_DIR", self.root / "crumbs"):
             return build_demo_manifest(self.conn)
 
-    def test_one_latest_category_per_photo_and_only_user_labels(self):
-        for model, category in (("old-model", "trip"), ("new-model", "food")):
+    def test_one_latest_production_category_per_photo_and_only_user_labels(self):
+        # Older production read, newer production read, then a newer comparator
+        # read: only the latest *production* category counts (AUDIT BUG-03).
+        for model, category in (("muse-glimmer-30b", "trip"), ("muse-glimmer-30b", "food"), ("pe-core-l14-336", "personal")):
             self.conn.execute("INSERT INTO classifications (media_id,model,checkpoint,labels_json) "
                               "VALUES (1,?,'synthetic',?)", (model, json.dumps({"category": category})))
         self.conn.execute("INSERT INTO labels (media_id,field,value,source) VALUES (1,'category','food','model')")

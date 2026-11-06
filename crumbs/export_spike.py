@@ -13,13 +13,10 @@ def export_geojson(conn) -> dict:
     rows = conn.execute(
         """SELECT m.id, m.rel_path, m.captured_at, m.gps_lat, m.gps_lon,
                   vm.visit_id, tv.trip_id,
-                  (SELECT json_extract(c.labels_json, '$.category')
-                     FROM classifications c WHERE c.media_id = m.id
-                     ORDER BY c.id DESC LIMIT 1) AS category,
-                  (SELECT json_extract(c.labels_json, '$.evidence_types')
-                     FROM classifications c WHERE c.media_id = m.id
-                     ORDER BY c.id DESC LIMIT 1) AS evidence_types
+                  json_extract(c.labels_json, '$.category') AS category,
+                  json_extract(c.labels_json, '$.evidence_types') AS evidence_types
            FROM media_items m
+           LEFT JOIN current_classification c ON c.media_id = m.id
            LEFT JOIN visit_media vm ON vm.media_id = m.id
            LEFT JOIN trip_visits tv ON tv.visit_id = vm.visit_id
            WHERE m.gps_lat IS NOT NULL ORDER BY m.captured_at"""

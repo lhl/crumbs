@@ -113,7 +113,7 @@ def _latest_extractions(conn):
     """media_id -> parsed extraction (latest row per photo)."""
     out = {}
     for mid, data_json in conn.execute(
-            "SELECT media_id, data_json FROM extractions WHERE id IN (SELECT MAX(id) FROM extractions GROUP BY media_id)"):
+            "SELECT media_id, data_json FROM current_extraction"):
         try:
             out[mid] = json.loads(data_json)
         except (TypeError, ValueError):
@@ -130,7 +130,7 @@ def _visit_media(conn, visit_id):
 def _food_media(conn, visit_id):
     return {r[0] for r in conn.execute(
         """SELECT vm.media_id FROM visit_media vm
-           JOIN classifications c ON c.id = (SELECT MAX(id) FROM classifications WHERE media_id = vm.media_id)
+           JOIN current_classification c ON c.media_id = vm.media_id
            WHERE vm.visit_id = ? AND json_extract(c.labels_json, '$.category') = 'food'""", (visit_id,))}
 
 

@@ -22,6 +22,8 @@ from bisect import bisect_left
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .timeutil import epoch_ms, to_utc, utc_naive
+
 ACC_MAX_M = 200.0          # points worse than this are stored but not used for stays
 STAY_RADIUS_M = 150.0
 STAY_MIN_MINUTES = 20
@@ -127,13 +129,10 @@ TZ_ALGO = "tz-v1(track-match,hourly)"
 
 
 def _epoch_ms(ts: str) -> int:
-    """Epoch ms for a stored timestamp. Offset-aware strings carry their
-    own instant; naive strings keep the module's face-value-UTC assumption
-    (the tz estimator then searches whole-hour offsets around it)."""
-    t = datetime.fromisoformat(ts)
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=timezone.utc)
-    return int(t.timestamp() * 1000)
+    """Epoch ms for a stored timestamp at face value (offset 0): offset-aware
+    strings carry their own instant; naive strings are read as UTC and the tz
+    estimator then searches whole-hour offsets around them."""
+    return epoch_ms(ts, 0)
 
 
 def estimate_timezones(conn) -> dict:
@@ -185,12 +184,6 @@ def correlate(conn) -> dict:
     ).fetchall()
     stays = conn.execute("SELECT id, started_at, ended_at, center_lat, center_lon FROM stays").fetchall()
 
-    def parse(s):
-        t = datetime.fromisoformat(s)
-        # Visits inherit photo timestamp strings (mixed aware/naive in the
-        # 2025/2026 corpus); stays are naive UTC. Normalize both to aware
-        # UTC so window arithmetic never mixes the two.
-        return t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
 
     # Convert each visit's camera-local window to UTC using its photos'
     # median tz estimate (fallback: face value, which understates matches).
@@ -205,13 +198,11 @@ def correlate(conn) -> dict:
     matched_visits, matched_stays = set(), set()
     links = 0
     for v in visits:
+        # Visit times are camera-local (or offset-aware); stays are naive UTC.
         off = _median(offsets[v["id"]]) if v["id"] in offsets else 0
-        from datetime import timedelta
-
-        vs = parse(v["started_at"]) - timedelta(hours=float(off))
-        ve = parse(v["ended_at"]) - timedelta(hours=float(off))
+        vs, ve = to_utc(v["started_at"], off), to_utc(v["ended_at"], off)
         for s in stays:
-            ss, se = parse(s["started_at"]), parse(s["ended_at"])
+            ss, se = utc_naive(s["started_at"]), utc_naive(s["ended_at"])
             overlap = not (ve < ss or vs > se)
             near = not overlap and (abs((ss - ve).total_seconds()) <= 7200 or abs((vs - se).total_seconds()) <= 7200)
             if not (overlap or near):
@@ -232,9 +223,7 @@ def correlate(conn) -> dict:
     ).fetchall()
     agree = within = 0
     for p in photos:
-        off = p["offset_hours"] or 0
-        base_ms = _epoch_ms(p["captured_at"])
-        pos = track_position_at(track, ts_list, base_ms - off * 3600_000)
+        pos = track_position_at(track, ts_list, epoch_ms(p["captured_at"], p["offset_hours"] or 0))
         if pos is None:
             continue
         within += 1

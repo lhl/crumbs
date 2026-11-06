@@ -1,14 +1,17 @@
 """Review queue answers (REC-02 corrections): the owner confirms, rejects,
 or names the place behind a visit.
 
-Provenance rule: an answer is stored as its own `visit_resolutions` row
-with created_by='user'; the reconciler's scored row is never modified, and
-re-running `reconcile` leaves user rows and answered questions alone. A
-later answer to the same visit replaces only the user's own earlier one.
+Provenance rule: every answer is recorded in `corrections`, keyed to the
+visit's photos so it survives regrouping (corrections.py), and projected
+as its own `visit_resolutions` row with created_by='user'. The reconciler's
+scored row is never modified, and re-running `reconcile` leaves user rows
+and answered questions alone. A later answer to the same visit replaces
+only the user's own earlier projection; every answer stays in `corrections`.
 """
 
 import json
 
+from . import corrections
 from .ask import visit_card
 
 ANSWERS = ("confirm", "reject", "name", "skip")
@@ -25,7 +28,7 @@ def open_questions(conn, limit=20):
 def answer_question(conn, question_id: int, answer: str, name: str | None = None) -> dict:
     if answer not in ANSWERS:
         raise ValueError(f"answer must be one of {', '.join(ANSWERS)}")
-    q = conn.execute("SELECT id, visit_id FROM review_questions WHERE id = ?", (question_id,)).fetchone()
+    q = conn.execute("SELECT id, visit_id, question FROM review_questions WHERE id = ?", (question_id,)).fetchone()
     if q is None:
         raise ValueError("no such question")
     algo = conn.execute(
@@ -47,6 +50,7 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
     else:
         status = None
 
+    corrections.record(conn, q["visit_id"], answer, record, place_id=top, question=q["question"])
     if status:
         conn.execute(
             "INSERT OR REPLACE INTO visit_resolutions (visit_id, top_place_id, status, tier, reasons_json, created_by) "

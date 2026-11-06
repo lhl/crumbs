@@ -26,7 +26,7 @@ def build_demo_manifest(conn) -> dict:
         "trips": conn.execute("SELECT COUNT(*) FROM trips").fetchone()[0],
     }
     beats["extraction_hero"] = one(
-        """SELECT e.media_id, substr(e.data_json, 1, 220) AS preview FROM extractions e
+        """SELECT e.media_id, substr(e.data_json, 1, 220) AS preview FROM current_extraction e
            WHERE json_array_length(json_extract(e.data_json, '$.dish_candidates')) >= 2
            ORDER BY e.id LIMIT 1""")
     beats["anchor_visit"] = one(
@@ -42,9 +42,7 @@ def build_demo_manifest(conn) -> dict:
     beats["review_question"] = one("SELECT visit_id, question FROM review_questions WHERE status = 'open' LIMIT 1")
     beats["categories"] = {r[0]: r[1] for r in conn.execute(
         """SELECT COALESCE(json_extract(c.labels_json, '$.category'), 'unclassified'), COUNT(*)
-           FROM media_items m LEFT JOIN classifications c ON c.id = (
-             SELECT latest.id FROM classifications latest WHERE latest.media_id = m.id
-             ORDER BY latest.id DESC LIMIT 1)
+           FROM media_items m LEFT JOIN current_classification c ON c.media_id = m.id
            GROUP BY 1""")}
     beats["unlabeled_for_scoring"] = conn.execute(
         "SELECT COUNT(*) FROM media_items WHERE NOT EXISTS (SELECT 1 FROM labels WHERE media_id = media_items.id AND field = 'category' AND source = 'user')"

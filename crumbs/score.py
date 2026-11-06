@@ -45,8 +45,7 @@ def score_all(conn) -> dict:
     correct = abstained = 0
     for media_id, truth in cat_labels.items():
         row = conn.execute(
-            "SELECT json_extract(labels_json, '$.category') FROM classifications "
-            "WHERE media_id = ? ORDER BY id DESC LIMIT 1", (media_id,),
+            "SELECT json_extract(labels_json, '$.category') FROM current_classification WHERE media_id = ?", (media_id,),
         ).fetchone()
         pred = row[0] if row else None
         confusion[(truth, pred)] += 1
@@ -67,7 +66,7 @@ def score_all(conn) -> dict:
         per_label: dict[str, Counter] = {}
         for media_id, truths in ev_truth.items():
             row = conn.execute(
-                "SELECT labels_json FROM classifications WHERE media_id = ? ORDER BY id DESC LIMIT 1",
+                "SELECT labels_json FROM current_classification WHERE media_id = ?",
                 (media_id,),
             ).fetchone()
             got = set(json.loads(row[0]).get("evidence_types", [])) if row else set()
@@ -94,7 +93,7 @@ def score_all(conn) -> dict:
         hits = checked = 0
         for media_id, truths in dish_truth.items():
             row = conn.execute(
-                "SELECT data_json FROM extractions WHERE media_id = ? ORDER BY id DESC LIMIT 1", (media_id,)
+                "SELECT data_json FROM current_extraction WHERE media_id = ?", (media_id,)
             ).fetchone()
             got = []
             if row:

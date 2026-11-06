@@ -82,7 +82,7 @@ def food_visits(conn):
     return conn.execute(
         """SELECT v.id, v.center_lat, v.center_lon FROM visits v
            WHERE v.center_lat IS NOT NULL AND EXISTS (
-             SELECT 1 FROM visit_media vm JOIN classifications c ON c.media_id = vm.media_id
+             SELECT 1 FROM visit_media vm JOIN current_classification c ON c.media_id = vm.media_id
              WHERE vm.visit_id = v.id
                AND json_extract(c.labels_json, '$.category') = 'food')
            ORDER BY v.started_at"""

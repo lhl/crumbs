@@ -8,6 +8,9 @@ GLIMMER_MODEL    - when set, requests carry this model id and the vLLM
                    json_schema dialect (for an OpenAI-compatible vLLM
                    endpoint instead of llama.cpp); unset = llama.cpp
 DINOV3_MODEL     - local DINOv3 checkpoint directory (embedding stage)
+CRUMBS_PRODUCTION_MODEL - model whose classifications/extractions the app
+                   reads (default muse-glimmer-30b); comparator models'
+                   rows stay stored but never reach product output
 """
 
 import os
@@ -22,6 +25,7 @@ GLIMMER_URL = os.environ.get("GLIMMER_URL", "http://127.0.0.1:18080")
 GLIMMER_MODEL = os.environ.get("GLIMMER_MODEL", "")
 GLIMMER_CHECKPOINT = GLIMMER_MODEL or "gguf-q4_k_m+mmproj"
 DINOV3_MODEL = os.environ.get("DINOV3_MODEL", "")
+PRODUCTION_MODEL = os.environ.get("CRUMBS_PRODUCTION_MODEL", "muse-glimmer-30b")
 
 
 def glimmer_body(messages, max_tokens: int, schema: dict) -> dict:

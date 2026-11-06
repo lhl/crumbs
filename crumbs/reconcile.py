@@ -15,10 +15,10 @@ Every score is stored with its reasons so the decision is auditable.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
 from statistics import median
 
 from .locations import _track, haversine_m, track_position_at
+from .timeutil import epoch_ms
 
 ALGO = "reconcile-v1(evidence-score)"
 
@@ -35,10 +35,8 @@ def _visit_offsets(conn):
 def _track_near_visit(track, ts_list, v, off_hours) -> float:
     """Minimum distance (m) from the visit center to the track during the
     (tz-corrected) visit window, sampled every 5 min; inf if no coverage."""
-    t0 = datetime.fromisoformat(v["started_at"]) - timedelta(hours=float(off_hours))
-    t1 = datetime.fromisoformat(v["ended_at"]) - timedelta(hours=float(off_hours))
-    a = int(t0.replace(tzinfo=timezone.utc).timestamp() * 1000) - 1800_000
-    b = int(t1.replace(tzinfo=timezone.utc).timestamp() * 1000) + 1800_000
+    a = epoch_ms(v["started_at"], off_hours) - 1800_000
+    b = epoch_ms(v["ended_at"], off_hours) + 1800_000
     best = float("inf")
     t = a
     while t <= b:
@@ -79,7 +77,7 @@ def reconcile_all(conn) -> dict:
             (v["id"],)).fetchone()
         track_d = _track_near_visit(track, ts_list, v, offsets.get(v["id"], 0))
         (food_n,) = conn.execute(
-            """SELECT COUNT(*) FROM visit_media vm JOIN classifications c ON c.media_id = vm.media_id
+            """SELECT COUNT(*) FROM visit_media vm JOIN current_classification c ON c.media_id = vm.media_id
                WHERE vm.visit_id = ? AND json_extract(c.labels_json, '$.category') = 'food'""", (v["id"],)).fetchone()
 
         scored = {}

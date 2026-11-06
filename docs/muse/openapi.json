@@ -25,7 +25,7 @@
     }
   },
   "paths": {
-    "/v1/health": {"get": {"summary": "Liveness and record counts", "security": [], "responses": {"200": {"description": "{\"status\": \"ok\", \"counts\": {...}}"}}}},
+    "/v1/health": {"get": {"summary": "Liveness, record counts, and the Glimmer model-server state (agent Ask needs state ready)", "security": [], "responses": {"200": {"description": "{\"status\": \"ok\", \"counts\": {...}, \"glimmer\": {\"state\": \"ready|loading|offline|error\", \"ok\": true, \"model\": \"...\", \"latency_ms\": 12, \"checked_at\": \"...\"}}"}}}},
     "/v1/skill": {"get": {"summary": "How to use Crumbs and relay its answers (markdown)", "security": [], "responses": {"200": {"description": "text/markdown"}}}},
     "/v1/ask": {
       "get": {
@@ -45,7 +45,7 @@
         }}}}}}
       }
     },
-    "/v1/media/{id}/preview": {"get": {"summary": "Stripped JPEG preview of one photo (no EXIF/GPS); fetch only when the owner asks to see it", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}], "responses": {"200": {"description": "image/jpeg"}}}},
+    "/v1/media/{id}/preview": {"get": {"summary": "Stripped JPEG preview of one photo (no EXIF/GPS); fetch only when the owner asks to see it", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}, {"name": "size", "in": "query", "schema": {"type": "string", "enum": ["thumb", "small", "large"], "default": "small"}, "description": "thumb 256 px, small 640 px, large 1024 px"}], "responses": {"200": {"description": "image/jpeg"}}}},
     "/v1/search": {"get": {"summary": "Photos whose read text matches", "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}, {"name": "category", "in": "query", "schema": {"type": "string", "enum": ["food", "sightseeing", "trip", "personal", "unknown"]}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "maximum": 100}}], "responses": {"200": {"description": "{\"results\": [...]}"}}}},
     "/v1/visits": {"get": {"summary": "Visits in a date range", "parameters": [{"name": "from", "in": "query", "schema": {"type": "string"}}, {"name": "to", "in": "query", "schema": {"type": "string"}}], "responses": {"200": {"description": "{\"visits\": [...]}"}}}},
     "/v1/visit/{id}": {"get": {"summary": "One visit with photos and candidate places", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}], "responses": {"200": {"description": "{\"visit\": {...}, \"photos\": [...]}"}}}},

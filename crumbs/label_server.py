@@ -8,7 +8,11 @@ else. Labels are append-only rows in `labels` (field/value/source='user');
 nothing is overwritten, so label history is itself auditable.
 
 Serves only on localhost by default. This is a data-collection tool for
-the corpus owner, not a product surface.
+the corpus owner, not a product surface. A non-loopback bind (phone
+labeling) requires a token: CRUMBS_LABEL_TOKEN, or a random one generated
+at startup and printed as part of the URL. The first visit with
+`?token=...` sets a cookie, and every later request checks it. Without a
+token (loopback), requests from non-local pages are refused (netguard.py).
 
 For phone labeling over a slow link, /img/ serves an optimized preview
 (640 px long edge, quality 68) generated once with ImageMagick into
@@ -17,12 +21,15 @@ content-addressed by hash, so they are served with immutable caching.
 """
 
 import json
+import os
+import secrets
 import subprocess
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from . import config, db
+from . import config, db, netguard
 
 PREVIEW_DIR_NAME = "previews"
 PREVIEW_EDGE = 640
@@ -77,29 +84,48 @@ def geolocate(conn, lat, lon) -> dict:
     return out
 
 
-def preview_path(content_hash: str) -> Path:
-    return config.DATA_DIR / PREVIEW_DIR_NAME / f"{content_hash}.jpg"
+# Derived, metadata-stripped JPEGs of the analysis copy, by size name:
+# (long edge px, JPEG quality, directory under CRUMBS_DATA_DIR). "small" is
+# the original labeler/API preview; "thumb" feeds photo grids; "large" is the
+# full analysis resolution for a photo viewer.
+PREVIEW_SIZES = {
+    "thumb": (256, 70, "previews-256"),
+    "small": (PREVIEW_EDGE, 68, PREVIEW_DIR_NAME),
+    "large": (1024, 82, "previews-1024"),
+}
 
 
-def ensure_preview(content_hash: str) -> Path:
-    """Return a phone-sized preview of the analysis image, creating it once.
+def preview_path(content_hash: str, size: str = "small") -> Path:
+    return config.DATA_DIR / PREVIEW_SIZES[size][2] / f"{content_hash}.jpg"
 
-    Falls back to the analysis image itself when ImageMagick is missing
-    or fails, so labeling never breaks over a preview problem.
+
+def ensure_preview(content_hash: str, size: str = "small", strict: bool = False) -> Path:
+    """Return a stripped preview of the analysis image, creating it once.
+
+    The analysis copies keep their EXIF (including GPS); previews are
+    `-strip`ped. When ImageMagick fails, the labeler (owner-only, local)
+    falls back to the analysis image itself; `strict=True` callers (the
+    API) get the missing preview path instead, so an unstripped file is
+    never served.
     """
+    edge, quality, _ = PREVIEW_SIZES[size]
     src = config.ANALYSIS_DIR / f"{content_hash}.jpg"
-    dest = preview_path(content_hash)
+    dest = preview_path(content_hash, size)
     if dest.exists():
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # Write under a per-call temp name, then rename: concurrent requests for
+    # the same photo must never read a half-written JPEG.
+    tmp = dest.with_name(f".{dest.stem}.{os.getpid()}.{threading.get_ident()}.jpg")
     r = subprocess.run(
-        ["magick", str(src), "-resize", f"{PREVIEW_EDGE}x{PREVIEW_EDGE}>",
-         "-strip", "-quality", "68", str(dest)],
+        ["magick", str(src), "-resize", f"{edge}x{edge}>", "-strip", "-quality", str(quality), str(tmp)],
         capture_output=True, text=True,
     )
-    if r.returncode != 0 or not dest.exists():
+    if r.returncode != 0 or not tmp.exists():
+        tmp.unlink(missing_ok=True)
         print(f"warn: preview failed for {content_hash}: {r.stderr.strip()[:160]}", file=sys.stderr)
-        return src
+        return dest if strict else src
+    os.replace(tmp, dest)
     return dest
 
 PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Crumbs labeler</title>
@@ -291,10 +317,44 @@ def _counts(conn):
     return labeled, total
 
 
-def make_handler(conn):
+COOKIE = "crumbs_label"
+
+
+def make_handler(conn, token: str | None = None):
+    import hmac
+    from http.cookies import SimpleCookie
+    from urllib.parse import parse_qs, urlparse
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
+
+        def _supplied_token(self):
+            q = parse_qs(urlparse(self.path).query).get("token", [""])[0]
+            if q:
+                return q, True
+            jar = SimpleCookie(self.headers.get("Cookie", ""))
+            return (jar[COOKIE].value if COOKIE in jar else ""), False
+
+        def _allowed(self):
+            """Token check (non-loopback binds) or local-page check (loopback)."""
+            if not netguard.request_allowed(self.headers, bool(token)):
+                self.send_error(403, "request from a non-local page refused")
+                return False
+            if not token:
+                return True
+            supplied, from_query = self._supplied_token()
+            if not hmac.compare_digest(supplied.encode(), token.encode()):
+                self.send_error(401, "labeler token required: open the URL printed at startup")
+                return False
+            self._set_cookie = from_query
+            return True
+
+        def end_headers(self):
+            if getattr(self, "_set_cookie", False):
+                self.send_header("Set-Cookie", f"{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/")
+                self._set_cookie = False
+            super().end_headers()
 
         def _json(self, obj, code=200):
             body = json.dumps(obj).encode()
@@ -305,7 +365,9 @@ def make_handler(conn):
             self.wfile.write(body)
 
         def do_GET(self):
-            if self.path == "/":
+            if not self._allowed():
+                return
+            if urlparse(self.path).path == "/":
                 body = PAGE.encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -338,8 +400,6 @@ def make_handler(conn):
                     return
                 self._json({"item": _build_item(conn, row), "labeled": labeled, "total": total})
             elif self.path.startswith("/api/next"):
-                from urllib.parse import parse_qs, urlparse
-
                 qs = parse_qs(urlparse(self.path).query)
                 exclude = [x for x in qs.get("exclude", [""])[0].split(",") if x.strip().isdigit()]
                 q = _queue(conn, exclude)
@@ -352,6 +412,11 @@ def make_handler(conn):
                 self.send_error(404)
 
         def do_POST(self):
+            if not self._allowed():
+                return
+            if not netguard.is_json(self.headers):
+                self.send_error(415, "labels must be sent as application/json")
+                return
             if self.path != "/api/label":
                 self.send_error(404)
                 return
@@ -374,7 +439,14 @@ def make_handler(conn):
     return Handler
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765):
+def label_token(host: str) -> str | None:
+    """None on loopback; otherwise CRUMBS_LABEL_TOKEN or a fresh random token."""
+    if host in netguard.LOOPBACK_NAMES:
+        return None
+    return os.environ.get("CRUMBS_LABEL_TOKEN", "").strip() or secrets.token_urlsafe(18)
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765, token: str | None = None):
     conn = db.connect(config.DB_PATH)
     db.init_schema(conn)
-    HTTPServer((host, port), make_handler(conn)).serve_forever()
+    HTTPServer((host, port), make_handler(conn, token)).serve_forever()

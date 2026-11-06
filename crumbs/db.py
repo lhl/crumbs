@@ -11,6 +11,7 @@ of PLAN section 6 lands with its stage.
 """
 
 import sqlite3
+import threading
 from pathlib import Path
 
 SCHEMA = """
@@ -191,6 +192,34 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+class ThreadLocalConnection:
+    """One SQLite connection per thread, behind the sqlite3.Connection API.
+
+    The API server handles requests on worker threads; sqlite3 connections
+    must not be shared across threads, so each thread lazily opens its own
+    (WAL mode lets readers proceed while another thread writes).
+    """
+
+    def __init__(self, db_path: Path):
+        self._path = db_path
+        self._local = threading.local()
+
+    def _conn(self) -> sqlite3.Connection:
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = self._local.conn = connect(self._path)
+        return c
+
+    def __getattr__(self, name):
+        return getattr(self._conn(), name)
+
+    def __enter__(self):
+        return self._conn().__enter__()
+
+    def __exit__(self, *exc):
+        return self._conn().__exit__(*exc)
 
 
 def init_schema(conn: sqlite3.Connection) -> None:

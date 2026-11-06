@@ -31,7 +31,7 @@ class ApiTests(unittest.TestCase):
 
     def start_server(self, host="127.0.0.1"):
         ready = queue.Queue()
-        real_server = api.HTTPServer
+        real_server = api.ThreadingHTTPServer
 
         def make_server(address, handler):
             server = real_server(address, handler)
@@ -41,7 +41,7 @@ class ApiTests(unittest.TestCase):
         def run():
             with patch.dict(os.environ, {"CRUMBS_API_TOKEN": "synthetic-test-token"}), \
                     patch.object(api.config, "DB_PATH", self.root / "synthetic.db"), \
-                    patch.object(api, "HTTPServer", side_effect=make_server):
+                    patch.object(api, "ThreadingHTTPServer", side_effect=make_server):
                 api.serve(host=host, port=0)
 
         self.thread = threading.Thread(target=run, daemon=True)
@@ -62,7 +62,7 @@ class ApiTests(unittest.TestCase):
     def test_loopback_defaults_remain_available(self):
         for host in ("127.0.0.1", "localhost"):
             with self.subTest(host=host), patch.dict(os.environ, {"CRUMBS_API_TOKEN": ""}), \
-                    patch.object(api.db, "connect"), patch.object(api, "HTTPServer") as server:
+                    patch.object(api.db, "connect"), patch.object(api, "ThreadingHTTPServer") as server:
                 api.serve(host=host, port=0)
                 server.assert_called_once()
                 self.assertEqual(server.call_args.args[0], (host, 0))
@@ -137,7 +137,7 @@ class ApiTests(unittest.TestCase):
         conn.commit()
         env = {"CRUMBS_API_TOKEN": "synthetic-owner", "CRUMBS_AGENT_TOKEN": "synthetic-agent"}
         with patch.dict(os.environ, env):
-            server = api.HTTPServer(("127.0.0.1", 0), api.make_handler(conn))
+            server = api.ThreadingHTTPServer(("127.0.0.1", 0), api.make_handler(conn))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{server.server_port}"
@@ -189,7 +189,7 @@ class ApiTests(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         db.init_schema(conn)
         with patch.dict(os.environ, {"CRUMBS_API_TOKEN": ""}):
-            server = api.HTTPServer(("127.0.0.1", 0), api.make_handler(conn))
+            server = api.ThreadingHTTPServer(("127.0.0.1", 0), api.make_handler(conn))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{server.server_port}"

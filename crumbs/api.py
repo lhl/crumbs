@@ -19,6 +19,11 @@ section 8). Design rules from the bridge sketch:
   at tier 1 whatever tier the caller asks for. Binds localhost by default; a non-loopback bind requires a
   token. Remote use belongs on a trusted LAN or the owner's authenticated
   tunnel (Tailscale/Headscale), never an exposed public port.
+- Without a token (loopback dev), requests must carry a loopback Host and,
+  from a browser, a loopback Origin (or one in CRUMBS_CORS_ORIGINS); see
+  netguard.py. CORS headers are only sent to allowed origins.
+- Requests are served on worker threads, each with its own SQLite
+  connection, so a slow agent Ask does not block photo previews.
 """
 
 import hmac
@@ -27,14 +32,17 @@ import json
 import os
 import re
 import sys
+import threading
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import config, db
+from . import config, db, netguard
+from .status import glimmer_status
 from .places import haversine_m, nearby as places_nearby, search_name
 
+MAP_CACHE = {"key": None, "value": None, "lock": threading.Lock()}
 CURRENT = {"lat": None, "lon": None, "at": None}  # set by the owner's device via POST /v1/current
 
 
@@ -89,15 +97,29 @@ def _for_agent(out: dict) -> dict:
 def make_handler(conn):
     token = os.environ.get("CRUMBS_API_TOKEN", "").strip()
     agent_token = os.environ.get("CRUMBS_AGENT_TOKEN", "").strip()
+    token_mode = bool(token or agent_token)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
+        def _cors(self):
+            origin = netguard.cors_origin(self.headers, token_mode)
+            if origin:
+                self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
+        def _guard(self):
+            """Tokenless servers answer only loopback pages (netguard.py)."""
+            if netguard.request_allowed(self.headers, token_mode):
+                return True
+            self._json({"error": "request from a non-local page refused (set CRUMBS_API_TOKEN for remote use)"}, 403)
+            return False
+
         def _json(self, obj, code=200):
             body = json.dumps(obj, ensure_ascii=False).encode()
             self.send_response(code)
-            self.send_header("Access-Control-Allow-Origin", "*")  # local dev surfaces (PWA on another port)
+            self._cors()
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -129,8 +151,10 @@ def make_handler(conn):
             return self._role() is not None
 
         def do_OPTIONS(self):
+            if not self._guard():
+                return
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self._cors()
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
             self.end_headers()
@@ -139,10 +163,12 @@ def make_handler(conn):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             path = u.path.rstrip("/")
+            if not self._guard():
+                return
             if path == "/v1/health":
                 counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                           for t in ("media_items", "classifications", "extractions", "visits", "places", "stays")}
-                return self._json({"status": "ok", "counts": counts})
+                return self._json({"status": "ok", "counts": counts, "glimmer": glimmer_status()})
             if path in AGENT_DOCS:  # how to use this API; no data, so no auth (like health)
                 doc = DOCS_DIR / AGENT_DOCS[path][0]
                 if not doc.exists():
@@ -162,12 +188,16 @@ def make_handler(conn):
                     return self._json(self._visits(q, tier))
                 if path.startswith("/v1/visit/"):
                     return self._json(self._visit(int(path.split("/")[3]), tier))
+                if path == "/v1/map":
+                    if self._role() == "agent":
+                        return self._json({"error": "map data has exact coordinates; owner token only"}, 403)
+                    return self._json(self._map())
                 if path == "/v1/places":
                     return self._json({"places": search_name(conn, q.get("q", [""])[0])})
                 if path == "/v1/anchor":
                     return self._json(self._anchor(q, tier))
                 if path.startswith("/v1/media/") and path.endswith("/preview"):
-                    return self._preview(int(path.split("/")[3]))
+                    return self._preview(int(path.split("/")[3]), q.get("size", ["small"])[0])
                 if path == "/v1/review":
                     from .review import open_questions
 
@@ -193,40 +223,40 @@ def make_handler(conn):
             except Exception as e:
                 return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
-        def _origin_ok(self):
-            """Writes without a token accept only same-machine pages, so an
-            arbitrary website cannot answer review questions via localhost."""
-            origin = self.headers.get("Origin")
-            if token or not origin:
-                return True
-            host = urlparse(origin).hostname or ""
-            return host in ("127.0.0.1", "localhost", "::1")
-
         def _bytes(self, body, ctype, code=200):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "private, max-age=3600")
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self._cors()
             self.end_headers()
             self.wfile.write(body)
 
         def do_POST(self):
             u = urlparse(self.path)
             path = u.path.rstrip("/")
+            if not self._guard():
+                return
             if not self._authed():
                 return self._json({"error": "unauthorized"}, 401)
             if self._role() == "agent":
                 return self._json({"error": "the agent token is read-only"}, 403)
-            if not self._origin_ok():
-                return self._json({"error": "cross-origin write refused"}, 403)
+            if not netguard.is_json(self.headers):
+                return self._json({"error": "writes must be sent as application/json"}, 415)
             try:
                 data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             except ValueError:
                 return self._json({"error": "body must be JSON"}, 400)
+            if not isinstance(data, dict):
+                return self._json({"error": "body must be a JSON object"}, 400)
             if path == "/v1/current":
-                CURRENT.update(lat=float(data["lat"]), lon=float(data["lon"]),
-                               at=datetime.now().isoformat(timespec="seconds"))
+                try:
+                    lat, lon = float(data["lat"]), float(data["lon"])
+                except (KeyError, TypeError, ValueError):
+                    return self._json({"error": "lat and lon must be numbers"}, 400)
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                    return self._json({"error": "lat/lon out of range"}, 400)
+                CURRENT.update(lat=lat, lon=lon, at=datetime.now().isoformat(timespec="seconds"))
                 return self._json({"ok": True, "current_set": True})
             if path.startswith("/v1/review/"):
                 try:
@@ -242,18 +272,36 @@ def make_handler(conn):
             return self._json({"error": "not found"}, 404)
 
         # -- endpoints -------------------------------------------------
-        def _preview(self, media_id):
-            """Stripped, phone-sized JPEG of a photo's analysis copy (the
-            original is never served). Bearer-protected like every /v1 route."""
-            from .label_server import ensure_preview
+        def _preview(self, media_id, size="small"):
+            """Stripped JPEG of a photo's analysis copy (the original is never
+            served): size=thumb (256 px), small (640 px, default), or large
+            (1024 px). Bearer-protected like every /v1 route; never falls
+            back to the unstripped analysis file."""
+            from .label_server import PREVIEW_SIZES, ensure_preview
 
+            if size not in PREVIEW_SIZES:
+                return self._json({"error": f"size must be one of {', '.join(PREVIEW_SIZES)}"}, 400)
             r = conn.execute("SELECT content_hash FROM media_items WHERE id = ?", (media_id,)).fetchone()
             if r is None:
                 return self._json({"error": "no such media"}, 404)
-            f = ensure_preview(r["content_hash"])
+            f = ensure_preview(r["content_hash"], size, strict=True)
             if not f.exists():
                 return self._json({"error": "no analysis image for this media"}, 404)
             return self._bytes(f.read_bytes(), "image/jpeg")
+
+        def _map(self):
+            """Photo points + visits + trips for the PWA map (owner only), the
+            same shape as `crumbs export-spike`. Cached until the store changes."""
+            from .export_spike import export_geojson
+
+            key = conn.execute(
+                "SELECT (SELECT MAX(id) FROM media_items), (SELECT MAX(id) FROM classifications), "
+                "(SELECT MAX(id) FROM visits), (SELECT COUNT(*) FROM visits)").fetchone()
+            key = tuple(key)
+            with MAP_CACHE["lock"]:
+                if MAP_CACHE["key"] != key:
+                    MAP_CACHE["value"], MAP_CACHE["key"] = export_geojson(conn), key
+                return MAP_CACHE["value"]
 
         def _search(self, q, tier):
             text = q.get("q", [""])[0]
@@ -387,7 +435,8 @@ def serve(host: str = "127.0.0.1", port: int = 8770):
     conn = db.connect(config.DB_PATH)
     try:
         db.init_schema(conn)
-        with HTTPServer((host, port), make_handler(conn)) as server:
-            server.serve_forever()
     finally:
         conn.close()
+    with ThreadingHTTPServer((host, port), make_handler(db.ThreadLocalConnection(config.DB_PATH))) as server:
+        server.daemon_threads = True
+        server.serve_forever()

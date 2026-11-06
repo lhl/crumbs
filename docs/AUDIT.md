@@ -12,6 +12,26 @@ This document reviews what was built during the hackathon and plans the work aft
 
 Measured figures come from the local database (`python3 -m crumbs.cli stats` plus read-only SQL against the ignored `data/crumbs/crumbs.db`) and the test run on 2026-11-06. Statements about export formats for sources not yet imported are **unverified** until a real export is inspected (AGENTS.md "Handling Blockers").
 
+## Progress
+
+Section 1 is the audit-day snapshot; this table tracks fixes since then. The corpus grew to 53,652 photos (2020 onward) after the audit; see the worklog for that processing.
+
+| Commit | Fixed |
+|---|---|
+| `1ebee1e` | BUG-17, BUG-18, BUG-19, BUG-20 (local-page guards, labeler token, threaded API). Also adds Glimmer state to `/v1/health`, preview sizes, and `/v1/map`. |
+| `264fd50` | Web app: photo gallery and viewer for clusters, map view, trips, points, and Ask cards; API/Glimmer status pills; live data from `/v1/map`. Part of FEAT-UI. |
+| `87d00d3` | BUG-01 (`corrections` table, re-projected after regrouping; part of REF-03), BUG-03/04 (production-model views; REF-06), BUG-06 (`timeutil`; part of REF-04). Also fixes signage matching that depended on the configured checkpoint. |
+| `267adcc` | BUG-23, BUG-26, BUG-27, BUG-28. |
+| `2f06bb7` | BUG-02 and REF-12 (area-keyed place cache, offline `candidates` stage), BUG-25. |
+
+Still open in Phase 0:
+- **BUG-22** (classifier temperature): needs a measured Glimmer run before changing.
+- **BUG-29** (`.venv`): local rebuild.
+- **BUG-05, BUG-07–10:** timezone storage and estimation.
+- **BUG-36/37:** remaining stage tests.
+- **REF-01/02:** migrations, runs table.
+- **Docs errata:** BUG-30–35.
+
 ---
 
 ## 1. Snapshot

@@ -23,9 +23,10 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `87d00d3` | BUG-01 (`corrections` table, re-projected after regrouping; part of REF-03), BUG-03/04 (production-model views; REF-06), BUG-06 (`timeutil`; part of REF-04). Also fixes signage matching that depended on the configured checkpoint. |
 | `267adcc` | BUG-23, BUG-26, BUG-27, BUG-28. |
 | `2f06bb7` | BUG-02 and REF-12 (area-keyed place cache, offline `candidates` stage), BUG-25. |
+| `0f14ebb` | Web app: All / Food / Not food filter on every gallery. Part of FEAT-UI. |
+| (this entry) | BUG-22 measured and closed without the proposed change: temperature 0 is worse for Glimmer (see the BUG-22 row). |
 
 Still open in Phase 0:
-- **BUG-22** (classifier temperature): needs a measured Glimmer run before changing.
 - **BUG-29** (`.venv`): local rebuild.
 - **BUG-05, BUG-07–10:** timezone storage and estimation.
 - **BUG-36/37:** remaining stage tests.
@@ -123,7 +124,7 @@ Each item gives the location, what goes wrong, and the fix. Severity: **S1** los
 |---|---|---|---|---|
 | BUG-20 | S2 | `api.serve` | `HTTPServer` is single-threaded: one agent Ask call (tens of seconds) blocks every other request, including the photo previews for that same answer. | `ThreadingHTTPServer` with a connection per thread, or move to ASGI (REF-08). |
 | BUG-21 | S3 | `api.CURRENT` | Current location is an in-memory global: lost on restart and shared across clients. | Persist it as an `observed` location record from the owner device. |
-| BUG-22 | S2 | `config.glimmer_body` | Triage classification samples at temperature 0.8 (extraction retries at 0.2), so re-runs don't reproduce and agreement numbers are noisy. | Temperature 0 for closed-set reads, or the DE-style restricted readout (FEAT-MDL-02). |
+| BUG-22 | S2 | `config.glimmer_body` | Triage classification samples at temperature 0.8 (extraction retries at 0.2), so re-runs don't reproduce and agreement numbers are noisy. **Measured 2026-11-07, closed: keep 0.8.** On the 440 labeled photos (FP8 checkpoint, vLLM): two passes at 0.8 gave food F1 0.935 / 0.937 with 2 food/not-food flips between passes (5-way category agreement 83%) and 1 failed read. Temperature 0 gave food F1 0.653: greedy decoding loops, so 171/440 reads timed out or exhausted the token budget, and the pass took 6.7 h against 30–50 min. | Keep sampling. Repeatability belongs to the restricted readout (FEAT-MDL-02), which reads one constrained answer instead of sampling a long generation. |
 | BUG-23 | S3 | `embed.similarity_report` | A Python double loop over n²/2 pairs (≈46M at 9,669 photos). | numpy upper-triangle mask, or the vector index (FEAT-MDL-05). |
 | BUG-24 | S3 | `extract.match_place_names` | Rescans all extractions × all places with haversine on every `extract` run. | A spatial index (REF-13) and incremental matching. |
 | BUG-25 | S3 | `places.nearby` | Full table scan for every query. | R*Tree or a bounding-box pre-filter (REF-13). |

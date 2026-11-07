@@ -30,6 +30,9 @@ PRODUCTION_MODEL = os.environ.get("CRUMBS_PRODUCTION_MODEL", "muse-glimmer-30b")
 
 def glimmer_body(messages, max_tokens: int, schema: dict) -> dict:
     """Chat-completions body for either server dialect (see GLIMMER_MODEL)."""
+    # Sampling is deliberate: greedy decoding (temperature 0) loops on this
+    # model, measured on the 440 labeled photos as 171 failed reads and food
+    # F1 0.653 against 0.935 at 0.8 (AUDIT BUG-22).
     body = {
         "messages": messages,
         "max_tokens": max_tokens, "temperature": 0.8, "top_p": 0.95, "top_k": 64,

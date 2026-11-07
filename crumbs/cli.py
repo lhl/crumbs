@@ -60,7 +60,11 @@ def main(argv=None) -> int:
     p_api.add_argument("--host", default="127.0.0.1",
                        help="bind address; outside localhost requires CRUMBS_API_TOKEN")
     sub.add_parser("score", help="score model output against user labels (DAT-06)")
-    sub.add_parser("reconcile", help="evidence-score visits and build the review queue (REC-02)")
+    p_rec = sub.add_parser("reconcile", help="evidence-score visits and build the ranked review queue (REC-02)")
+    p_rec.add_argument("--budget", type=int, default=50, help="open review questions to keep (highest priority first)")
+    p_cal = sub.add_parser("calibrate", help="fit reconcile weights from owner answers (report only unless --apply)")
+    p_cal.add_argument("--apply", action="store_true", help="store the fitted weights and make reconcile use them")
+    p_cal.add_argument("--reset", action="store_true", help="go back to the hand-set weights")
     p_ask = sub.add_parser("ask", help="ask the local index a question (AGT v1)")
     p_ask.add_argument("question")
     p_ask.add_argument("--lat", type=float, default=None)
@@ -199,7 +203,18 @@ def main(argv=None) -> int:
     elif args.cmd == "reconcile":
         from .reconcile import reconcile_all
 
-        print("reconcile:", reconcile_all(conn))
+        print("reconcile:", reconcile_all(conn, budget=args.budget))
+    elif args.cmd == "calibrate":
+        from . import calibrate
+
+        if args.reset:
+            calibrate.reset(conn)
+            print("calibrate: hand-set weights active")
+        else:
+            report = calibrate.fit(conn)
+            print("calibrate:", report)
+            if args.apply:
+                print("calibrate: applied weight set", calibrate.apply(conn, report), "- rerun `crumbs reconcile`")
     elif args.cmd == "ask":
         if args.agent:
             from .agent import run_agent

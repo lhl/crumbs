@@ -191,6 +191,27 @@ def m8_null_island(conn):
                  "WHERE gps_lat = 0 AND gps_lon = 0")
 
 
+def m9_review_ranking(conn):
+    """BUG-14/15: ranked review questions of several kinds, and versioned
+    reconcile weight sets (hand-set, or fitted from owner answers)."""
+    _add_column(conn, "review_questions", "kind", "TEXT")
+    _add_column(conn, "review_questions", "priority", "REAL")
+    _add_column(conn, "review_questions", "place_id", "INTEGER")
+    _add_column(conn, "review_questions", "media_id", "INTEGER")
+    _add_column(conn, "review_questions", "subject", "TEXT")  # the place name or sign text asked about
+    _script(conn, """
+    CREATE TABLE IF NOT EXISTS reconcile_weights (
+        id INTEGER PRIMARY KEY,
+        weights_json TEXT NOT NULL,          -- evidence weights and tier thresholds
+        answers INTEGER NOT NULL,            -- owner answers the set was fitted on (0 = hand-set)
+        metrics_json TEXT,                   -- fit report: per-tier precision, log loss
+        active INTEGER NOT NULL DEFAULT 0,   -- the set reconcile uses (at most one)
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -199,6 +220,7 @@ MIGRATIONS = [
     (6, "place alternate names and photo-level sign matches", m6_place_names),
     (7, "stops, home periods, away trips", m7_hierarchy),
     (8, "GPS 0,0 means no fix", m8_null_island),
+    (9, "ranked review questions and reconcile weight sets", m9_review_ranking),
 ]
 
 

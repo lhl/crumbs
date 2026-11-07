@@ -1,40 +1,40 @@
-"""Deterministic pre-grouping (REC-01): candidate visits and trips from
-time gaps and GPS jumps. No model involved; REC-02 reconciliation (Glimmer)
-refines these later. Derived rows are regenerated per run (created_by marks
-the algorithm version), never edited in place.
+"""Deterministic grouping (REC-01 v2): stops, days, home, and trips.
 
-Rules (v1 shape, on UTC since AUDIT BUG-09):
-- Order photos by their UTC instant from `current_media_time` (camera
-  wall-clock time minus the recorded or estimated offset, tz.py). Photos
-  with no time of day, or no offset at all, cannot be grouped and are
-  reported, not silently dropped.
-- New visit when the gap from the previous photo exceeds GAP_HOURS, or the
-  GPS distance from the previous GPS-bearing photo exceeds JUMP_KM.
-- New trip when the gap between consecutive visits exceeds TRIP_GAP_DAYS.
-Visits and trips store wall-clock start/end for display and their UTC
-window for correlation with UTC sources (stays, location track).
+No model involved; derived rows are regenerated per run (runs.py), and user
+answers come back through `corrections`. Levels (AUDIT FEAT-SCH-01, the
+part that exists today):
+
+- **Visit = one stop** (AUDIT BUG-11). Photos in UTC order (current_media_time)
+  stay in the current stop while the gap from the previous photo is at most
+  STOP_GAP_MIN and, for photos with GPS, they are within STOP_RADIUS_M of
+  the stop's median position. A photo without GPS joins the current stop
+  when the time gap allows. A day of sightseeing and three meals is now
+  several stops, so a stop's center is one place, not an average of venues.
+- **Day** = a visit's `local_date` (the camera's wall-clock date).
+- **Home periods** (home.py): where you sleep, by month.
+- **Trip = a run of away-from-home days** (AUDIT BUG-12): days with
+  something observed more than home.AWAY_KM from that day's home, merged
+  across at most MAX_GAP_DAYS days with no observations (a home day ends a
+  trip). Visits on a trip's interior days belong to it; on its first and
+  last day, only visits from the first away observation to the last one.
+  Life at home is not a trip. Trips are named offline from GeoNames (geo.py):
+  the towns with the most days, then the countries.
+
+Photos with no time of day (folder dates) or no UTC offset cannot be
+grouped and are reported, not silently dropped.
 """
 
-import math
-from datetime import datetime
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
 
-from . import corrections, runs
+from . import corrections, home, runs
+from .geo import haversine_m, locate
 
-GAP_HOURS = 6
-JUMP_KM = 50
-TRIP_GAP_DAYS = 4
-ALGO = f"group-v1.1(utc,gap={GAP_HOURS}h,jump={JUMP_KM}km)"
+STOP_GAP_MIN = 60
+STOP_RADIUS_M = 300
+MAX_GAP_DAYS = 2
+ALGO = f"group-v2(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m,trip=away>{home.AWAY_KM:g}km)"
 PREFIX = "group-"
-
-
-def haversine_km(a, b) -> float:
-    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    return 6371.0 * 2 * math.asin(math.sqrt(h))
-
-
-def _utc(ts: str) -> datetime:
-    return datetime.fromisoformat(ts)
 
 
 def _median(xs):
@@ -44,9 +44,51 @@ def _median(xs):
 
 
 def group_all(conn) -> dict:
-    with runs.run(conn, "group", ALGO, {"gap_h": GAP_HOURS, "jump_km": JUMP_KM, "trip_gap_d": TRIP_GAP_DAYS}) as r:
+    params = {"stop_gap_min": STOP_GAP_MIN, "stop_radius_m": STOP_RADIUS_M, "away_km": home.AWAY_KM,
+              "max_gap_days": MAX_GAP_DAYS}
+    with runs.run(conn, "group", ALGO, params) as r:
         r.stats = _group(conn)
     return r.stats
+
+
+def _clear(conn) -> None:
+    # Every grouping version's rows go (runs.py convention). Children that
+    # reference visits are rebuilt by later stages (candidates, correlate,
+    # reconcile); user answers are kept in `corrections` and re-projected.
+    corrections.backfill(conn)
+    own, p = runs.owned(PREFIX)
+    for child in ("visit_place_candidates", "visit_stays", "visit_resolutions", "review_questions"):
+        conn.execute(f"DELETE FROM {child} WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
+    conn.execute(f"DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE {own})", p)
+    conn.execute(f"DELETE FROM trips WHERE {own}", p)
+    conn.execute(f"DELETE FROM visit_media WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
+    conn.execute(f"DELETE FROM visits WHERE {own}", p)
+
+
+def stops(rows) -> list[list]:
+    """Split UTC-ordered photo rows (utc, gps_lat, gps_lon) into stops."""
+    out: list[list] = []
+    cur: list = []
+    lats: list = []
+    lons: list = []
+    prev_t = None
+    for r in rows:
+        t = datetime.fromisoformat(r["utc"])
+        split = prev_t is not None and (t - prev_t) > timedelta(minutes=STOP_GAP_MIN)
+        if not split and r["gps_lat"] is not None and lats:
+            center = (_median(lats), _median(lons))
+            split = haversine_m(center[0], center[1], r["gps_lat"], r["gps_lon"]) > STOP_RADIUS_M
+        if split and cur:
+            out.append(cur)
+            cur, lats, lons = [], [], []
+        cur.append(r)
+        if r["gps_lat"] is not None:
+            lats.append(r["gps_lat"])
+            lons.append(r["gps_lon"])
+        prev_t = t
+    if cur:
+        out.append(cur)
+    return out
 
 
 def _group(conn) -> dict:
@@ -60,97 +102,121 @@ def _group(conn) -> dict:
     no_offset = conn.execute(
         "SELECT COUNT(*) FROM current_media_time WHERE precision = 'second' AND utc IS NULL"
     ).fetchone()[0]
+    _clear(conn)
 
-    # Downstream derived tables reference visits and must be cleared for
-    # this algorithm's visits first (they are regenerated by the places,
-    # correlate, and reconcile stages). Without this, rerunning group after
-    # those stages fails on foreign keys (hit on the 9,669-photo corpus).
-    # User answers are rows here too; they are recorded durably in
-    # `corrections` (keyed to photos) and re-projected after regrouping.
-    corrections.backfill(conn)
-    _VISIT_CHILDREN = ("visit_place_candidates", "visit_stays", "visit_resolutions", "review_questions")
-    # Every grouping version's rows go (runs.py convention): the product
-    # reads one set of visits, so an older version must not linger.
-    own, p = runs.owned(PREFIX)
-    for child in _VISIT_CHILDREN:
-        conn.execute(f"DELETE FROM {child} WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
-    conn.execute(f"DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE {own})", p)
-    conn.execute(f"DELETE FROM trips WHERE {own}", p)
-    conn.execute(f"DELETE FROM visit_media WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
-    conn.execute(f"DELETE FROM visits WHERE {own}", p)
-
-    visits: list[list] = []
-    current: list = []
-    prev = None
-    for r in rows:
-        t = _utc(r["utc"])
-        split = False
-        if prev is not None:
-            gap_h = (t - prev[0]).total_seconds() / 3600
-            if gap_h > GAP_HOURS:
-                split = True
-            elif (
-                r["gps_lat"] is not None and prev[1] is not None
-                and haversine_km((r["gps_lat"], r["gps_lon"]), prev[1]) > JUMP_KM
-            ):
-                split = True
-        if split and current:
-            visits.append(current)
-            current = []
-        current.append(r)
-        prev = (t, (r["gps_lat"], r["gps_lon"]) if r["gps_lat"] is not None else (prev[1] if prev else None))
-    if current:
-        visits.append(current)
-
-    visit_ids = []
-    for v in visits:
-        lats = [r["gps_lat"] for r in v if r["gps_lat"] is not None]
-        lons = [r["gps_lon"] for r in v if r["gps_lon"] is not None]
+    visits = []
+    for s in stops(rows):
+        lats = [r["gps_lat"] for r in s if r["gps_lat"] is not None]
+        lons = [r["gps_lon"] for r in s if r["gps_lon"] is not None]
+        v = {"rows": s, "local_date": s[0]["local"][:10], "start_utc": s[0]["utc"], "end_utc": s[-1]["utc"],
+             "lat": _median(lats) if lats else None, "lon": _median(lons) if lons else None}
         cur = conn.execute(
-            "INSERT INTO visits (started_at, ended_at, started_utc, ended_utc, center_lat, center_lon, photo_count, created_by) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (v[0]["local"], v[-1]["local"], v[0]["utc"], v[-1]["utc"],
-             _median(lats) if lats else None, _median(lons) if lons else None, len(v), ALGO),
-        )
-        vid = cur.lastrowid
-        visit_ids.append((vid, v))
-        conn.executemany("INSERT INTO visit_media (visit_id, media_id) VALUES (?, ?)",
-                         [(vid, r["id"]) for r in v])
+            "INSERT INTO visits (started_at, ended_at, started_utc, ended_utc, local_date, center_lat, center_lon, "
+            "photo_count, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (s[0]["local"], s[-1]["local"], s[0]["utc"], s[-1]["utc"], v["local_date"], v["lat"], v["lon"], len(s), ALGO))
+        v["id"] = cur.lastrowid
+        conn.executemany("INSERT INTO visit_media (visit_id, media_id) VALUES (?, ?)", [(v["id"], r["id"]) for r in s])
+        visits.append(v)
 
-    # trips: split on long gaps between consecutive visits
-    trips = 0
-    current_trip: list[int] = []
-    prev_end = None
-    def flush():
-        nonlocal trips
-        if not current_trip:
-            return
-        first = conn.execute("SELECT started_at, started_utc FROM visits WHERE id = ?", (current_trip[0],)).fetchone()
-        last = conn.execute("SELECT ended_at, ended_utc FROM visits WHERE id = ?", (current_trip[-1],)).fetchone()
-        cur = conn.execute(
-            "INSERT INTO trips (name, started_at, ended_at, started_utc, ended_utc, created_by) VALUES (NULL, ?, ?, ?, ?, ?)",
-            (first[0], last[0], first[1], last[1], ALGO),
-        )
-        conn.executemany("INSERT INTO trip_visits (trip_id, visit_id) VALUES (?, ?)",
-                         [(cur.lastrowid, vid) for vid in current_trip])
-        trips += 1
-    for vid, v in visit_ids:
-        start = _utc(v[0]["utc"])
-        if prev_end is not None and (start - prev_end).days >= TRIP_GAP_DAYS:
-            flush()
-            current_trip = []
-        current_trip.append(vid)
-        prev_end = _utc(v[-1]["utc"])
-    flush()
+    obs = home.observations(conn)
+    periods = home.detect_periods(obs)
+    home.write_periods(conn, periods)
+    trip_stats = _trips(conn, visits, obs, home.HomeIndex(periods))
+
     from .reconcile import ALGO as QUESTION_ALGO
 
     projected = corrections.reproject(conn, QUESTION_ALGO)
     conn.commit()
-    sizes = [len(v) for _, v in visit_ids]
+    sizes = [len(v["rows"]) for v in visits]
     return {
-        "visits": len(visits), "trips": trips, "untimed_photos": untimed, "timed_without_offset": no_offset,
-        "visit_size_median": _median(sizes) if sizes else 0,
-        "visit_size_max": max(sizes) if sizes else 0,
+        "visits": len(visits), "untimed_photos": untimed, "timed_without_offset": no_offset,
+        "visit_size_median": _median(sizes) if sizes else 0, "visit_size_max": max(sizes) if sizes else 0,
         "single_photo_visits": sum(1 for s in sizes if s == 1),
-        "user_corrections": projected,
+        "days_with_visits": len({v["local_date"] for v in visits}),
+        "home_periods": len(periods), **trip_stats, "user_corrections": projected,
     }
+
+
+def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
+    if not homes.periods:
+        return {"trips": 0, "trip_note": "no home period found: trips need a home to be away from"}
+    # Farthest observation from home per local day, and when (UTC) the day was away.
+    far: dict[str, float] = defaultdict(float)
+    seen_days: set[str] = set()
+
+    def note(day: str, lat, lon):
+        h = homes.at(day)
+        seen_days.add(day)
+        far[day] = max(far[day], haversine_m(h["lat"], h["lon"], lat, lon) / 1000.0)
+
+    for v in visits:
+        if v["lat"] is not None:
+            note(v["local_date"], v["lat"], v["lon"])
+    for local, lat, lon in obs:
+        note(local.date().isoformat(), lat, lon)
+
+    away_days = sorted(d for d in seen_days if far[d] > home.AWAY_KM)
+    runs_: list[list[str]] = []
+    for d in away_days:
+        if runs_:
+            last = date.fromisoformat(runs_[-1][-1])
+            gap = [(last + timedelta(days=i)).isoformat() for i in range(1, (date.fromisoformat(d) - last).days)]
+            if len(gap) <= MAX_GAP_DAYS and not any(g in seen_days for g in gap):
+                runs_[-1].append(d)
+                continue
+        runs_.append([d])
+
+    by_day: dict[str, list] = defaultdict(list)
+    for v in visits:
+        by_day[v["local_date"]].append(v)
+    trips = 0
+    for days in runs_:
+        first, last = days[0], days[-1]
+        span = [(date.fromisoformat(first) + timedelta(days=i)).isoformat()
+                for i in range((date.fromisoformat(last) - date.fromisoformat(first)).days + 1)]
+        h = homes.at(first)
+        cand = [v for d in span for v in by_day.get(d, [])]
+        away = [v for v in cand if v["lat"] is not None
+                and haversine_m(h["lat"], h["lon"], v["lat"], v["lon"]) / 1000.0 > home.AWAY_KM]
+        if not away:
+            continue  # away only by the location track: no photos to put in a trip
+        t0, t1 = min(v["start_utc"] for v in away), max(v["end_utc"] for v in away)
+        members = [v for v in cand if (v["local_date"] not in (first, last)) or (t0 <= v["start_utc"] <= t1)]
+        members.sort(key=lambda v: v["start_utc"])
+        cur = conn.execute(
+            "INSERT INTO trips (name, started_at, ended_at, started_utc, ended_utc, days, away_km, home_period_id, created_by) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (trip_name(away), members[0]["rows"][0]["local"], members[-1]["rows"][-1]["local"],
+             members[0]["start_utc"], members[-1]["end_utc"], len(span),
+             round(max(far[d] for d in days), 1), h.get("id"), ALGO))
+        conn.executemany("INSERT INTO trip_visits (trip_id, visit_id) VALUES (?, ?)",
+                         [(cur.lastrowid, v["id"]) for v in members])
+        trips += 1
+    in_trip = conn.execute(
+        "SELECT COUNT(*) FROM trip_visits tv JOIN trips t ON t.id = tv.trip_id WHERE t.created_by = ?", (ALGO,)
+    ).fetchone()[0]
+    return {"trips": trips, "away_days": len(away_days), "visits_in_trips": in_trip,
+            "visits_at_home": len(visits) - in_trip}
+
+
+def trip_name(away_visits) -> str | None:
+    """'Kyoto, Osaka · Japan' from the towns with the most days (offline)."""
+    days: dict[tuple, set] = defaultdict(set)
+    photos: Counter = Counter()
+    countries: Counter = Counter()
+    for v in away_visits:
+        loc = locate(v["lat"], v["lon"])
+        if not loc or not loc["city"]:
+            continue
+        key = (loc["city"], loc["country"])
+        days[key].add(v["local_date"])
+        photos[key] += len(v["rows"])
+        countries[loc["country"]] += len(v["rows"])
+    if not days:
+        return None
+    top = sorted(days, key=lambda k: (-len(days[k]), -photos[k]))[:3]
+    names = []
+    for city, _ in top:
+        if city not in names:
+            names.append(city)
+    return f"{', '.join(names)} · {' / '.join(c for c, _ in countries.most_common(2))}"

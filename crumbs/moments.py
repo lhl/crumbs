@@ -1,7 +1,9 @@
 """Moments: finer-grained evidence inside a visit, for multi-step recall.
 
-A visit is often a whole day of photos. A "moment" is a run of photos with
-no gap longer than MOMENT_GAP_MIN, which is usually one meal or one stop.
+A visit is one stop (group.py: photos within an hour and 300 m), which can
+still span a long lunch and a walk. A "moment" is a run of photos with no
+gap longer than MOMENT_GAP_MIN, usually one meal; `day_timeline` lists the
+moments of every stop on a day.
 Everything here is read from stored extractions (photo text, dish names);
 nothing is inferred beyond grouping by time.
 """

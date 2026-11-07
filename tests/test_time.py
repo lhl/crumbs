@@ -43,6 +43,7 @@ class MigrationTests(unittest.TestCase):
             c.execute("INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,captured_at_source,import_id) "
                       "VALUES (?,?,'s','s.jpg',?,?,1)", (mid, f"h{mid}", ts, "exif" if ts is not None else "none"))
         c.execute("INSERT INTO tz_estimates (media_id,offset_hours,track_distance_m,created_by) VALUES (1,9,12.5,'tz-v1(track-match,hourly)')")
+        c.execute("UPDATE media_items SET gps_lat = 0, gps_lon = 0 WHERE id = 4")  # a camera with no fix
         c.commit()
 
         db.init_schema(c)
@@ -52,6 +53,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual((rows[2]["captured_local"], rows[2]["captured_offset_min"]), ("2024-08-19 08:41:30", 540))
         self.assertEqual(rows[2]["captured_at"], "2024-08-19 08:41:30+09:00")  # source value untouched
         self.assertEqual((rows[3]["captured_local"], rows[3]["captured_at_source"]), (None, "none"))
+        self.assertEqual((rows[4]["gps_lat"], rows[4]["gps_null_island"]), (None, 1))
         old = c.execute("SELECT offset_min, method, created_by FROM tz_estimates").fetchone()
         self.assertEqual(tuple(old), (540, "track", "tz-v1(track-match,hourly)"))
         self.assertEqual(migrations.version(c), migrations.MIGRATIONS[-1][0])
@@ -157,7 +159,7 @@ class GroupOnUtcTests(unittest.TestCase):
         self.assertEqual([r["media_id"] for r in rows], [1, 2])
         self.assertEqual(rows[0]["started_utc"], "2025-06-01 08:00:00")
         self.assertEqual(out["untimed_photos"], 1)
-        self.assertEqual(c.execute("SELECT COUNT(*) FROM trips").fetchone()[0], 1)  # 8 h apart: one trip
+        self.assertEqual(out["trips"], 0)  # no home period in two photos: nothing to be away from
 
     def test_stale_versions_are_replaced_and_runs_recorded(self):
         c = _new()

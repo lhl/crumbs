@@ -60,19 +60,23 @@ def import_photos(conn, root: Path, scope: str) -> dict:
         row = exif.get(str(f), {})
         rel = str(f.relative_to(root))
         t = capture_fields(rel, row)
+        gps = (row.get("GPSLatitude"), row.get("GPSLongitude"))
+        null_island = gps == (0, 0)  # cameras without a fix write 0,0 (migrations m8)
+        if null_island:
+            gps = (None, None)
         try:
             conn.execute(
                 """INSERT INTO media_items
                    (content_hash, source_path, rel_path, captured_at, captured_at_source,
                     captured_local, captured_offset_min, captured_precision, gps_utc,
-                    gps_lat, gps_lon, camera_model, width, height, import_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    gps_lat, gps_lon, camera_model, width, height, import_id, gps_null_island)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     digest, str(f), rel, t["captured_at"], t["captured_at_source"],
                     t["captured_local"], t["captured_offset_min"], t["captured_precision"], t["gps_utc"],
-                    row.get("GPSLatitude"), row.get("GPSLongitude"),
+                    *gps,
                     row.get("Model"), row.get("ImageWidth"), row.get("ImageHeight"),
-                    import_id,
+                    import_id, int(null_island),
                 ),
             )
             stats["inserted"] += 1

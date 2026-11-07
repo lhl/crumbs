@@ -109,7 +109,8 @@ export function parseMapData(data, source) {
   if (!data?.features?.length) return null;
   TRIPS = (data.trips || []).map((t, i) => ({
     id: `trip-${t.id}`,
-    name: `Trip ${String(t.started_at).slice(0, 10)} → ${String(t.ended_at).slice(0, 10)}`,
+    // Offline place name from the pipeline (group.py), plus the dates.
+    name: `${t.name ? `${t.name}, ` : 'Trip '}${String(t.started_at).slice(0, 10)} → ${String(t.ended_at).slice(0, 10)}`,
     color: TRIP_COLORS[i % TRIP_COLORS.length],
   }));
   const visits = new Map((data.visits || []).map((v) => [v.id, v]));

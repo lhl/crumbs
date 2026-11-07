@@ -10,14 +10,17 @@ import math
 from functools import lru_cache
 
 CC_NAMES = {
-    "JP": "Japan", "TW": "Taiwan", "US": "United States", "KR": "South Korea",
-    "CN": "China", "HK": "Hong Kong", "TH": "Thailand", "VN": "Vietnam",
-    "SG": "Singapore", "MY": "Malaysia", "ID": "Indonesia", "PH": "Philippines",
-    "GB": "United Kingdom", "FR": "France", "DE": "Germany", "IT": "Italy",
-    "ES": "Spain", "PT": "Portugal", "NL": "Netherlands", "CH": "Switzerland",
-    "AT": "Austria", "CZ": "Czechia", "AU": "Australia", "NZ": "New Zealand",
-    "CA": "Canada", "MX": "Mexico", "IN": "India", "AE": "UAE", "TR": "Turkey",
-    "MO": "Macau", "KH": "Cambodia", "LA": "Laos", "NP": "Nepal", "LK": "Sri Lanka",
+    "AE": "UAE", "AR": "Argentina", "AT": "Austria", "AU": "Australia", "BE": "Belgium", "BR": "Brazil",
+    "CA": "Canada", "CH": "Switzerland", "CL": "Chile", "CN": "China", "CO": "Colombia", "CZ": "Czechia",
+    "DE": "Germany", "DK": "Denmark", "EG": "Egypt", "ES": "Spain", "FI": "Finland", "FJ": "Fiji",
+    "FR": "France", "GB": "United Kingdom", "GH": "Ghana", "GR": "Greece", "GU": "Guam", "HK": "Hong Kong",
+    "HR": "Croatia", "HU": "Hungary", "ID": "Indonesia", "IE": "Ireland", "IL": "Israel", "IN": "India",
+    "IS": "Iceland", "IT": "Italy", "JP": "Japan", "KE": "Kenya", "KH": "Cambodia", "KR": "South Korea",
+    "LA": "Laos", "LK": "Sri Lanka", "MA": "Morocco", "MM": "Myanmar", "MN": "Mongolia", "MO": "Macau",
+    "MV": "Maldives", "MX": "Mexico", "MY": "Malaysia", "NL": "Netherlands", "NO": "Norway", "NP": "Nepal",
+    "NR": "Nauru", "NZ": "New Zealand", "PE": "Peru", "PH": "Philippines", "PL": "Poland", "PR": "Puerto Rico",
+    "PT": "Portugal", "QA": "Qatar", "RU": "Russia", "SA": "Saudi Arabia", "SE": "Sweden", "SG": "Singapore",
+    "TH": "Thailand", "TR": "Turkey", "TW": "Taiwan", "US": "United States", "VN": "Vietnam", "ZA": "South Africa",
 }
 
 

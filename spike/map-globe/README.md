@@ -102,4 +102,4 @@ The header says which source is shown. Real data is personal data: the API serve
 
 **Status pills** poll `GET /v1/health` every 15 s. They show whether the API is reachable and whether the Glimmer model server is ready, loading, or offline. The Muse Glimmer agent toggle is disabled unless Glimmer is ready; Ask then uses the built-in parser.
 
-Caveats match the pipeline worklogs: trips are 4-day photo gaps (AUDIT BUG-12), visits are day segments (BUG-11), and no accuracy claim attaches to the categories beyond the scored food slice.
+Trips are runs of days away from home (more than 75 km from where you sleep), named offline from GeoNames; photos from life at home are in no trip, so "All trips" still shows them and a trip filter does not. Visits are single stops. No accuracy claim attaches to the categories beyond the scored food slice.

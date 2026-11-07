@@ -159,12 +159,46 @@ def m6_place_names(conn):
     """)
 
 
+def m7_hierarchy(conn):
+    """BUG-11/12: visits are single stops with a local day; home periods;
+    trips are away-from-home runs with a name, length, and distance."""
+    _add_column(conn, "visits", "local_date", "TEXT")
+    _add_column(conn, "trips", "days", "INTEGER")
+    _add_column(conn, "trips", "away_km", "REAL")
+    _add_column(conn, "trips", "home_period_id", "INTEGER")
+    _script(conn, """
+    CREATE TABLE IF NOT EXISTS home_periods (
+        id INTEGER PRIMARY KEY,
+        started_on TEXT NOT NULL,            -- first local date (inclusive)
+        ended_on TEXT NOT NULL,              -- last local date (inclusive)
+        center_lat REAL NOT NULL, center_lon REAL NOT NULL,
+        nights INTEGER NOT NULL,             -- nights observed there
+        months_json TEXT NOT NULL,           -- months whose evidence chose this home
+        created_by TEXT NOT NULL,
+        provenance TEXT NOT NULL DEFAULT 'inferred',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_visits_local_date ON visits(local_date)
+    """)
+
+
+def m8_null_island(conn):
+    """Cameras without a fix (360 cameras, some compacts) write GPS 0,0.
+    That is "no position", not a place in the Gulf of Guinea: such rows get
+    NULL coordinates and `gps_null_island = 1`, so the fact is kept."""
+    _add_column(conn, "media_items", "gps_null_island", "INTEGER NOT NULL DEFAULT 0")
+    conn.execute("UPDATE media_items SET gps_null_island = 1, gps_lat = NULL, gps_lon = NULL "
+                 "WHERE gps_lat = 0 AND gps_lon = 0")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
     (4, "versioned tz estimates in minutes", m4_tz_versioned),
     (5, "visit and trip UTC windows", m5_visit_utc),
     (6, "place alternate names and photo-level sign matches", m6_place_names),
+    (7, "stops, home periods, away trips", m7_hierarchy),
+    (8, "GPS 0,0 means no fix", m8_null_island),
 ]
 
 

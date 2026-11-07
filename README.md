@@ -32,12 +32,13 @@ OpenStreetMap places (cached) ─► place candidates ────┘
 ```
 
 - **Provenance:** records are marked *observed* (EXIF, GPS), *inferred* (a model read it), *lookup* (map data), or *confirmed* (you said so). 
-- **Review questions:** when the evidence is thin, Crumbs asks you ("Was this X?"). Your answer is stored next to the model's guess.
+- **Visits, days, and trips:** a visit is one stop (photos within an hour and 300 m). Crumbs works out where home is from where you spend your nights, and a trip is a run of days more than 75 km from home, named offline ("Hakone · Japan"). Photo times are compared in UTC, using the offset the camera recorded or one estimated from GPS.
+- **Review questions:** when the evidence is thin, Crumbs asks you ("Was this X?", or "A photo here reads 'X'. Was that the place?"). The open questions are ranked, so the most informative ones come first. Your answer is stored next to the model's guess.
 - **Citations:** the Ask agent plans lookups with tool calls and cites the visits and photos the tools returned. Any citation no tool returned is removed.
 
 ### Location data
 
-Crumbs reads GPS from each photo's EXIF data. It uses OpenStreetMap for the place registry and for local vector basemaps (PMTiles), and it adds location history from GeoJSON exports (I have years of it from Wanderings). The labeling UI reverse-geocodes offline with GeoNames data. Each source is recorded as its own import, so check-ins, trip itineraries, or other sources can be added the same way.
+Crumbs reads GPS from each photo's EXIF data. It uses OpenStreetMap for the place registry and for local vector basemaps (PMTiles), and it adds location history from GeoJSON exports (I have years of it from Wanderings). Trip names and the labeling UI reverse-geocode offline with GeoNames data, and GPS-to-timezone lookups use offline boundary data. Each source is recorded as its own import, so check-ins, trip itineraries, or other sources can be added the same way.
 
 ## Models
 
@@ -101,6 +102,6 @@ Your data lives in the git-ignored `data/` directory. `crumbs --help` lists ever
 
 ## How it was built
 
-Everything here was built during the hackathon's building period (Oct 27 – Nov 4, 2026). The worklog records each unit with its validation.
+The hackathon submission is the git tag `hackathon-submission`; everything up to it was built during the building period (Oct 27 – Nov 4, 2026). Work after the hackathon happens on later commits and is listed in the progress table of [docs/AUDIT.md](docs/AUDIT.md). That work includes UTC capture times, visits as stops, home-based trips, ranked review questions, and the photo gallery. The worklog records each unit with its validation.
 
 Most of the implementation was done with Meta's **Muse Wonder Full (max)** until its credits ran out. Additional implementation models were **Claude Opus 5.5**, plus **GPT-6.1 Sol** and **DeepSeek V4.1 Flash 1017** running in our [Jouzu](https://jouzu.dev) coding harness.

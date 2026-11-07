@@ -25,14 +25,15 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `2f06bb7` | BUG-02 and REF-12 (area-keyed place cache, offline `candidates` stage), BUG-25. |
 | `0f14ebb` | Web app: All / Food / Not food filter on every gallery. Part of FEAT-UI. |
 | `3d469a7` | BUG-22 measured and closed without the proposed change: temperature 0 is worse for Glimmer (see the BUG-22 row). |
-| (docs errata) | BUG-30 (IMPLEMENTATION.md marked historical), BUG-32 (the commit title can't change; `agent._vision` already documents the 1024 px analysis copy), BUG-33 (fixed by the `places.py` rewrite in `2f06bb7`), BUG-35 (PLAN.md historical; BRAINSTORMING.md points here). BUG-31 lands with the schema migration, BUG-34 after it. |
+| `ff8402f` | BUG-30 (IMPLEMENTATION.md marked historical), BUG-32 (the commit title can't change; `agent._vision` already documents the 1024 px analysis copy), BUG-33 (fixed by the `places.py` rewrite in `2f06bb7`), BUG-35 (PLAN.md historical; BRAINSTORMING.md points here). |
+| `1229410` | REF-01 (versioned migrations), REF-02 (`runs` table; a stage replaces every version of its rows), BUG-05, BUG-07, BUG-08, BUG-09, BUG-10, BUG-31, BUG-29 (`.venv` rebuilt locally with uv). Also completes REF-04. |
+| `0c79e7e` | BUG-13 (specific, normalized, whole-word name matching; OSM alternate names), BUG-24 (per-photo, incremental, bbox-indexed). Fixes sign-text candidates being lost on regroup. Transliteration remains in FEAT-PLC-02. |
+| `dbfbc21` | BUG-11 (visits are single stops with a local day), BUG-12 (home periods; trips are away-from-home runs with offline names). GPS 0,0 treated as no fix. |
+| `2f1462e` | BUG-15 (ranked, budgeted questions of three kinds). BUG-14: mechanism only (`crumbs calibrate`); there are no owner answers or check-ins to fit on yet. |
+| `2ce3d8d` | BUG-16 (stays v2: median anchor, hysteresis, gap tolerance, local time, overnight), BUG-21 (current location persisted). |
+| (this commit) | BUG-36 (stage tests: importer, tz, group, stays, reconcile, places, signage), BUG-37 (synthetic end-to-end test), BUG-34 (README describes the post-hackathon state and points to the submission tag). |
 
-Still open in Phase 0:
-- **BUG-29** (`.venv`): local rebuild.
-- **BUG-05, BUG-07–10:** timezone storage and estimation.
-- **BUG-36/37:** remaining stage tests.
-- **REF-01/02:** migrations, runs table.
-- **Docs errata:** BUG-31 (with the migration), BUG-34 (README counts).
+Phase 0 is complete except BUG-14's fit, which needs at least 30 owner answers (`crumbs calibrate --apply`). REF-03 is complete for visit-place answers; REF-14 (uv lockfile, extras by role, ruff/pyright) and REF-20's fixture generator beyond the end-to-end test remain for Phase 1.
 
 ---
 

@@ -24,14 +24,15 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `267adcc` | BUG-23, BUG-26, BUG-27, BUG-28. |
 | `2f06bb7` | BUG-02 and REF-12 (area-keyed place cache, offline `candidates` stage), BUG-25. |
 | `0f14ebb` | Web app: All / Food / Not food filter on every gallery. Part of FEAT-UI. |
-| (this entry) | BUG-22 measured and closed without the proposed change: temperature 0 is worse for Glimmer (see the BUG-22 row). |
+| `3d469a7` | BUG-22 measured and closed without the proposed change: temperature 0 is worse for Glimmer (see the BUG-22 row). |
+| (docs errata) | BUG-30 (IMPLEMENTATION.md marked historical), BUG-32 (the commit title can't change; `agent._vision` already documents the 1024 px analysis copy), BUG-33 (fixed by the `places.py` rewrite in `2f06bb7`), BUG-35 (PLAN.md historical; BRAINSTORMING.md points here). BUG-31 lands with the schema migration, BUG-34 after it. |
 
 Still open in Phase 0:
 - **BUG-29** (`.venv`): local rebuild.
 - **BUG-05, BUG-07–10:** timezone storage and estimation.
 - **BUG-36/37:** remaining stage tests.
 - **REF-01/02:** migrations, runs table.
-- **Docs errata:** BUG-30–35.
+- **Docs errata:** BUG-31 (with the migration), BUG-34 (README counts).
 
 ---
 

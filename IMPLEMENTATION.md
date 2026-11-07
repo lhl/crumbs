@@ -1,5 +1,7 @@
 # Crumbs — Implementation Punchlist
 
+> **Historical (hackathon period, Oct 27 – Nov 4, 2026).** This punchlist is no longer maintained and its checkboxes do not reflect what was built; many unchecked items shipped, and the inline notes are the only status. Current work is tracked by the IDs in [docs/AUDIT.md](docs/AUDIT.md) (BUG / REF / FEAT) and in `worklog/entries/`.
+
 Agent-handoff checklist for [PLAN.md](PLAN.md). Conventions:
 
 - IDs are stable (`EPIC-nn`); reference them in worklog entries, commits, and agent assignments.

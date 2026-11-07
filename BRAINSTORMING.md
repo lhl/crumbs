@@ -2,6 +2,8 @@
 
 Working notes for the hackathon project. See [HACKATHON.md](HACKATHON.md) for rules, judging rubric, and deadlines.
 
+> **Post-hackathon (2026-11-07):** the work plan is now [docs/AUDIT.md](docs/AUDIT.md) (bugs, refactors, features, roadmap, and the lead's decisions). This file keeps the product direction and use cases; the hackathon-period notes below are kept for reference.
+
 ## Current direction: Crumbs (working name)
 
 **Travel and food history reconstructed from photos and personal location history.** This is our preferred project direction as of 2026-10-27; the name and implementation are not finalized. Earlier ideas and hardware research are retained below for reference, not as the active build plan.

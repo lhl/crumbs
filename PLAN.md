@@ -1,5 +1,7 @@
 # Crumbs — Plan
 
+> **Historical (hackathon period).** This was the build plan for Oct 27 – Nov 4, 2026. What was built is in [README.md](README.md); post-hackathon work is planned in [docs/AUDIT.md](docs/AUDIT.md).
+
 Status: full-spike plan, 2026-10-27 (building period Oct 27 – Nov 4; submissions due **Nov 4, 9:00 PM ET**). This plan turns [BRAINSTORMING.md](BRAINSTORMING.md) (direction and use cases) and [DISCOVERY.md](DISCOVERY.md) (model research and experiments E0–E7) into what we will build. [IMPLEMENTATION.md](IMPLEMENTATION.md) is the agent-handoff punchlist derived from it. Where a choice still depends on a research result, this plan names the dependency (§11) and the fallback; agents must not silently assume the optimistic branch.
 
 This is a spike plan for a hackathon build, not a promise that every feature below ships. §3 defines the tiers; only **Must** is committed for the demo.

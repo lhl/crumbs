@@ -51,7 +51,7 @@ Crumbs reads GPS from each photo's EXIF data. It uses OpenStreetMap for the plac
 Everything runs on an AMD Strix Halo box (128 GB unified memory); a 4× RTX PRO 6000 box handled burst runs. Results, measured on my photos:
 
 - **Glimmer accuracy:** food F1 of 0.976 on 61 hand-verified food photos (Q4_K_M on Strix Halo).
-- **Throughput:** classifying all 9,669 photos took about 12 minutes on the PRO 6000 box. On Strix Halo it runs at 19.4 s per photo.
+- **Throughput:** classifying all 9,669 photos of the hackathon corpus took about 12 minutes on the PRO 6000 box. On Strix Halo it runs at 19.4 s per photo.
 - **DINOv3:** about 50 ms per photo.
 - **Glimmer as a decision model (side quest):** using [AnyJev](https://github.com/nokia-applied-research/AnyJev) restricted reads with no training, Glimmer scored 76.6% on JevBench and 32.60 on the Decision Index 0.3 skill index. These are not leaderboard submissions.
 

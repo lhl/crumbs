@@ -34,7 +34,7 @@
         "parameters": [
           {"name": "q", "in": "query", "required": true, "schema": {"type": "string"}},
           {"name": "agent", "in": "query", "schema": {"type": "string", "enum": ["1"]}},
-          {"name": "near", "in": "query", "schema": {"type": "string", "enum": ["current"]}, "description": "Use the owner's last posted location; the response carries current_location {as_of, age_s}"}
+          {"name": "near", "in": "query", "schema": {"type": "string", "enum": ["current"]}, "description": "Use the owner's last posted location; the response carries current_location {as_of (UTC), age_s}"}
         ],
         "responses": {"200": {"description": "Answer with evidence", "content": {"application/json": {"schema": {"type": "object", "properties": {
           "status": {"type": "string", "enum": ["answered", "unknown"]},

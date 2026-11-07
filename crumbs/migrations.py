@@ -212,6 +212,14 @@ def m9_review_ranking(conn):
     """)
 
 
+def m10_stay_local_time(conn):
+    """BUG-16: stays carry local time, their zone, and an overnight flag."""
+    _add_column(conn, "stays", "started_local", "TEXT")
+    _add_column(conn, "stays", "ended_local", "TEXT")
+    _add_column(conn, "stays", "zone", "TEXT")
+    _add_column(conn, "stays", "overnight", "INTEGER NOT NULL DEFAULT 0")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -221,6 +229,7 @@ MIGRATIONS = [
     (7, "stops, home periods, away trips", m7_hierarchy),
     (8, "GPS 0,0 means no fix", m8_null_island),
     (9, "ranked review questions and reconcile weight sets", m9_review_ranking),
+    (10, "stay local time and overnight flag", m10_stay_local_time),
 ]
 
 

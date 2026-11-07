@@ -18,7 +18,7 @@ Best uses of this source, in order:
 import json
 import math
 from bisect import bisect_left
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .timeutil import utc_ms, utc_naive
@@ -26,7 +26,10 @@ from .timeutil import utc_ms, utc_naive
 ACC_MAX_M = 200.0          # points worse than this are stored but not used for stays
 STAY_RADIUS_M = 150.0
 STAY_MIN_MINUTES = 20
-STAY_ALGO = "stay-v1(r=150m,min=20min,acc<=200m)"
+STAY_EXIT_POINTS = 2       # consecutive points outside the radius that end a stay
+STAY_MAX_GAP_H = 12        # a silent gap this long still continues a stay if the next point is inside
+STAY_ALGO = "stay-v2(r=150m,min=20min,exit=2pts,gap<=12h,median,acc<=200m)"
+STAY_PREFIX = "stay-"
 
 
 def _iso(ts_ms: int) -> str:
@@ -66,43 +69,98 @@ def haversine_m(lat1, lon1, lat2, lon2) -> float:
     return 6371000.0 * 2 * math.asin(math.sqrt(h))
 
 
-def derive_stays(conn) -> dict:
-    """Greedy dwell clustering over accuracy-filtered points in time order:
-    a stay grows while points stay within STAY_RADIUS_M of its running center;
-    it is kept when it spans at least STAY_MIN_MINUTES."""
-    conn.execute("DELETE FROM visit_stays")
-    conn.execute("DELETE FROM stays WHERE created_by = ?", (STAY_ALGO,))
-    pts = conn.execute(
-        "SELECT ts_ms, lat, lon FROM location_records WHERE accuracy_m IS NULL OR accuracy_m <= ? ORDER BY ts_ms",
-        (ACC_MAX_M,),
-    ).fetchall()
-    stays, current = [], []
-    center = None
-    for ts, lat, lon in pts:
-        if center is not None and haversine_m(center[0], center[1], lat, lon) <= STAY_RADIUS_M:
-            current.append((ts, lat, lon))
-            n = len(current)
-            center = (sum(p[1] for p in current) / n, sum(p[2] for p in current) / n)
-        else:
-            if current:
-                stays.append(current)
-            current, center = [(ts, lat, lon)], (lat, lon)
-    if current:
-        stays.append(current)
-    kept = 0
-    for s in stays:
-        span_min = (s[-1][0] - s[0][0]) / 60000.0
-        if span_min < STAY_MIN_MINUTES:
+def dwell_clusters(pts) -> list[list]:
+    """Stays from time-ordered (ts_ms, lat, lon) points (AUDIT BUG-16).
+
+    - The anchor is the median position of the stay so far, so a slow walk
+      cannot drag it along the way a running mean did.
+    - Hysteresis: one point outside the radius (a noisy fix) does not end the
+      stay; STAY_EXIT_POINTS consecutive outside points do, and those points
+      start the next candidate stay.
+    - Gap tolerance: the track logs movement, so sitting still produces few
+      points; a silent gap up to STAY_MAX_GAP_H continues the stay when the
+      next point is still inside the radius (a night in a hotel).
+    """
+    from statistics import median
+
+    clusters: list[list] = []
+    cur: list = []
+    outside: list = []
+    it = iter(pts)
+    pending: list = []  # outside points to re-read (at most STAY_EXIT_POINTS)
+    while True:
+        p = pending.pop(0) if pending else next(it, None)
+        if p is None:
+            break
+        if not cur:
+            cur = [p]
             continue
-        n = len(s)
-        conn.execute(
-            "INSERT INTO stays (started_at, ended_at, center_lat, center_lon, point_count, created_by) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (_iso(s[0][0]), _iso(s[-1][0]), sum(p[1] for p in s) / n, sum(p[2] for p in s) / n, n, STAY_ALGO),
-        )
-        kept += 1
-    conn.commit()
-    return {"raw_clusters": len(stays), "stays_kept": kept, "points_used": len(pts)}
+        a = (median(x[1] for x in cur), median(x[2] for x in cur))
+        inside = haversine_m(a[0], a[1], p[1], p[2]) <= STAY_RADIUS_M
+        gap_ok = (p[0] - cur[-1][0]) <= STAY_MAX_GAP_H * 3600_000
+        if inside and gap_ok:
+            outside = []  # a lone outlier between inside points is dropped
+            cur.append(p)
+            continue
+        if inside:  # back at the same place after a long silence: a new stay
+            clusters.append(cur)
+            cur, outside = [p], []
+            continue
+        outside.append(p)
+        if len(outside) >= STAY_EXIT_POINTS:
+            clusters.append(cur)
+            cur = []
+            pending = outside + pending  # re-read the outside points as the start of what follows
+            outside = []
+    if cur:
+        clusters.append(cur)
+    return clusters
+
+
+def _local(ts_ms: int, zone: str | None) -> datetime:
+    from .tz import zone_offset_min
+
+    utc = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).replace(tzinfo=None)
+    return utc + timedelta(minutes=zone_offset_min(zone, utc) if zone else 0)
+
+
+def is_overnight(start_local: datetime, end_local: datetime) -> bool:
+    """The stay contains a local 03:00."""
+    three = start_local.replace(hour=3, minute=0, second=0, microsecond=0)
+    if start_local > three:
+        three += timedelta(days=1)
+    return three <= end_local
+
+
+def derive_stays(conn) -> dict:
+    """Dwell stays (>= STAY_MIN_MINUTES within STAY_RADIUS_M) from the track."""
+    from . import runs
+    from .tz import zone_at
+
+    with runs.run(conn, "stays", STAY_ALGO) as r:
+        conn.execute("DELETE FROM visit_stays")
+        conn.execute("DELETE FROM stays WHERE created_by LIKE ?", (STAY_PREFIX + "%",))
+        pts = _track(conn)
+        clusters = dwell_clusters(pts)
+        kept = overnight = 0
+        for s in clusters:
+            if (s[-1][0] - s[0][0]) / 60000.0 < STAY_MIN_MINUTES:
+                continue
+            n = len(s)
+            lat, lon = sum(p[1] for p in s) / n, sum(p[2] for p in s) / n
+            zone = zone_at(lat, lon)
+            a, b = _local(s[0][0], zone), _local(s[-1][0], zone)
+            night = is_overnight(a, b)
+            conn.execute(
+                "INSERT INTO stays (started_at, ended_at, started_local, ended_local, zone, overnight, center_lat, "
+                "center_lon, point_count, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (_iso(s[0][0]), _iso(s[-1][0]), a.strftime("%Y-%m-%d %H:%M:%S"), b.strftime("%Y-%m-%d %H:%M:%S"),
+                 zone, int(night), lat, lon, n, STAY_ALGO))
+            kept += 1
+            overnight += night
+        conn.commit()
+        r.stats = {"raw_clusters": len(clusters), "stays_kept": kept, "overnight": overnight, "points_used": len(pts)}
+    return r.stats
 
 
 def _track(conn):

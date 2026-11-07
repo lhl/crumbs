@@ -59,12 +59,12 @@ The response is JSON:
      "media": [123, 124]}
   ],
   "agent": {"used": true, "latency_s": 70.2, "lookups": 3, "error": null},
-  "current_location": {"as_of": "2026-11-05T04:20:00", "age_s": 95}
+  "current_location": {"as_of": "2026-11-05T04:20:00Z", "age_s": 95}
 }
 ```
 
 With the agent token, `results` is capped at 10 and the tool trace is left out.
-`current_location` appears only with `near=current`: if `as_of` is null or `age_s` is large
+`current_location` appears only with `near=current` (`as_of` is UTC): if `as_of` is null or `age_s` is large
 (say over 30 minutes), tell the owner the "around here" answer uses an old or missing location.
 
 ## How to relay answers

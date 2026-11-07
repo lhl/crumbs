@@ -38,12 +38,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import config, db, netguard
+from . import config, current, db, netguard
 from .status import glimmer_status
 from .places import haversine_m, nearby as places_nearby, search_name
 
 MAP_CACHE = {"key": None, "value": None, "lock": threading.Lock()}
-CURRENT = {"lat": None, "lon": None, "at": None}  # set by the owner's device via POST /v1/current
 
 
 def _tier_of(q) -> int:
@@ -74,12 +73,11 @@ AGENT_DOCS = {"/v1/skill": ("crumbs-skill.md", "text/markdown; charset=utf-8"),
               "/v1/openapi.json": ("openapi.json", "application/json")}
 
 
-def _location_age() -> dict:
-    """When the owner's device last posted its location, so a caller can flag stale 'around here' answers."""
-    if not CURRENT["at"]:
-        return {"as_of": None, "age_s": None}
-    age = (datetime.now() - datetime.fromisoformat(CURRENT["at"])).total_seconds()
-    return {"as_of": CURRENT["at"], "age_s": round(age)}
+def _location_age(conn) -> dict:
+    """When the owner's device last posted its location (UTC), so a caller can
+    flag stale 'around here' answers. Persisted: see current.py."""
+    cur = current.latest(conn)
+    return {"as_of": cur["as_of"], "age_s": cur["age_s"]} if cur else {"as_of": None, "age_s": None}
 
 
 def _for_agent(out: dict) -> dict:
@@ -206,8 +204,9 @@ def make_handler(conn):
                     from .ask import ask as ask_engine
 
                     near_current = q.get("near", [""])[0] == "current" and "lat" not in q
-                    lat = float(q["lat"][0]) if "lat" in q else (CURRENT["lat"] if near_current else None)
-                    lon = float(q["lon"][0]) if "lon" in q else (CURRENT["lon"] if near_current else None)
+                    here = current.latest(conn) if near_current else None
+                    lat = float(q["lat"][0]) if "lat" in q else (here["lat"] if here else None)
+                    lon = float(q["lon"][0]) if "lon" in q else (here["lon"] if here else None)
                     if q.get("agent", ["0"])[0] in ("1", "true"):
                         from .agent import run_agent
 
@@ -215,7 +214,7 @@ def make_handler(conn):
                     else:
                         out = ask_engine(conn, q.get("q", [""])[0], lat=lat, lon=lon)
                     if near_current:
-                        out["current_location"] = _location_age()
+                        out["current_location"] = _location_age(conn)
                     if self._role() == "agent":
                         out = _for_agent(out)
                     return self._json(out)
@@ -256,8 +255,10 @@ def make_handler(conn):
                     return self._json({"error": "lat and lon must be numbers"}, 400)
                 if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                     return self._json({"error": "lat/lon out of range"}, 400)
-                CURRENT.update(lat=lat, lon=lon, at=datetime.now().isoformat(timespec="seconds"))
-                return self._json({"ok": True, "current_set": True})
+                acc = data.get("accuracy_m")
+                acc = float(acc) if isinstance(acc, (int, float)) and acc >= 0 else None
+                at = current.record(conn, lat, lon, acc)
+                return self._json({"ok": True, "current_set": True, "as_of": at})
             if path.startswith("/v1/review/"):
                 try:
                     qid = int(path.split("/")[3])
@@ -333,9 +334,10 @@ def make_handler(conn):
         def _nearby(self, q, tier):
             near = q.get("near", [""])[0]
             if near == "current":
-                if CURRENT["lat"] is None:
+                here = current.latest(conn)
+                if here is None:
                     return {"error": "current location not set (owner device posts /v1/current)"}
-                lat, lon = CURRENT["lat"], CURRENT["lon"]
+                lat, lon = here["lat"], here["lon"]
             else:
                 lat, lon = float(q["lat"][0]), float(q["lon"][0])
             radius = int(q.get("radius_m", ["1000"])[0])
@@ -344,8 +346,9 @@ def make_handler(conn):
                 return {"count": len(places)}
             for p in places:
                 p["lat"], p["lon"] = _round(p["lat"], tier), _round(p["lon"], tier)
-            return {"places": places, "current_location_at": CURRENT["at"] if near == "current" else None,
-                    "current_location": _location_age() if near == "current" else None}
+            here = _location_age(conn) if near == "current" else None
+            return {"places": places, "current_location_at": here["as_of"] if here else None,
+                    "current_location": here}
 
         def _visits(self, q, tier):
             frm, to = q.get("from", [None])[0], q.get("to", [None])[0]

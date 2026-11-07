@@ -93,3 +93,52 @@ class ProductionViewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StayTests(unittest.TestCase):
+    """Dwell stays v2 (AUDIT BUG-16) on a synthetic track."""
+
+    @staticmethod
+    def track(spec):
+        from crumbs.timeutil import utc_ms
+        return [(utc_ms(ts), lat, lon) for ts, lat, lon in spec]
+
+    def test_one_noisy_fix_does_not_split_a_stay(self):
+        from crumbs.locations import dwell_clusters
+        pts = self.track([("2025-01-01 10:00:00", 35.0, 135.0), ("2025-01-01 10:10:00", 35.0001, 135.0),
+                          ("2025-01-01 10:15:00", 35.02, 135.0),  # one bad fix, 2 km away
+                          ("2025-01-01 10:20:00", 35.0, 135.0001), ("2025-01-01 10:40:00", 35.0, 135.0)])
+        self.assertEqual([len(c) for c in dwell_clusters(pts)], [4])
+
+    def test_two_points_away_end_it_and_start_the_next(self):
+        from crumbs.locations import dwell_clusters
+        pts = self.track([("2025-01-01 10:00:00", 35.0, 135.0), ("2025-01-01 10:30:00", 35.0, 135.0),
+                          ("2025-01-01 10:40:00", 35.02, 135.0), ("2025-01-01 10:50:00", 35.0201, 135.0),
+                          ("2025-01-01 11:20:00", 35.0201, 135.0001)])
+        self.assertEqual([len(c) for c in dwell_clusters(pts)], [2, 3])
+
+    def test_a_quiet_night_is_one_overnight_stay(self):
+        from datetime import datetime
+        from crumbs.locations import dwell_clusters, is_overnight
+        pts = self.track([("2025-01-01 12:00:00", 35.0, 135.0), ("2025-01-01 22:00:00", 35.0, 135.0001)])  # 10 h silent
+        self.assertEqual([len(c) for c in dwell_clusters(pts)], [2])
+        self.assertTrue(is_overnight(datetime(2025, 1, 1, 21, 0), datetime(2025, 1, 2, 8, 0)))
+        self.assertFalse(is_overnight(datetime(2025, 1, 1, 9, 0), datetime(2025, 1, 1, 18, 0)))
+        pts = self.track([("2025-01-01 08:00:00", 35.0, 135.0), ("2025-01-01 21:00:00", 35.0, 135.0)])  # 13 h silent
+        self.assertEqual([len(c) for c in dwell_clusters(pts)], [1, 1])
+
+
+class CurrentLocationTests(unittest.TestCase):
+    """POST /v1/current is persisted (AUDIT BUG-21)."""
+
+    def test_latest_survives_a_new_connection_view(self):
+        from datetime import datetime, timezone
+        from crumbs import current
+        c = _store()
+        self.assertIsNone(current.latest(c))
+        t = datetime(2025, 1, 1, 3, 0, tzinfo=timezone.utc)
+        current.record(c, 35.0, 135.0, 12.0, now=t)
+        current.record(c, 35.1, 135.1, None, now=t.replace(hour=4))
+        here = current.latest(c, now=t.replace(hour=4, minute=1))
+        self.assertEqual((here["lat"], here["as_of"], here["age_s"]), (35.1, "2025-01-01T04:00:00Z", 60))
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM source_imports WHERE kind='device'").fetchone()[0], 1)

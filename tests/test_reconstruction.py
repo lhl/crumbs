@@ -1,13 +1,13 @@
 """Core reconstruction stages over a synthetic store: regrouping keeps user
-answers (AUDIT BUG-01), timestamps convert to UTC consistently (BUG-06), and
-product reads ignore comparator models (BUG-03/04)."""
+answers (AUDIT BUG-01) and product reads ignore comparator models
+(BUG-03/04). Time handling is in test_time.py."""
 import json
 import sqlite3
 import unittest
 import unittest.mock
-from datetime import datetime, timezone
 
-from crumbs import db, timeutil
+from crumbs import db
+from synth import finish_photos
 from crumbs.group import group_all
 from crumbs.reconcile import ALGO as QUESTION_ALGO
 from crumbs.review import answer_question
@@ -26,6 +26,7 @@ def _store():
                               "2025-01-03 09:00:00"], start=1):
         c.execute("INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,gps_lat,gps_lon,import_id) "
                   "VALUES (?,?,'synthetic','synthetic.jpg',?,35.0,135.0,1)", (mid, f"h{mid}", ts))
+    finish_photos(c, 540)
     c.commit()
     return c
 
@@ -74,20 +75,6 @@ class RegroupKeepsCorrectionsTests(unittest.TestCase):
         group_all(c)
         row = c.execute("SELECT visit_id, status FROM visit_resolutions WHERE created_by='user'").fetchone()
         self.assertEqual(tuple(row), (_visit_of(c, 1), "confirmed"))
-
-
-class TimeTests(unittest.TestCase):
-    def test_naive_subtracts_camera_offset(self):
-        self.assertEqual(timeutil.to_utc("2025-01-01 12:00:00", 9), datetime(2025, 1, 1, 3, tzinfo=timezone.utc))
-
-    def test_aware_keeps_its_instant_and_ignores_estimate(self):
-        for est in (0, 9, -5):
-            self.assertEqual(timeutil.to_utc("2025-01-01T12:00:00+09:00", est),
-                             datetime(2025, 1, 1, 3, tzinfo=timezone.utc))
-
-    def test_fractional_offset(self):
-        self.assertEqual(timeutil.epoch_ms("2025-01-01 12:00:00", 5.5),
-                         int(datetime(2025, 1, 1, 6, 30, tzinfo=timezone.utc).timestamp() * 1000))
 
 
 class ProductionViewTests(unittest.TestCase):

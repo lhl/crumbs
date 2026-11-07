@@ -3,25 +3,28 @@ time gaps and GPS jumps. No model involved; REC-02 reconciliation (Glimmer)
 refines these later. Derived rows are regenerated per run (created_by marks
 the algorithm version), never edited in place.
 
-Rules v1:
-- Order photos by captured_at (photos without a time cannot be grouped and
-  are reported, not silently dropped).
+Rules (v1 shape, on UTC since AUDIT BUG-09):
+- Order photos by their UTC instant from `current_media_time` (camera
+  wall-clock time minus the recorded or estimated offset, tz.py). Photos
+  with no time of day, or no offset at all, cannot be grouped and are
+  reported, not silently dropped.
 - New visit when the gap from the previous photo exceeds GAP_HOURS, or the
   GPS distance from the previous GPS-bearing photo exceeds JUMP_KM.
 - New trip when the gap between consecutive visits exceeds TRIP_GAP_DAYS.
-Times are camera-local (IMP-03 timezone inference outstanding), so grouping
-is only trustworthy within a continuous travel stretch until then.
+Visits and trips store wall-clock start/end for display and their UTC
+window for correlation with UTC sources (stays, location track).
 """
 
 import math
 from datetime import datetime
 
-from . import corrections, db
+from . import corrections, runs
 
 GAP_HOURS = 6
 JUMP_KM = 50
 TRIP_GAP_DAYS = 4
-ALGO = f"group-v1(gap={GAP_HOURS}h,jump={JUMP_KM}km)"
+ALGO = f"group-v1.1(utc,gap={GAP_HOURS}h,jump={JUMP_KM}km)"
+PREFIX = "group-"
 
 
 def haversine_km(a, b) -> float:
@@ -30,15 +33,8 @@ def haversine_km(a, b) -> float:
     return 6371.0 * 2 * math.asin(math.sqrt(h))
 
 
-def _naive(ts: str) -> datetime:
-    """Parse a stored timestamp to naive camera-local wall time.
-
-    The corpus mixes offset-aware ISO strings (newer iPhone EXIF) with
-    naive ones; grouping is defined on camera-local times, so the offset
-    is dropped rather than converted.
-    """
-    t = datetime.fromisoformat(ts)
-    return t.replace(tzinfo=None) if t.tzinfo is not None else t
+def _utc(ts: str) -> datetime:
+    return datetime.fromisoformat(ts)
 
 
 def _median(xs):
@@ -48,14 +44,21 @@ def _median(xs):
 
 
 def group_all(conn) -> dict:
-    # Empty-string timestamps exist (exiftool returns '' for some files);
-    # they are untimed for grouping purposes, like NULLs.
+    with runs.run(conn, "group", ALGO, {"gap_h": GAP_HOURS, "jump_km": JUMP_KM, "trip_gap_d": TRIP_GAP_DAYS}) as r:
+        r.stats = _group(conn)
+    return r.stats
+
+
+def _group(conn) -> dict:
     rows = conn.execute(
-        "SELECT id, captured_at, gps_lat, gps_lon FROM media_items "
-        "WHERE captured_at IS NOT NULL AND captured_at != '' ORDER BY captured_at, id"
+        "SELECT m.id, t.local, t.utc, m.gps_lat, m.gps_lon FROM current_media_time t "
+        "JOIN media_items m ON m.id = t.media_id WHERE t.utc IS NOT NULL ORDER BY t.utc, m.id"
     ).fetchall()
     untimed = conn.execute(
-        "SELECT COUNT(*) FROM media_items WHERE captured_at IS NULL OR captured_at = ''"
+        "SELECT COUNT(*) FROM media_items WHERE captured_local IS NULL OR captured_precision != 'second'"
+    ).fetchone()[0]
+    no_offset = conn.execute(
+        "SELECT COUNT(*) FROM current_media_time WHERE precision = 'second' AND utc IS NULL"
     ).fetchone()[0]
 
     # Downstream derived tables reference visits and must be cleared for
@@ -66,18 +69,21 @@ def group_all(conn) -> dict:
     # `corrections` (keyed to photos) and re-projected after regrouping.
     corrections.backfill(conn)
     _VISIT_CHILDREN = ("visit_place_candidates", "visit_stays", "visit_resolutions", "review_questions")
+    # Every grouping version's rows go (runs.py convention): the product
+    # reads one set of visits, so an older version must not linger.
+    own, p = runs.owned(PREFIX)
     for child in _VISIT_CHILDREN:
-        conn.execute(f"DELETE FROM {child} WHERE visit_id IN (SELECT id FROM visits WHERE created_by = ?)", (ALGO,))
-    conn.execute("DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE created_by = ?)", (ALGO,))
-    conn.execute("DELETE FROM trips WHERE created_by = ?", (ALGO,))
-    conn.execute("DELETE FROM visit_media WHERE visit_id IN (SELECT id FROM visits WHERE created_by = ?)", (ALGO,))
-    conn.execute("DELETE FROM visits WHERE created_by = ?", (ALGO,))
+        conn.execute(f"DELETE FROM {child} WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
+    conn.execute(f"DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE {own})", p)
+    conn.execute(f"DELETE FROM trips WHERE {own}", p)
+    conn.execute(f"DELETE FROM visit_media WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
+    conn.execute(f"DELETE FROM visits WHERE {own}", p)
 
     visits: list[list] = []
     current: list = []
     prev = None
     for r in rows:
-        t = _naive(r["captured_at"])
+        t = _utc(r["utc"])
         split = False
         if prev is not None:
             gap_h = (t - prev[0]).total_seconds() / 3600
@@ -101,9 +107,9 @@ def group_all(conn) -> dict:
         lats = [r["gps_lat"] for r in v if r["gps_lat"] is not None]
         lons = [r["gps_lon"] for r in v if r["gps_lon"] is not None]
         cur = conn.execute(
-            "INSERT INTO visits (started_at, ended_at, center_lat, center_lon, photo_count, created_by) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (v[0]["captured_at"], v[-1]["captured_at"],
+            "INSERT INTO visits (started_at, ended_at, started_utc, ended_utc, center_lat, center_lon, photo_count, created_by) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (v[0]["local"], v[-1]["local"], v[0]["utc"], v[-1]["utc"],
              _median(lats) if lats else None, _median(lons) if lons else None, len(v), ALGO),
         )
         vid = cur.lastrowid
@@ -119,21 +125,22 @@ def group_all(conn) -> dict:
         nonlocal trips
         if not current_trip:
             return
+        first = conn.execute("SELECT started_at, started_utc FROM visits WHERE id = ?", (current_trip[0],)).fetchone()
+        last = conn.execute("SELECT ended_at, ended_utc FROM visits WHERE id = ?", (current_trip[-1],)).fetchone()
         cur = conn.execute(
-            "INSERT INTO trips (name, started_at, ended_at, created_by) VALUES (NULL, ?, ?, ?)",
-            (conn.execute("SELECT started_at FROM visits WHERE id = ?", (current_trip[0],)).fetchone()[0],
-             conn.execute("SELECT ended_at FROM visits WHERE id = ?", (current_trip[-1],)).fetchone()[0], ALGO),
+            "INSERT INTO trips (name, started_at, ended_at, started_utc, ended_utc, created_by) VALUES (NULL, ?, ?, ?, ?, ?)",
+            (first[0], last[0], first[1], last[1], ALGO),
         )
         conn.executemany("INSERT INTO trip_visits (trip_id, visit_id) VALUES (?, ?)",
                          [(cur.lastrowid, vid) for vid in current_trip])
         trips += 1
     for vid, v in visit_ids:
-        start = _naive(v[0]["captured_at"])
+        start = _utc(v[0]["utc"])
         if prev_end is not None and (start - prev_end).days >= TRIP_GAP_DAYS:
             flush()
             current_trip = []
         current_trip.append(vid)
-        prev_end = _naive(v[-1]["captured_at"])
+        prev_end = _utc(v[-1]["utc"])
     flush()
     from .reconcile import ALGO as QUESTION_ALGO
 
@@ -141,7 +148,7 @@ def group_all(conn) -> dict:
     conn.commit()
     sizes = [len(v) for _, v in visit_ids]
     return {
-        "visits": len(visits), "trips": trips, "untimed_photos": untimed,
+        "visits": len(visits), "trips": trips, "untimed_photos": untimed, "timed_without_offset": no_offset,
         "visit_size_median": _median(sizes) if sizes else 0,
         "visit_size_max": max(sizes) if sizes else 0,
         "single_photo_visits": sum(1 for s in sizes if s == 1),

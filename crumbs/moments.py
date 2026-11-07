@@ -34,8 +34,8 @@ def _photo_text(data: dict) -> tuple[list[str], str, list[dict]]:
 def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
     """Split a visit's photos into moments by time gaps."""
     rows = conn.execute(
-        "SELECT m.id, m.captured_at FROM visit_media vm JOIN media_items m ON m.id = vm.media_id "
-        "WHERE vm.visit_id = ? AND m.captured_at IS NOT NULL ORDER BY m.captured_at", (visit_id,)).fetchall()
+        "SELECT m.id, m.captured_local AS captured_at FROM visit_media vm JOIN media_items m ON m.id = vm.media_id "
+        "WHERE vm.visit_id = ? AND m.captured_local IS NOT NULL ORDER BY m.captured_local", (visit_id,)).fetchall()
     food = _food_media(conn, visit_id)
     moments, cur, last = [], None, None
     for mid, ts in rows:
@@ -115,7 +115,7 @@ def find_photos(conn, ex: dict, query: str, area=None, window=None, limit=8) -> 
         scored.append((score, mid, vid, names, text))
     scored.sort(key=lambda s: -s[0])
     out, seen_visits = [], set()
-    ts = dict(conn.execute("SELECT id, captured_at FROM media_items").fetchall())
+    ts = dict(conn.execute("SELECT id, captured_local FROM media_items").fetchall())
     for score, mid, vid, names, text in scored:
         if vid in seen_visits and len(out) >= 3:
             continue  # spread hits across visits before repeating one

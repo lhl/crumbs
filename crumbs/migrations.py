@@ -1,0 +1,173 @@
+"""Versioned schema and data migrations (AUDIT REF-01).
+
+`db.SCHEMA` is the baseline (version 1): the tables as they stood at the
+hackathon submission, created with IF NOT EXISTS so an existing store is
+untouched. Every later change is a numbered step here, applied once, in
+order, inside a transaction, and recorded in `schema_migrations`. A fresh
+store and an old one therefore go through the same steps and end up with
+the same schema.
+
+Rules for a step:
+- Never rewrite source (observed) values. Steps may add columns, derive new
+  columns from existing values, and rebuild derived tables.
+- Steps run against the store alone: anything that needs the original
+  files (e.g. re-reading EXIF) is a separate command (`crumbs backfill-time`).
+- Steps must be safe on an empty store (fresh install, tests).
+"""
+
+import re
+import sqlite3
+
+
+def _columns(conn, table: str) -> set[str]:
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_column(conn, table: str, column: str, decl: str) -> None:
+    if column not in _columns(conn, table):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
+def _script(conn, sql: str) -> None:
+    """Run several statements inside the caller's transaction
+    (`executescript` would commit first). Statements must not contain ';'."""
+    for stmt in sql.split(";"):
+        if stmt.strip():
+            conn.execute(stmt)
+
+
+def m2_runs(conn):
+    _script(conn, """
+    CREATE TABLE IF NOT EXISTS runs (
+        id INTEGER PRIMARY KEY,
+        stage TEXT NOT NULL,                 -- group | tz | stays | correlate | candidates | reconcile | ...
+        created_by TEXT NOT NULL,            -- algorithm version the run wrote
+        params_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'running',  -- running | ok | failed
+        stats_json TEXT,
+        error TEXT,
+        started_at TEXT NOT NULL DEFAULT (datetime('now')),
+        finished_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_runs_stage ON runs(stage, id);
+    """)
+
+
+_OFFSET = re.compile(r"([+-])(\d{2}):?(\d{2})$")
+
+
+def parse_offset_min(text) -> int | None:
+    """'+09:00' / '-0530' / 'Z' -> minutes ahead of UTC; None if absent or malformed."""
+    if not text:
+        return None
+    text = str(text).strip()
+    if text == "Z":
+        return 0
+    m = _OFFSET.search(text)
+    if not m:
+        return None
+    sign = 1 if m.group(1) == "+" else -1
+    return sign * (int(m.group(2)) * 60 + int(m.group(3)))
+
+
+def m3_media_time(conn):
+    """BUG-07/10: split the camera's wall-clock time from its UTC offset.
+
+    `captured_at` stays as imported (raw EXIF string, sometimes with an
+    offset suffix, sometimes ''). New columns:
+      captured_local      naive wall-clock time as the camera recorded it
+      captured_offset_min UTC offset the camera recorded (EXIF OffsetTimeOriginal
+                          or an ISO suffix), NULL when it recorded none
+      captured_precision  'second', or 'day' for dates read from folder names
+      gps_utc             the GPS fix's own UTC timestamp (EXIF GPSDateTime)
+    The offset and GPS time of already-imported photos come from re-reading
+    the originals with `crumbs backfill-time`.
+    """
+    _add_column(conn, "media_items", "captured_local", "TEXT")
+    _add_column(conn, "media_items", "captured_offset_min", "INTEGER")
+    _add_column(conn, "media_items", "captured_precision", "TEXT")
+    _add_column(conn, "media_items", "gps_utc", "TEXT")
+    rows = conn.execute(
+        "SELECT id, captured_at FROM media_items WHERE captured_at IS NOT NULL AND length(captured_at) >= 19").fetchall()
+    for mid, ts in rows:
+        local = ts[:19].replace("T", " ")
+        conn.execute(
+            "UPDATE media_items SET captured_local = ?, captured_offset_min = COALESCE(captured_offset_min, ?), "
+            "captured_precision = 'second' WHERE id = ?",
+            (local, parse_offset_min(ts[19:]), mid))
+    conn.execute("UPDATE media_items SET captured_at_source = 'none' "
+                 "WHERE captured_local IS NULL AND captured_at_source = 'exif'")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_media_local ON media_items(captured_local)")
+
+
+def m4_tz_versioned(conn):
+    """BUG-05/08: tz estimates keyed by (photo, algorithm), in minutes, with
+    the method that produced each one; read through `current_media_time`."""
+    if "offset_min" in _columns(conn, "tz_estimates"):
+        return
+    _script(conn, """
+    CREATE TABLE tz_estimates_new (
+        media_id INTEGER NOT NULL REFERENCES media_items(id),
+        offset_min INTEGER NOT NULL,         -- camera clock minutes ahead of UTC
+        zone TEXT,                           -- IANA zone when the method used one
+        method TEXT NOT NULL,                -- gps-zone | track | gps-time | propagated
+        track_distance_m REAL,               -- photo GPS vs track at this offset, when checked
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (media_id, created_by)
+    );
+    INSERT INTO tz_estimates_new (media_id, offset_min, method, track_distance_m, created_by, created_at)
+        SELECT media_id, offset_hours * 60, 'track', track_distance_m, created_by, created_at FROM tz_estimates;
+    DROP TABLE tz_estimates;
+    ALTER TABLE tz_estimates_new RENAME TO tz_estimates;
+    """)
+
+
+def m5_visit_utc(conn):
+    """BUG-09: visits keep wall-clock start/end for display and gain their
+    UTC window, so correlation with UTC sources needs no per-visit offset."""
+    _add_column(conn, "visits", "started_utc", "TEXT")
+    _add_column(conn, "visits", "ended_utc", "TEXT")
+    _add_column(conn, "trips", "started_utc", "TEXT")
+    _add_column(conn, "trips", "ended_utc", "TEXT")
+
+
+MIGRATIONS = [
+    (2, "runs table", m2_runs),
+    (3, "media capture time columns", m3_media_time),
+    (4, "versioned tz estimates in minutes", m4_tz_versioned),
+    (5, "visit and trip UTC windows", m5_visit_utc),
+]
+
+
+def migrate(conn: sqlite3.Connection) -> list[int]:
+    """Apply pending steps in order; returns the versions applied."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY, name TEXT NOT NULL,
+        applied_at TEXT NOT NULL DEFAULT (datetime('now')))""")
+    conn.execute("INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (1, 'baseline')")
+    conn.commit()
+    done = {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
+    applied = []
+    level = conn.isolation_level
+    conn.isolation_level = None  # explicit BEGIN/COMMIT around each step
+    try:
+        for version, name, step in MIGRATIONS:
+            if version in done:
+                continue
+            conn.execute("BEGIN")
+            try:
+                step(conn)
+                conn.execute("INSERT INTO schema_migrations (version, name) VALUES (?, ?)", (version, name))
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            applied.append(version)
+    finally:
+        conn.isolation_level = level
+    return applied
+
+
+def version(conn) -> int:
+    return conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]

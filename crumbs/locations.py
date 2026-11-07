@@ -10,10 +10,9 @@ Best uses of this source, in order:
    position than a sampled photo's GPS).
 2. Surface "dark visits" — stays with no photos — so recommendations are
    not limited to what was photographed.
-3. Anchor timezone inference (IMP-03): photo EXIF times are camera-local,
-   this track is UTC; matching photo positions against the track over
-   candidate UTC offsets recovers the camera offset per trip (probe later;
-   the data model keeps both clocks explicit until then).
+3. Check timezone inference (tz.py): the track is UTC, so a camera whose
+   clock was not on local time shows up as photos that only meet the
+   track at a different offset.
 """
 
 import json
@@ -22,7 +21,7 @@ from bisect import bisect_left
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .timeutil import epoch_ms, to_utc, utc_naive
+from .timeutil import utc_ms, utc_naive
 
 ACC_MAX_M = 200.0          # points worse than this are stored but not used for stays
 STAY_RADIUS_M = 150.0
@@ -125,82 +124,23 @@ def track_position_at(track, ts_list, ts_ms):
     return la0 + (la1 - la0) * f, lo0 + (lo1 - lo0) * f
 
 
-TZ_ALGO = "tz-v1(track-match,hourly)"
-
-
-def _epoch_ms(ts: str) -> int:
-    """Epoch ms for a stored timestamp at face value (offset 0): offset-aware
-    strings carry their own instant; naive strings are read as UTC and the tz
-    estimator then searches whole-hour offsets around them."""
-    return epoch_ms(ts, 0)
-
-
-def estimate_timezones(conn) -> dict:
-    """IMP-03 via the track: for each GPS+time photo, find the whole-hour UTC
-    offset that puts the interpolated track position closest to the photo's
-    own GPS. Stores per-photo estimates; visits use their median."""
-    from collections import Counter
-
-    track = _track(conn)
-    ts_list = [p[0] for p in track]
-    photos = conn.execute(
-        "SELECT id, captured_at, gps_lat, gps_lon FROM media_items "
-        "WHERE gps_lat IS NOT NULL AND captured_at IS NOT NULL AND captured_at != ''"
-    ).fetchall()
-    conn.execute("DELETE FROM tz_estimates WHERE created_by = ?", (TZ_ALGO,))
-    hist, within = Counter(), 0
-    for p in photos:
-        base_ms = _epoch_ms(p["captured_at"])
-        best_h, best_d = None, float("inf")
-        for h in range(-12, 15):
-            pos = track_position_at(track, ts_list, base_ms - h * 3600_000)
-            if pos is None:
-                continue
-            d = haversine_m(p["gps_lat"], p["gps_lon"], pos[0], pos[1])
-            if d < best_d:
-                best_h, best_d = h, d
-        if best_h is None:
-            continue
-        conn.execute(
-            "INSERT OR REPLACE INTO tz_estimates (media_id, offset_hours, track_distance_m, created_by) VALUES (?, ?, ?, ?)",
-            (p["id"], best_h, round(best_d, 1), TZ_ALGO),
-        )
-        hist[best_h] += 1
-        if best_d <= 1000:
-            within += 1
-    conn.commit()
-    return {"photos": len(photos), "within_1km_at_best_offset": within, "offset_histogram": dict(sorted(hist.items()))}
-
-
 def correlate(conn) -> dict:
     """Match photo visits to stays (time overlap or within 2h, centers within
-    1 km) and measure photo/track agreement. Visit times are camera-local,
-    stay times UTC — a constant per-trip offset therefore *understates*
-    matches until IMP-03 lands; the report says so instead of hiding it."""
+    1 km) on their UTC windows, and measure photo/track agreement on each
+    photo's UTC instant (`current_media_time`)."""
     track = _track(conn)
     ts_list = [p[0] for p in track]
     visits = conn.execute(
-        "SELECT id, started_at, ended_at, center_lat, center_lon FROM visits WHERE center_lat IS NOT NULL"
+        "SELECT id, started_utc, ended_utc, center_lat, center_lon FROM visits "
+        "WHERE center_lat IS NOT NULL AND started_utc IS NOT NULL"
     ).fetchall()
     stays = conn.execute("SELECT id, started_at, ended_at, center_lat, center_lon FROM stays").fetchall()
-
-
-    # Convert each visit's camera-local window to UTC using its photos'
-    # median tz estimate (fallback: face value, which understates matches).
-    offsets = {}
-    for vid, off in conn.execute(
-        "SELECT vm.visit_id, tz.offset_hours FROM visit_media vm JOIN tz_estimates tz ON tz.media_id = vm.media_id"
-    ):
-        offsets.setdefault(vid, []).append(off)
-    from statistics import median as _median
 
     conn.execute("DELETE FROM visit_stays")
     matched_visits, matched_stays = set(), set()
     links = 0
     for v in visits:
-        # Visit times are camera-local (or offset-aware); stays are naive UTC.
-        off = _median(offsets[v["id"]]) if v["id"] in offsets else 0
-        vs, ve = to_utc(v["started_at"], off), to_utc(v["ended_at"], off)
+        vs, ve = utc_naive(v["started_utc"]), utc_naive(v["ended_utc"])
         for s in stays:
             ss, se = utc_naive(s["started_at"]), utc_naive(s["ended_at"])
             overlap = not (ve < ss or vs > se)
@@ -217,13 +157,12 @@ def correlate(conn) -> dict:
     conn.commit()
 
     photos = conn.execute(
-        "SELECT m.captured_at, m.gps_lat, m.gps_lon, tz.offset_hours FROM media_items m "
-        "LEFT JOIN tz_estimates tz ON tz.media_id = m.id "
-        "WHERE m.gps_lat IS NOT NULL AND m.captured_at IS NOT NULL AND m.captured_at != ''"
+        "SELECT t.utc, m.gps_lat, m.gps_lon FROM current_media_time t JOIN media_items m ON m.id = t.media_id "
+        "WHERE m.gps_lat IS NOT NULL AND t.utc IS NOT NULL"
     ).fetchall()
     agree = within = 0
     for p in photos:
-        pos = track_position_at(track, ts_list, epoch_ms(p["captured_at"], p["offset_hours"] or 0))
+        pos = track_position_at(track, ts_list, utc_ms(p["utc"]))
         if pos is None:
             continue
         within += 1
@@ -233,5 +172,5 @@ def correlate(conn) -> dict:
         "visits": len(visits), "visits_matched_to_stay": len(matched_visits), "links": links,
         "stays": len(stays), "stays_without_visit": len(stays) - len(matched_stays),
         "photos_with_track_position": within, "photos_agreeing_within_1km": agree,
-        "note": "times tz-corrected per photo (tz-v1); dwell stays are the specific subset - track-presence within the visit window is the broader corroboration",
+        "note": "UTC windows (recorded or estimated offsets); dwell stays are the specific subset - track-presence within the visit window is the broader corroboration",
     }

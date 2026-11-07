@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from crumbs import db
+from synth import finish_photos
 from crumbs.ask import ask, visit_place
 from crumbs.review import answer_question, open_questions
 
@@ -37,6 +38,7 @@ def build_store(c):
                 "place_name_candidates": [{"name": pname, "basis": "sign"}] if pname else []}
         c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (?,'muse-glimmer-30b','synthetic',?)",
                   (vid, json.dumps(data)))
+    finish_photos(c, 540)
     c.execute("INSERT INTO visit_place_candidates (visit_id,place_id,distance_m,evidence,score,created_by) "
               "VALUES (1,1,40,'gps',17,'synthetic')")
     c.execute("INSERT INTO visit_resolutions (visit_id,top_place_id,status,tier,reasons_json,created_by) "

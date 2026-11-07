@@ -15,28 +15,20 @@ Every score is stored with its reasons so the decision is auditable.
 """
 
 import json
-from statistics import median
 
 from .locations import _track, haversine_m, track_position_at
-from .timeutil import epoch_ms
+from .timeutil import utc_ms
 
 ALGO = "reconcile-v1(evidence-score)"
 
 
-def _visit_offsets(conn):
-    offs = {}
-    for vid, off in conn.execute(
-        "SELECT vm.visit_id, tz.offset_hours FROM visit_media vm JOIN tz_estimates tz ON tz.media_id = vm.media_id"
-    ):
-        offs.setdefault(vid, []).append(off)
-    return {k: median(v) for k, v in offs.items()}
-
-
-def _track_near_visit(track, ts_list, v, off_hours) -> float:
+def _track_near_visit(track, ts_list, v) -> float:
     """Minimum distance (m) from the visit center to the track during the
-    (tz-corrected) visit window, sampled every 5 min; inf if no coverage."""
-    a = epoch_ms(v["started_at"], off_hours) - 1800_000
-    b = epoch_ms(v["ended_at"], off_hours) + 1800_000
+    visit's UTC window (+-30 min), sampled every 5 min; inf if no coverage."""
+    if v["started_utc"] is None:
+        return float("inf")
+    a = utc_ms(v["started_utc"]) - 1800_000
+    b = utc_ms(v["ended_utc"]) + 1800_000
     best = float("inf")
     t = a
     while t <= b:
@@ -50,7 +42,6 @@ def _track_near_visit(track, ts_list, v, off_hours) -> float:
 def reconcile_all(conn) -> dict:
     track = _track(conn)
     ts_list = [p[0] for p in track]
-    offsets = _visit_offsets(conn)
     conn.execute("DELETE FROM visit_resolutions WHERE created_by = ?", (ALGO,))
     conn.execute("DELETE FROM review_questions WHERE created_by = ? AND status = 'open'", (ALGO,))
 
@@ -75,7 +66,7 @@ def reconcile_all(conn) -> dict:
             """SELECT s.center_lat, s.center_lon, vs.time_relation FROM visit_stays vs
                JOIN stays s ON s.id = vs.stay_id WHERE vs.visit_id = ? ORDER BY vs.center_distance_m LIMIT 1""",
             (v["id"],)).fetchone()
-        track_d = _track_near_visit(track, ts_list, v, offsets.get(v["id"], 0))
+        track_d = _track_near_visit(track, ts_list, v)
         (food_n,) = conn.execute(
             """SELECT COUNT(*) FROM visit_media vm JOIN current_classification c ON c.media_id = vm.media_id
                WHERE vm.visit_id = ? AND json_extract(c.labels_json, '$.category') = 'food'""", (v["id"],)).fetchone()

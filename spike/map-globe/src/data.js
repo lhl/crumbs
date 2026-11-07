@@ -121,8 +121,10 @@ export function parseMapData(data, source) {
       mediaId: p.media_id,
       tripId: p.trip_id != null ? `trip-${p.trip_id}` : 'unassigned',
       lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-      time: Date.parse((p.captured_at || '').replace(' ', 'T')),
+      // Order and play by the UTC instant; show the camera's wall-clock time.
+      time: p.captured_utc ? Date.parse(p.captured_utc.replace(' ', 'T') + 'Z') : Date.parse((p.captured_at || '').replace(' ', 'T')),
       capturedAt: p.captured_at,
+      offsetMin: p.offset_min,
       title: (p.rel_path || '').split('/').pop() || `photo ${p.media_id}`,
       category: cat, emoji: EMOJI_ALL[cat] || '📍',
       evidence: p.evidence_types || [],

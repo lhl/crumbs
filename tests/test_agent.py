@@ -6,6 +6,7 @@ import unittest
 import urllib.error
 
 from crumbs import db
+from synth import finish_photos
 from crumbs.agent import run_agent
 from test_ask_review import build_store
 
@@ -127,6 +128,7 @@ def add_synthetic_day(c):
         if data:
             c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (?,'muse-glimmer-30b','synthetic',?)",
                       (mid, json.dumps(data)))
+    finish_photos(c, 540)
     c.commit()
 
 

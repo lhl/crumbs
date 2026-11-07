@@ -12,8 +12,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, db
-from .exif import read_exif
+from . import config
+from .capture import capture_fields
+from .exif import TIME_TAGS, read_exif
 
 IMAGE_EXTS = {".heic", ".jpg", ".jpeg", ".png"}
 
@@ -57,18 +58,18 @@ def import_photos(conn, root: Path, scope: str) -> dict:
     for f in files:
         digest = content_hash(f)
         row = exif.get(str(f), {})
-        captured = row.get("DateTimeOriginal") or row.get("CreateDate")
-        if captured:  # exiftool mixes '2019:01:02 13:29:49' and ISO; normalize date part
-            captured = captured[:10].replace(":", "-") + captured[10:]
+        rel = str(f.relative_to(root))
+        t = capture_fields(rel, row)
         try:
             conn.execute(
                 """INSERT INTO media_items
                    (content_hash, source_path, rel_path, captured_at, captured_at_source,
+                    captured_local, captured_offset_min, captured_precision, gps_utc,
                     gps_lat, gps_lon, camera_model, width, height, import_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    digest, str(f), str(f.relative_to(root)), captured,
-                    "exif" if captured else "none",
+                    digest, str(f), rel, t["captured_at"], t["captured_at_source"],
+                    t["captured_local"], t["captured_offset_min"], t["captured_precision"], t["gps_utc"],
                     row.get("GPSLatitude"), row.get("GPSLongitude"),
                     row.get("Model"), row.get("ImageWidth"), row.get("ImageHeight"),
                     import_id,
@@ -83,4 +84,41 @@ def import_photos(conn, root: Path, scope: str) -> dict:
         if not make_analysis_image(f, config.ANALYSIS_DIR / f"{digest}.jpg"):
             stats["analysis_failed"] += 1
     conn.commit()
+    return stats
+
+
+def backfill_time(conn, batch: int = 2000, reader=read_exif) -> dict:
+    """Re-read capture-time tags from the originals for photos imported
+    before migration m3 (AUDIT BUG-07/10): fills the recorded UTC offset and
+    GPS time, and dates untimed photos from file names or folders. Only
+    empty fields are filled; recorded values are never replaced. Originals
+    that are no longer reachable are counted and skipped."""
+    rows = conn.execute(
+        "SELECT id, source_path, rel_path, captured_local, captured_offset_min, gps_utc, captured_at_source "
+        "FROM media_items WHERE captured_offset_min IS NULL OR gps_utc IS NULL OR captured_local IS NULL "
+        "ORDER BY id").fetchall()
+    stats = {"checked": 0, "missing_original": 0, "offset_filled": 0, "gps_utc_filled": 0, "dated": {}}
+    for i in range(0, len(rows), batch):
+        chunk = rows[i:i + batch]
+        present = [Path(r["source_path"]) for r in chunk if Path(r["source_path"]).exists()]
+        exif = reader(present, TIME_TAGS) if present else {}
+        for r in chunk:
+            stats["checked"] += 1
+            if not Path(r["source_path"]).exists():
+                stats["missing_original"] += 1
+            t = capture_fields(r["rel_path"], exif.get(r["source_path"], {}))
+            if r["captured_local"] is None and t["captured_local"] is not None:
+                conn.execute(
+                    "UPDATE media_items SET captured_local=?, captured_precision=?, captured_at_source=? WHERE id=?",
+                    (t["captured_local"], t["captured_precision"], t["captured_at_source"], r["id"]))
+                stats["dated"][t["captured_at_source"]] = stats["dated"].get(t["captured_at_source"], 0) + 1
+            elif (r["captured_offset_min"] is None and t["captured_offset_min"] is not None
+                  and r["captured_at_source"] == "exif" and t["captured_local"] == r["captured_local"]):
+                conn.execute("UPDATE media_items SET captured_offset_min=? WHERE id=?", (t["captured_offset_min"], r["id"]))
+                stats["offset_filled"] += 1
+            if r["gps_utc"] is None and t["gps_utc"] is not None:
+                conn.execute("UPDATE media_items SET gps_utc=? WHERE id=?", (t["gps_utc"], r["id"]))
+                stats["gps_utc_filled"] += 1
+        conn.commit()
+        print(f"backfill-time: {min(i + batch, len(rows))}/{len(rows)}", flush=True)
     return stats

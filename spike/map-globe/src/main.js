@@ -184,7 +184,9 @@ function updateStats(list = visiblePhotos()) {
 
 // -- Photos: gallery panel + full-size viewer ---------------------------------
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const when = (p) => p.capturedAt ? p.capturedAt.slice(0, 16) : (Number.isFinite(p.time) ? new Date(p.time).toLocaleString() : 'undated');
+// The camera's wall-clock time where the photo was taken, with its UTC offset when known.
+const utcOffset = (m) => m == null ? '' : ` UTC${m < 0 ? '−' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`;
+const when = (p) => p.capturedAt ? p.capturedAt.slice(0, 16) + utcOffset(p.offsetMin) : (Number.isFinite(p.time) ? new Date(p.time).toLocaleString() : 'undated');
 const tripName = (id) => TRIPS.find((t) => t.id === id)?.name ?? (id === 'unassigned' ? 'no trip' : id);
 
 function describe(p) {
@@ -235,7 +237,7 @@ function updateScrub() {
   if (!list.length) return;
   const p = list[Math.min(currentIdx, list.length - 1)];
   $('scrub').value = String(Math.round((list.indexOf(p) / Math.max(1, list.length - 1)) * 1000));
-  $('clock').textContent = new Date(p.time).toLocaleString();
+  $('clock').textContent = when(p);
 }
 
 function selectPhoto(id, { fly }) {

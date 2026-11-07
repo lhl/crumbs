@@ -13,6 +13,7 @@ import urllib.request
 from unittest.mock import patch
 
 from crumbs import api
+from synth import finish_photos
 
 
 class ApiTests(unittest.TestCase):
@@ -134,6 +135,7 @@ class ApiTests(unittest.TestCase):
                      "VALUES (1,'h1','synthetic','synthetic/a.jpg','2025-01-01 12:00:00',35.011634,135.768134,1)")
         conn.execute("INSERT INTO classifications (media_id,model,checkpoint,labels_json) VALUES "
                      "(1,'muse-glimmer-30b','synthetic','{\"category\": \"food\"}')")
+        finish_photos(conn, 540)
         conn.commit()
         env = {"CRUMBS_API_TOKEN": "synthetic-owner", "CRUMBS_AGENT_TOKEN": "synthetic-agent"}
         with patch.dict(os.environ, env):

@@ -308,14 +308,14 @@ def make_handler(conn):
             cat = q.get("category", [None])[0]
             limit = min(int(q.get("limit", ["20"])[0]), 100)
             rows = conn.execute(
-                """SELECT m.id, m.rel_path, m.captured_at, m.gps_lat, m.gps_lon,
+                """SELECT m.id, m.rel_path, m.captured_local AS captured_at, m.gps_lat, m.gps_lon,
                           json_extract(c.labels_json, '$.category') AS category,
                           json_extract(c.labels_json, '$.evidence_types') AS evidence_types,
                           e.data_json AS extraction
                    FROM media_items m
                    LEFT JOIN current_classification c ON c.media_id = m.id
                    LEFT JOIN current_extraction e ON e.media_id = m.id
-                   ORDER BY m.captured_at"""
+                   ORDER BY m.captured_local"""
             ).fetchall()
             out = []
             for r in rows:
@@ -366,12 +366,12 @@ def make_handler(conn):
             if v is None:
                 return {"error": "no such visit"}
             photos = conn.execute(
-                """SELECT m.id, m.rel_path, m.captured_at, m.gps_lat, m.gps_lon,
+                """SELECT m.id, m.rel_path, m.captured_local AS captured_at, m.gps_lat, m.gps_lon,
                           json_extract(c.labels_json, '$.category') AS category,
                           json_extract(c.labels_json, '$.evidence_types') AS evidence_types
                    FROM visit_media vm JOIN media_items m ON m.id = vm.media_id
                    LEFT JOIN current_classification c ON c.media_id = m.id
-                   WHERE vm.visit_id = ? ORDER BY m.captured_at""", (visit_id,)).fetchall()
+                   WHERE vm.visit_id = ? ORDER BY m.captured_local""", (visit_id,)).fetchall()
             cands = conn.execute(
                 """SELECT p.name, p.kind, p.cuisine, vc.distance_m, vc.evidence, vc.status
                    FROM visit_place_candidates vc JOIN places p ON p.id = vc.place_id

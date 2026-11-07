@@ -69,9 +69,10 @@ Requires Python 3.11+, exiftool, ImageMagick, and Node.js for the PWA. Glimmer i
 
 ```bash
 pip install -e .                       # add .[models] on the box that runs DINOv3, .[dev] for tests
-crumbs init-db
-crumbs import-photos ~/Pictures/export     # EXIF, timestamps, 1024 px analysis copies
+crumbs init-db                             # creates or migrates the store (schema version)
+crumbs import-photos ~/Pictures/export     # EXIF, timestamps + UTC offsets, 1024 px analysis copies
 crumbs import-locations ~/wanderings.json  # optional location history (GeoJSON)
+crumbs tz                                  # UTC offsets for photos whose camera recorded none
 crumbs group && crumbs stays && crumbs embed
 crumbs classify && crumbs extract          # Muse Glimmer passes
 crumbs places-fetch                        # optional, online: cache OSM places for uncached areas
@@ -82,7 +83,7 @@ crumbs serve                               # local API on 127.0.0.1:8770
 cd spike/map-globe && npm install && sh tools/fetch-tiles.sh && npm run dev   # PWA on :5173
 ```
 
-Your data lives in the git-ignored `data/` directory. `crumbs --help` lists every stage. Run the tests with `pytest`.
+Your data lives in the git-ignored `data/` directory. `crumbs --help` lists every stage and `crumbs runs` shows what each recent run did. A store imported before 2026-11-07 gets the recorded UTC offsets of its photos with `crumbs backfill-time` (reads the originals again). Run the tests with `pytest`.
 
 ## Docs
 

@@ -3,9 +3,11 @@ name = "crumbs"
 version = "0.1.0"
 description = "Crumbs — local-only travel and food history reconstruction (Meta AI Hackathon 2026)"
 requires-python = ">=3.11"
-# Core stages (import, group, reconcile, API) use the standard library only;
-# numpy is needed for embedding similarity reports.
-dependencies = ["numpy"]
+# Core stages are mostly standard library;
+# numpy is needed for embedding similarity reports; timezonefinder maps GPS to
+# IANA zones offline for timezone estimation (bundled boundary data, ODbL);
+# reverse_geocoder names places offline from bundled GeoNames data (CC BY 4.0).
+dependencies = ["numpy", "timezonefinder", "reverse_geocoder"]
 
 [project.optional-dependencies]
 # Heavy/local model deps are installed on the processing box, not required to

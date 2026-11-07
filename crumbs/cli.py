@@ -45,7 +45,10 @@ def main(argv=None) -> int:
     p_loc = sub.add_parser("import-locations", help="import a Wanderings locations export (GeoJSON)")
     p_loc.add_argument("path")
     sub.add_parser("stays", help="derive dwell stays from location history")
-    sub.add_parser("tz", help="estimate camera UTC offsets by matching photos to the track (IMP-03)")
+    sub.add_parser("tz", help="estimate camera UTC offsets for photos without a recorded one (GPS time/zone, track, neighbors)")
+    sub.add_parser("backfill-time", help="re-read capture-time tags from the originals (recorded UTC offset, GPS time, file-name/folder dates)")
+    p_runs = sub.add_parser("runs", help="recent stage runs (stage, algorithm, status, stats)")
+    p_runs.add_argument("--limit", type=int, default=20)
     p_ext = sub.add_parser("extract", help="selective Glimmer extraction over evidence photos (EXT v1)")
     p_ext.add_argument("--workers", type=int, default=4)
     p_lab = sub.add_parser("label", help="run the local labeling helper UI (DAT-07)")
@@ -81,7 +84,9 @@ def main(argv=None) -> int:
     db.init_schema(conn)
 
     if args.cmd == "init-db":
-        print(f"schema ready at {config.DB_PATH}")
+        from .migrations import version
+
+        print(f"schema ready at {config.DB_PATH} (schema version {version(conn)})")
     elif args.cmd == "import-photos":
         from .importer import import_photos
 
@@ -155,9 +160,21 @@ def main(argv=None) -> int:
 
         print("stays:", derive_stays(conn))
     elif args.cmd == "tz":
-        from .locations import estimate_timezones
+        from . import runs, tz
 
-        print("tz:", estimate_timezones(conn))
+        with runs.run(conn, "tz", tz.ALGO) as r:
+            r.stats = tz.estimate(conn)
+        print("tz:", r.stats)
+    elif args.cmd == "backfill-time":
+        from .importer import backfill_time
+
+        print("backfill-time:", backfill_time(conn))
+    elif args.cmd == "runs":
+        from .runs import recent
+
+        for r in reversed(recent(conn, args.limit)):
+            print(f"#{r['id']:<5} {r['started_at']}  {r['stage']:<11} {r['status']:<7} {r['created_by']}")
+            print(f"       {r['error'] or r['stats_json']}")
     elif args.cmd == "extract":
         from .extract import extract_all
 

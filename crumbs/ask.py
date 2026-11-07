@@ -124,7 +124,7 @@ def _latest_extractions(conn):
 def _visit_media(conn, visit_id):
     return [r[0] for r in conn.execute(
         "SELECT vm.media_id FROM visit_media vm JOIN media_items m ON m.id = vm.media_id "
-        "WHERE vm.visit_id = ? ORDER BY m.captured_at", (visit_id,))]
+        "WHERE vm.visit_id = ? ORDER BY m.captured_local", (visit_id,))]
 
 
 def _food_media(conn, visit_id):

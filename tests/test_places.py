@@ -4,6 +4,7 @@ import sqlite3
 import unittest
 
 from crumbs import db, places
+from synth import finish_photos
 from crumbs.group import group_all
 
 
@@ -17,6 +18,7 @@ def _store():
                   "VALUES (?,?,'synthetic','synthetic.jpg',?,35.0045,135.0045,1)", (mid, f"h{mid}", ts))
         c.execute("INSERT INTO classifications (media_id,model,checkpoint,labels_json) VALUES (?,'muse-glimmer-30b','x',?)",
                   (mid, json.dumps({"category": "food"})))
+    finish_photos(c, 540)
     c.commit()
     group_all(c)
     return c

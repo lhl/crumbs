@@ -34,45 +34,18 @@ from . import config, db, netguard
 PREVIEW_DIR_NAME = "previews"
 PREVIEW_EDGE = 640
 
-# Offline reverse geocoding (city/region/country from GPS) via the optional
-# reverse-geocoder package, whose GeoNames data is local. The labeler must
-# never send coordinates to a network geocoder, so when the package is not
-# installed the UI falls back to coordinates + nearest cached place.
-try:
-    import reverse_geocoder as _rg
-except Exception:  # pragma: no cover - depends on local env
-    _rg = None
-
-_CC_NAMES = {
-    "JP": "Japan", "TW": "Taiwan", "US": "United States", "KR": "South Korea",
-    "CN": "China", "HK": "Hong Kong", "TH": "Thailand", "VN": "Vietnam",
-    "SG": "Singapore", "MY": "Malaysia", "ID": "Indonesia", "PH": "Philippines",
-    "GB": "United Kingdom", "FR": "France", "DE": "Germany", "IT": "Italy",
-    "ES": "Spain", "PT": "Portugal", "NL": "Netherlands", "CH": "Switzerland",
-    "AT": "Austria", "CZ": "Czechia", "AU": "Australia", "NZ": "New Zealand",
-    "CA": "Canada", "MX": "Mexico", "IN": "India", "AE": "UAE", "TR": "Turkey",
-}
-_geo_cache: dict = {}
-
 
 def geolocate(conn, lat, lon) -> dict:
-    """Location context for one photo: offline city/country + nearest place."""
-    out = {"lat": round(lat, 5), "lon": round(lon, 5)}
-    key = (round(lat, 2), round(lon, 2))
-    if _rg is not None:
-        if key not in _geo_cache:
-            try:
-                _geo_cache[key] = _rg.search([(lat, lon)], mode=1)[0]
-            except Exception:
-                _geo_cache[key] = None
-        hit = _geo_cache.get(key)
-        if hit:
-            out["city"] = hit.get("name")
-            out["region"] = hit.get("admin1")
-            cc = hit.get("cc")
-            out["country"] = _CC_NAMES.get(cc, cc)
+    """Location context for one photo: offline city/region/country (geo.py,
+    GeoNames data on disk; coordinates never leave the machine) plus the
+    nearest cached place within 50 km."""
+    from .geo import locate
     from .places import haversine_m
 
+    out = {"lat": round(lat, 5), "lon": round(lon, 5)}
+    hit = locate(lat, lon)
+    if hit:
+        out.update(city=hit["city"], region=hit["region"], country=hit["country"])
     best, best_d = None, None
     for p in conn.execute("SELECT name, kind, lat, lon FROM places"):
         d = haversine_m(lat, lon, p["lat"], p["lon"])
@@ -263,7 +236,7 @@ next();
 </script>"""
 
 
-_ITEM_SQL = """SELECT m.id AS media_id, m.rel_path, m.captured_at, m.content_hash, m.gps_lat, m.gps_lon,
+_ITEM_SQL = """SELECT m.id AS media_id, m.rel_path, m.captured_local AS captured_at, m.content_hash, m.gps_lat, m.gps_lon,
                   json_extract(c.labels_json, '$.category') AS category,
                   json_extract(c.labels_json, '$.evidence_types') AS evidence_types
            FROM media_items m

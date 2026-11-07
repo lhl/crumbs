@@ -6,8 +6,9 @@ is versioned (a re-run inserts new rows, it does not update in place);
 provenance is explicit (`observed` for source facts, `inferred` for model or
 algorithm output, `lookup`/`confirmed` reserved for later stages).
 
-Only the entities the current pipeline stages need are implemented; the rest
-of PLAN section 6 lands with its stage.
+`SCHEMA` below is the baseline (schema version 1); every later change is a
+numbered step in `migrations.py`, applied by `init_schema`. Read a table's
+current shape as baseline + migrations.
 """
 
 import sqlite3
@@ -17,7 +18,7 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS source_imports (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,             -- photos | foursquare | google
+    kind TEXT NOT NULL,             -- photos | wanderings | device (more with FEAT-SCH-02)
     scope TEXT NOT NULL,            -- human description of what was imported
     source_ref TEXT NOT NULL,       -- root path/dir the import scanned
     imported_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -28,8 +29,8 @@ CREATE TABLE IF NOT EXISTS media_items (
     content_hash TEXT NOT NULL UNIQUE,   -- sha256 of file bytes
     source_path TEXT NOT NULL,           -- where the original lives (read-only)
     rel_path TEXT NOT NULL,
-    captured_at TEXT,                    -- EXIF local datetime, may be NULL
-    captured_at_source TEXT,             -- exif | filename | file_mtime
+    captured_at TEXT,                    -- raw EXIF string as imported (legacy; may carry an offset or be '')
+    captured_at_source TEXT,             -- exif | filename | path-date | none (see migrations m3)
     gps_lat REAL, gps_lon REAL,
     camera_model TEXT,
     width INTEGER, height INTEGER,
@@ -146,7 +147,7 @@ CREATE TABLE IF NOT EXISTS visit_place_candidates (
 );
 CREATE TABLE IF NOT EXISTS location_records (
     id INTEGER PRIMARY KEY,
-    source TEXT NOT NULL,                -- wanderings | foursquare | google
+    source TEXT NOT NULL,                -- wanderings | owner-device
     recorded_at TEXT NOT NULL,           -- UTC ISO
     ts_ms INTEGER NOT NULL,
     lat REAL NOT NULL, lon REAL NOT NULL,
@@ -170,7 +171,7 @@ CREATE TABLE IF NOT EXISTS visit_stays (
     time_relation TEXT NOT NULL,         -- overlap | near (within 2h)
     PRIMARY KEY (visit_id, stay_id)
 );
-CREATE TABLE IF NOT EXISTS tz_estimates (
+CREATE TABLE IF NOT EXISTS tz_estimates (   -- baseline layout; migrations m4 rebuilds it keyed by (media_id, created_by)
     media_id INTEGER PRIMARY KEY REFERENCES media_items(id),
     offset_hours INTEGER NOT NULL,       -- camera clock offset ahead of UTC that best fits the track
     track_distance_m REAL NOT NULL,      -- distance to interpolated track position at that offset
@@ -274,8 +275,35 @@ WHERE e.model = '{m}' AND e.id = (
 """
 
 
-def init_schema(conn: sqlite3.Connection) -> None:
-    from . import config
+def _time_view(tz_algo: str) -> str:
+    """Each timed photo's wall-clock time, UTC offset, and UTC instant.
 
-    conn.executescript(SCHEMA + _current_views(config.PRODUCTION_MODEL))
+    The offset the camera recorded wins; otherwise the production tz
+    estimate (tz.py). `tz_source` says which, so an inferred offset is never
+    mistaken for an observed one. `utc` is NULL when no offset is known or
+    the time is only a day (folder date).
+    """
+    t = tz_algo.replace("'", "''")
+    off = "COALESCE(m.captured_offset_min, t.offset_min)"
+    return f"""
+DROP VIEW IF EXISTS current_media_time;
+CREATE VIEW current_media_time AS
+SELECT m.id AS media_id, m.captured_local AS local, m.captured_precision AS precision,
+       m.captured_at_source AS time_source, {off} AS offset_min,
+       CASE WHEN m.captured_offset_min IS NOT NULL THEN 'exif-offset' ELSE t.method END AS tz_source,
+       t.zone AS zone,
+       CASE WHEN m.captured_precision = 'second' AND {off} IS NOT NULL
+            THEN datetime(m.captured_local, printf('%+d minutes', -{off})) END AS utc
+FROM media_items m
+LEFT JOIN tz_estimates t ON t.media_id = m.id AND t.created_by = '{t}'
+WHERE m.captured_local IS NOT NULL;
+"""
+
+
+def init_schema(conn: sqlite3.Connection) -> None:
+    from . import config, migrations, tz
+
+    conn.executescript(SCHEMA)
+    migrations.migrate(conn)
+    conn.executescript(_current_views(config.PRODUCTION_MODEL) + _time_view(tz.ALGO))
     conn.commit()

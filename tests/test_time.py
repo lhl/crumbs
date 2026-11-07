@@ -1,0 +1,180 @@
+"""Time handling: schema migration of an old store, capture-time parsing,
+the current_media_time view, offset estimation, and grouping on UTC
+(AUDIT BUG-05, BUG-07, BUG-08, BUG-09, BUG-10; REF-01, REF-02).
+Synthetic data only; places are public city centers."""
+import sqlite3
+import unittest
+
+from crumbs import capture, db, migrations, runs, tz
+from crumbs.group import group_all
+from crumbs.timeutil import utc_ms
+
+DELHI, KATHMANDU, NYC, TOKYO, OSAKA = (28.61, 77.21), (27.70, 85.32), (40.71, -74.0), (35.68, 139.76), (34.69, 135.50)
+
+
+def _new():
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    db.init_schema(c)
+    c.execute("INSERT INTO source_imports (id,kind,scope,source_ref) VALUES (1,'photos','synthetic','synthetic')")
+    return c
+
+
+def _photo(c, mid, local, pos=None, offset=None, camera="Phone", gps_utc=None, precision="second"):
+    lat, lon = pos or (None, None)
+    c.execute(
+        "INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,captured_at_source,captured_local,"
+        "captured_offset_min,captured_precision,gps_utc,gps_lat,gps_lon,camera_model,import_id) "
+        "VALUES (?,?,'synthetic','synthetic.jpg',?,'exif',?,?,?,?,?,?,?,1)",
+        (mid, f"h{mid}", local, local, offset, precision, gps_utc, lat, lon, camera))
+
+
+def _times(c):
+    return {r["media_id"]: dict(r) for r in c.execute("SELECT * FROM current_media_time")}
+
+
+class MigrationTests(unittest.TestCase):
+    def test_baseline_store_upgrades_without_losing_source_values(self):
+        c = sqlite3.connect(":memory:")
+        c.row_factory = sqlite3.Row
+        c.executescript(db.SCHEMA)  # a store as it stood at the hackathon submission
+        c.execute("INSERT INTO source_imports (id,kind,scope,source_ref) VALUES (1,'photos','s','s')")
+        for mid, ts in ((1, "2025-01-01 12:00:00"), (2, "2024-08-19 08:41:30+09:00"), (3, ""), (4, None)):
+            c.execute("INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,captured_at_source,import_id) "
+                      "VALUES (?,?,'s','s.jpg',?,?,1)", (mid, f"h{mid}", ts, "exif" if ts is not None else "none"))
+        c.execute("INSERT INTO tz_estimates (media_id,offset_hours,track_distance_m,created_by) VALUES (1,9,12.5,'tz-v1(track-match,hourly)')")
+        c.commit()
+
+        db.init_schema(c)
+        rows = {r["id"]: r for r in c.execute("SELECT * FROM media_items")}
+        self.assertEqual(rows[1]["captured_local"], "2025-01-01 12:00:00")
+        self.assertIsNone(rows[1]["captured_offset_min"])
+        self.assertEqual((rows[2]["captured_local"], rows[2]["captured_offset_min"]), ("2024-08-19 08:41:30", 540))
+        self.assertEqual(rows[2]["captured_at"], "2024-08-19 08:41:30+09:00")  # source value untouched
+        self.assertEqual((rows[3]["captured_local"], rows[3]["captured_at_source"]), (None, "none"))
+        old = c.execute("SELECT offset_min, method, created_by FROM tz_estimates").fetchone()
+        self.assertEqual(tuple(old), (540, "track", "tz-v1(track-match,hourly)"))
+        self.assertEqual(migrations.version(c), migrations.MIGRATIONS[-1][0])
+        self.assertEqual(migrations.migrate(c), [])  # idempotent
+
+    def test_fresh_and_upgraded_stores_have_the_same_schema(self):
+        fresh = _new()
+        old = sqlite3.connect(":memory:")
+        old.executescript(db.SCHEMA)
+        db.init_schema(old)
+
+        def shape(conn):
+            return sorted(tuple(r) for r in conn.execute(
+                "SELECT m.name, p.name, p.type FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type='table'"))
+        self.assertEqual(shape(fresh), shape(old))
+
+
+class CaptureTests(unittest.TestCase):
+    def test_exif_offset_and_gps_time(self):
+        t = capture.capture_fields("2025/03/01/IMG_1.HEIC", {
+            "DateTimeOriginal": "2025:03:01 12:00:00", "OffsetTimeOriginal": "+05:30",
+            "GPSDateTime": "2025:03:01 06:29:58Z"})
+        self.assertEqual((t["captured_local"], t["captured_offset_min"], t["gps_utc"], t["captured_at_source"]),
+                         ("2025-03-01 12:00:00", 330, "2025-03-01 06:29:58", "exif"))
+
+    def test_fallbacks(self):
+        self.assertEqual(capture.capture_fields("x/PXL_20250213_123456789.jpg", {})["captured_local"], "2025-02-13 12:34:56")
+        self.assertEqual(capture.capture_fields("Screenshot 2025-02-13 at 12.34.56.png", {})["captured_at_source"], "filename")
+        day = capture.capture_fields("2025/05/13/IMG_1075_QVo1ZnF.JPG", {})
+        self.assertEqual((day["captured_at_source"], day["captured_precision"], day["captured_local"]),
+                         ("path-date", "day", "2025-05-13 00:00:00"))
+        self.assertEqual(capture.capture_fields("misc/IMG_1075.JPG", {})["captured_at_source"], "none")
+        self.assertIsNone(capture.from_filename("IMG_20251399_999999.jpg"))  # not a date
+
+
+class TimeViewTests(unittest.TestCase):
+    def test_recorded_offset_wins_and_day_dates_have_no_instant(self):
+        c = _new()
+        _photo(c, 1, "2025-03-01 12:00:00", offset=330)
+        _photo(c, 2, "2025-03-01 12:00:00")
+        _photo(c, 3, "2025-03-01 00:00:00", precision="day")
+        for mid in (1, 2):
+            c.execute("INSERT INTO tz_estimates (media_id,offset_min,method,created_by) VALUES (?,-300,'gps-zone',?)", (mid, tz.ALGO))
+        t = _times(c)
+        self.assertEqual((t[1]["utc"], t[1]["tz_source"]), ("2025-03-01 06:30:00", "exif-offset"))
+        self.assertEqual((t[2]["utc"], t[2]["tz_source"]), ("2025-03-01 17:00:00", "gps-zone"))
+        self.assertIsNone(t[3]["utc"])
+
+
+class EstimateTests(unittest.TestCase):
+    def test_methods(self):
+        c = _new()
+        _photo(c, 1, "2025-03-01 12:00:00", DELHI)
+        _photo(c, 2, "2025-03-01 12:00:00", KATHMANDU)
+        _photo(c, 3, "2025-07-01 12:00:00", NYC)
+        _photo(c, 4, "2025-01-15 12:00:00", NYC)
+        _photo(c, 5, "2025-03-01 21:00:00", TOKYO, gps_utc="2025-03-01 12:00:03")
+        _photo(c, 6, "2025-03-01 14:00:00", camera="Phone")  # no GPS, 2 h after photo 1/2
+        _photo(c, 7, "2025-01-01 09:00:00", camera="OldCam", offset=60)
+        _photo(c, 8, "2025-01-05 09:00:00", camera="OldCam")  # no anchor within 24 h
+        _photo(c, 9, "2025-03-01 12:00:00", TOKYO, gps_utc="2025-02-27 01:13:00")  # stale fix: ignored
+        _photo(c, 10, "2025-07-01 13:00:00", camera="Glasses")  # no GPS, no offset; phone photo 1 h earlier
+        out = tz.estimate(c)
+        got = {r["media_id"]: (r["offset_min"], r["method"]) for r in c.execute("SELECT * FROM tz_estimates")}
+        self.assertEqual(got[1], (330, "gps-zone"))
+        self.assertEqual(got[2], (345, "gps-zone"))
+        self.assertEqual(got[3], (-240, "gps-zone"))  # daylight time
+        self.assertEqual(got[4], (-300, "gps-zone"))
+        self.assertEqual(got[5], (540, "gps-time"))
+        self.assertEqual(got[6][1], "propagated")
+        self.assertEqual(got[8], (60, "camera-default"))
+        self.assertEqual(got[9], (540, "gps-zone"))
+        self.assertEqual(got[10], (-240, "propagated-other"))
+        self.assertNotIn(7, got)  # recorded offset: nothing to estimate
+        self.assertEqual(out["observed_offset"], 1)
+
+    def test_track_overrides_a_camera_day_whose_clock_was_on_utc(self):
+        c = _new()
+        c.execute("INSERT INTO source_imports (id,kind,scope,source_ref) VALUES (2,'wanderings','s','s')")
+        track = [("2025-04-30 17:00:00", OSAKA), ("2025-04-30 18:50:00", OSAKA),
+                 ("2025-05-01 02:30:00", TOKYO), ("2025-05-01 04:00:00", TOKYO)]
+        for ts, (lat, lon) in track:
+            ms = utc_ms(ts)
+            c.execute("INSERT INTO location_records (source,recorded_at,ts_ms,lat,lon,accuracy_m,import_id) "
+                      "VALUES ('wanderings',?,?,?,?,10,2)", (ts, ms, lat, lon))
+        for mid, hm in ((1, "03:00"), (2, "03:20"), (3, "03:40")):
+            _photo(c, mid, f"2025-05-01 {hm}:00", TOKYO, camera="Cam2")
+        out = tz.estimate(c)
+        got = {r["media_id"]: (r["offset_min"], r["method"]) for r in c.execute("SELECT * FROM tz_estimates")}
+        self.assertEqual(got, {1: (0, "track"), 2: (0, "track"), 3: (0, "track")})
+        self.assertEqual(out["track_overrides"], 3)
+
+
+class GroupOnUtcTests(unittest.TestCase):
+    def test_flight_east_to_west_orders_by_instant_not_wall_clock(self):
+        c = _new()
+        _photo(c, 1, "2025-06-01 17:00:00", TOKYO, offset=540)        # 08:00 UTC
+        _photo(c, 2, "2025-06-01 06:00:00", (21.30, -157.85), offset=-600)  # 16:00 UTC, earlier wall clock
+        _photo(c, 3, "2025-06-02 00:00:00", precision="day")
+        out = group_all(c)
+        rows = c.execute("SELECT v.started_utc, vm.media_id FROM visits v JOIN visit_media vm ON vm.visit_id = v.id "
+                         "ORDER BY v.started_utc").fetchall()
+        self.assertEqual([r["media_id"] for r in rows], [1, 2])
+        self.assertEqual(rows[0]["started_utc"], "2025-06-01 08:00:00")
+        self.assertEqual(out["untimed_photos"], 1)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM trips").fetchone()[0], 1)  # 8 h apart: one trip
+
+    def test_stale_versions_are_replaced_and_runs_recorded(self):
+        c = _new()
+        _photo(c, 1, "2025-06-01 12:00:00", TOKYO, offset=540)
+        c.execute("INSERT INTO visits (id,started_at,ended_at,photo_count,created_by) VALUES (99,'x','x',0,'group-v0(old)')")
+        group_all(c)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM visits WHERE created_by='group-v0(old)'").fetchone()[0], 0)
+        run = c.execute("SELECT stage, status, stats_json FROM runs").fetchone()
+        self.assertEqual((run["stage"], run["status"]), ("group", "ok"))
+        self.assertIn('"visits": 1', run["stats_json"])
+
+        with self.assertRaises(RuntimeError):
+            with runs.run(c, "demo-stage", "demo-v1"):
+                raise RuntimeError("synthetic failure")
+        failed = c.execute("SELECT status, error FROM runs WHERE stage='demo-stage'").fetchone()
+        self.assertEqual(tuple(failed), ("failed", "RuntimeError: synthetic failure"))
+
+
+if __name__ == "__main__":
+    unittest.main()

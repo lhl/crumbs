@@ -31,6 +31,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from .names import alternate_names
+
 # Public Overpass instances rate-limit and 504 under load; rotate + retry.
 OVERPASS_URLS = [
     "https://overpass-api.de/api/interpreter",
@@ -108,6 +110,7 @@ def _elements(data: dict) -> list[dict]:
             "external_id": f"osm:{el['type']}/{el['id']}",
             "name": tags["name"], "kind": tags.get("amenity"),
             "cuisine": tags.get("cuisine"), "lat": plat, "lon": plon,
+            "names": alternate_names(tags),
         })
     return out
 
@@ -162,11 +165,14 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
             continue
         with conn:
             for p in found:
+                names = json.dumps(p.get("names") or [], ensure_ascii=False)
                 cur = conn.execute(
-                    "INSERT OR IGNORE INTO places (external_id, name, kind, cuisine, lat, lon, source) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (p["external_id"], p["name"], p["kind"], p["cuisine"], p["lat"], p["lon"], SOURCE))
+                    "INSERT OR IGNORE INTO places (external_id, name, kind, cuisine, lat, lon, source, names_json) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (p["external_id"], p["name"], p["kind"], p["cuisine"], p["lat"], p["lon"], SOURCE, names))
                 stats["places_new"] += cur.rowcount
+                if not cur.rowcount:  # already cached (e.g. from a 300 m circle): keep its alternate names current
+                    conn.execute("UPDATE places SET names_json = ? WHERE external_id = ?", (names, p["external_id"]))
             conn.execute(
                 "INSERT OR REPLACE INTO place_fetch_cells (cell, source, places_found) VALUES (?, ?, ?)",
                 (cell_key(cell), SOURCE, len(found)))
@@ -195,7 +201,20 @@ def places_within(conn, lat: float, lon: float, radius_m: float, kind: str = Non
 
 
 def build_candidates(conn, radius_m: int = 300) -> dict:
-    """Offline: GPS PlaceCandidates for every food visit from the cached registry."""
+    """Offline: rebuild every place candidate for the current visits from the
+    cache: GPS proximity for food visits, and sign-text matches (signage.py)
+    for any visit holding a photo whose read name matched a nearby place."""
+    from . import runs, signage
+
+    with runs.run(conn, "candidates", f"{ALGO}+{signage.ALGO}", {"radius_m": radius_m}) as r:
+        r.stats = _gps_candidates(conn, radius_m)
+        with conn:
+            r.stats.update(signage.match_photos(conn))
+            r.stats["signage_candidates"] = signage.project_onto_visits(conn)
+    return r.stats
+
+
+def _gps_candidates(conn, radius_m: int) -> dict:
     with conn:
         conn.execute("DELETE FROM visit_place_candidates WHERE created_by IN (?, ?)", (ALGO, *LEGACY_ALGOS))
         visits = food_visits(conn)

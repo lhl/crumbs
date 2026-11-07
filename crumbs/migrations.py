@@ -132,11 +132,39 @@ def m5_visit_utc(conn):
     _add_column(conn, "trips", "ended_utc", "TEXT")
 
 
+def m6_place_names(conn):
+    """BUG-13/24: alternate place names, and sign-text matches kept per photo
+    so regrouping never loses them and matching can be incremental."""
+    _add_column(conn, "places", "names_json", "TEXT")
+    _script(conn, """
+    CREATE TABLE IF NOT EXISTS photo_place_matches (
+        media_id INTEGER NOT NULL REFERENCES media_items(id),
+        place_id INTEGER NOT NULL REFERENCES places(id),
+        extraction_id INTEGER NOT NULL REFERENCES extractions(id),
+        read_name TEXT NOT NULL,             -- the name as read from the photo
+        matched_name TEXT NOT NULL,          -- which of the place's names matched
+        similarity REAL NOT NULL,
+        distance_m REAL NOT NULL,            -- photo GPS to place
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (media_id, place_id, created_by)
+    );
+    CREATE TABLE IF NOT EXISTS photo_match_state (
+        media_id INTEGER NOT NULL REFERENCES media_items(id),
+        created_by TEXT NOT NULL,
+        extraction_id INTEGER NOT NULL,      -- extraction the matches were computed from
+        place_max_id INTEGER NOT NULL,       -- places with a higher id were not considered yet
+        PRIMARY KEY (media_id, created_by)
+    )
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
     (4, "versioned tz estimates in minutes", m4_tz_versioned),
     (5, "visit and trip UTC windows", m5_visit_utc),
+    (6, "place alternate names and photo-level sign matches", m6_place_names),
 ]
 
 

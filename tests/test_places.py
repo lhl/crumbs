@@ -69,3 +69,70 @@ class PlaceCacheTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NameMatchTests(unittest.TestCase):
+    def test_generic_and_short_names_match_nothing(self):
+        from crumbs.names import similarity
+        for read in ("cafe", "Bar", "店", "the restaurant", "麺"):
+            self.assertEqual(similarity(read, f"{read} Synthetic Lumiere"), 0.0, read)
+
+    def test_normalized_equal_and_contained(self):
+        from crumbs.names import similarity
+        self.assertEqual(similarity("ＳＹＮＴＨ ＥＥＬ", "Synth-Eel"), 1.0)  # full-width + punctuation
+        self.assertEqual(similarity("合成うなぎ 本店", "合成うなぎ"), 1.0)  # branch suffix is generic
+        self.assertGreater(similarity("Synthetic Noodles", "Synthetic Noodle"), 0.9)  # plural: ratio
+        self.assertLess(similarity("SYNTHJAPAN", "Synthjapanese Ice Ouca"), 0.8)  # word fragment: ratio only
+        self.assertEqual(similarity("APPY'S", "Snappy's"), 0.0)
+        self.assertEqual(similarity("Synth Eel: Roppongi Hills Tower", "Synth Eel"), 0.85)  # branch suffix
+        self.assertEqual(similarity("SYNO", "Grand Syno Hall"), 0.85)  # whole word
+        self.assertEqual(similarity("合成麺", "合成麺牛肉家常麵店"), 0.85)  # CJK, 3 of 8
+        self.assertEqual(similarity("POLA", "Amapola"), 0.0)  # fragment inside a word
+        self.assertEqual(similarity("SYNTH TOWN COFFEE ROASTERS", "Bistro Synth"), 0.0)  # generic + district
+        self.assertEqual(similarity("AINA", "Kaiona Cafe"), 0.0)  # too short for a fuzzy ratio
+        self.assertLess(similarity("合園排骨", "合軒排骨"), 0.8)  # one of four characters differs: different shop
+
+    def test_alternate_names(self):
+        from crumbs.names import alternate_names, best_name
+        tags = {"name": "合成うなぎ", "name:en": "Synth Eel", "alt_name": "Synthetic Eel House;SE House", "amenity": "restaurant"}
+        alts = alternate_names(tags)
+        self.assertEqual(alts, ["Synth Eel", "Synthetic Eel House", "SE House"])
+        self.assertEqual(best_name("SYNTH EEL", ["合成うなぎ", *alts]), (1.0, "Synth Eel"))
+
+
+class SignageTests(unittest.TestCase):
+    def test_matches_survive_regroup_and_rerun_incrementally(self):
+        from crumbs import signage
+        c = _store()
+        c.execute("INSERT INTO places (id,external_id,name,kind,lat,lon,source,names_json) VALUES "
+                  "(1,'osm:node/1','合成うなぎ','restaurant',35.0046,135.0046,'synthetic','[\"Synth Eel\"]'), "
+                  "(2,'osm:node/2','Cafe Synth','cafe',35.0047,135.0047,'synthetic','[]')")
+        c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (1,'muse-glimmer-30b','x',?)",
+                  (json.dumps({"place_name_candidates": [{"name": "SYNTH EEL"}, {"name": "cafe"}]}),))
+        c.execute("INSERT INTO place_fetch_cells (cell,source,places_found) VALUES (?, 'osm-overpass', 2)",
+                  (places.cell_key(places.cell_of(35.0045, 135.0045)),))
+        first = places.build_candidates(c)
+        self.assertEqual((first["matches"], first["signage_candidates"]), (1, 1))  # 'cafe' is too generic
+        group_all(c)  # deletes every candidate ...
+        again = places.build_candidates(c)
+        self.assertEqual((again["rematched"], again["skipped_unchanged"], again["signage_candidates"]), (0, 1, 1))
+        row = c.execute("SELECT evidence, place_id FROM visit_place_candidates WHERE created_by = ?", (signage.ALGO,)).fetchone()
+        self.assertEqual(tuple(row), ("signage-text", 1))
+        # A new place nearby makes that photo eligible again; a far one does not.
+        c.execute("INSERT INTO places (id,external_id,name,lat,lon,source) VALUES (3,'osm:node/3','Far Synth',36.5,136.5,'synthetic')")
+        self.assertEqual(places.build_candidates(c)["rematched"], 0)
+        c.execute("INSERT INTO places (id,external_id,name,lat,lon,source) VALUES (4,'osm:node/4','Near Synth',35.0044,135.0044,'synthetic')")
+        self.assertEqual(places.build_candidates(c)["rematched"], 1)
+
+
+class LocalityTests(unittest.TestCase):
+    def test_a_district_word_shared_by_nearby_places_is_not_a_match(self):
+        c = _store()
+        for i, name in enumerate(["Hub Synthtown", "Synthtown Noodles", "Grill Synthtown"], start=1):
+            c.execute("INSERT INTO places (id,external_id,name,lat,lon,source) VALUES (?,?,?,35.0046,135.0046,'synthetic')",
+                      (i, f"osm:node/{i}", name))
+        c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (1,'muse-glimmer-30b','x',?)",
+                  (json.dumps({"place_name_candidates": [{"name": "SYNTHTOWN"}, {"name": "Synthtown Noodles"}]}),))
+        places.build_candidates(c)
+        got = [r[0] for r in c.execute("SELECT p.name FROM photo_place_matches m JOIN places p ON p.id = m.place_id")]
+        self.assertEqual(got, ["Synthtown Noodles"])  # the full name still matches

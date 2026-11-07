@@ -4,8 +4,9 @@ is likely — food-category photos and photos whose triage saw evidence types.
 Output per photo (stored parsed + raw): full visible-text transcription,
 dish candidates (seen vs read), place-name candidates with where the name
 appeared, and explicit cannot-determine. Place names are then matched
-against registry places near the photo (name similarity + <=500 m); a match
-creates a `signage-text` PlaceCandidate for the photo's visit — the first
+against registry places near the photo (signage.py: normalized, specific
+names within 500 m); a match creates a `signage-text` PlaceCandidate for
+the photo's visit — the first
 evidence kind that can promote a candidate beyond GPS proximity, though it
 still does not confirm anything by itself.
 """
@@ -15,14 +16,11 @@ import json
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from difflib import SequenceMatcher
 
 from . import config
 from .classify import MODEL
-from .places import haversine_m
 
 CHECKPOINT = config.GLIMMER_CHECKPOINT
-ALGO_MATCH = "extract-v1(signage-match)"
 
 SCHEMA = {
     "type": "object",
@@ -126,47 +124,15 @@ def extract_one(image_path) -> dict:
         return {"parsed": parsed, "content": content, "timings": resp.get("timings", {})}
 
 
-def _name_sim(a: str, b: str) -> float:
-    a, b = a.lower().strip(), b.lower().strip()
-    if not a or not b:
-        return 0.0
-    if a in b or b in a:
-        return 0.9
-    return SequenceMatcher(None, a, b).ratio()
-
-
 def match_place_names(conn) -> dict:
-    """Promote candidates: extraction place-names vs registry places near the photo."""
-    rows = conn.execute(
-        """SELECT e.media_id, e.data_json, m.gps_lat, m.gps_lon, vm.visit_id
-           FROM current_extraction e JOIN media_items m ON m.id = e.media_id
-           LEFT JOIN visit_media vm ON vm.media_id = m.id
-           WHERE m.gps_lat IS NOT NULL"""
-    ).fetchall()
-    places = conn.execute("SELECT id, name, lat, lon FROM places").fetchall()
-    made = 0
-    for r in rows:
-        if r["visit_id"] is None:
-            continue
-        names = [c["name"] for c in json.loads(r["data_json"]).get("place_name_candidates", [])]
-        for name in names:
-            best, best_sim, best_d = None, 0.0, None
-            for p in places:
-                d = haversine_m(r["gps_lat"], r["gps_lon"], p["lat"], p["lon"])
-                if d > 500:
-                    continue
-                s = _name_sim(name, p["name"])
-                if s > best_sim:
-                    best, best_sim, best_d = p, s, d
-            if best is not None and best_sim >= 0.75:
-                cur = conn.execute(
-                    "INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by) "
-                    "VALUES (?, ?, ?, 'signage-text', ?, ?)",
-                    (r["visit_id"], best["id"], round(best_d, 1), round(best_sim, 3), ALGO_MATCH),
-                )
-                made += cur.rowcount
-    conn.commit()
-    return {"signage_matched_candidates": made}
+    """Sign-text matches for new extractions, projected onto the current
+    visits (signage.py; also rebuilt offline by `crumbs candidates`)."""
+    from . import signage
+
+    with conn:
+        stats = signage.match_photos(conn)
+        stats["signage_candidates"] = signage.project_onto_visits(conn)
+    return stats
 
 
 def extract_all(conn, workers: int = 4) -> dict:

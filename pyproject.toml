@@ -13,6 +13,7 @@ dependencies = ["numpy", "timezonefinder", "reverse_geocoder"]
 # Heavy/local model deps are installed on the processing box, not required to
 # import the package or run importer/grouping/export stages.
 models = ["torch", "transformers", "Pillow"]
+shisa = ["shisa-de>=0.6.1,<0.7"]
 dev = ["pytest", "pyflakes"]
 
 [tool.pytest.ini_options]

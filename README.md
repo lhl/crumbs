@@ -60,13 +60,13 @@ Full numbers, engines and caveats are in [MODELS.md](MODELS.md).
 
 ## Privacy
 
-- **Stays on your box:** photos, EXIF/GPS, location history, the database, and all model inference. The map uses local PMTiles, and the map view makes zero external requests.
+- **Stays on your box by default:** photos, EXIF/GPS, location history, the database, and model inference. The map uses local PMTiles. Post-hackathon builds can [opt in to hosted models](docs/model-endpoints.md), which receive model inputs.
 - **What you choose to share:** the optional [Muse bridge](docs/muse/SETUP.md) lets a Muse agent ask Crumbs questions over your private tailnet, using a read-only token capped at a redacted privacy tier. The full archive stays on the box; only the answers to those questions go out.
 - **Network lookup (opt-in):** `places-fetch` asks OpenStreetMap's Overpass service for restaurants in the ~1 km grid cells around your food visits. Each cell is cached locally and never queried again. That reveals the areas queried, but no photos or history. Everything after that (`candidates`, `reconcile`) runs offline from the cache. An offline map-data importer is planned.
 
 ## Run it
 
-Requires Python 3.11+, exiftool, ImageMagick, and Node.js for the PWA. Glimmer is served by `llama-server --jinja` at `GLIMMER_URL` (default `http://127.0.0.1:18080`).
+Requires Python 3.11+, exiftool, ImageMagick, and Node.js for the PWA. By default, `llama-server --jinja` serves Glimmer at `GLIMMER_URL` (`http://127.0.0.1:18080`). See [model endpoints](docs/model-endpoints.md) to use Shisa API or configure your own endpoints.
 
 ```bash
 pip install -e .                       # add .[models] on the box that runs DINOv3, .[dev] for tests

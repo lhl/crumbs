@@ -110,5 +110,6 @@ def project_onto_visits(conn) -> int:
         """INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by)
            SELECT vm.visit_id, pm.place_id, MIN(pm.distance_m), 'signage-text', MAX(pm.similarity), ?
            FROM photo_place_matches pm JOIN visit_media vm ON vm.media_id = pm.media_id
+           JOIN current_extraction e ON e.id = pm.extraction_id
            WHERE pm.created_by = ? GROUP BY vm.visit_id, pm.place_id""", (ALGO, ALGO))
     return cur.rowcount

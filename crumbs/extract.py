@@ -14,13 +14,9 @@ still does not confirm anything by itself.
 import base64
 import json
 import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from . import config
-from .classify import MODEL
-
-CHECKPOINT = config.GLIMMER_CHECKPOINT
+from . import config, model_endpoints
 
 SCHEMA = {
     "type": "object",
@@ -54,18 +50,20 @@ EVIDENCE_EVIDENCE = {"menu", "receipt", "sign", "storefront", "dish", "document"
 
 
 def extraction_targets(conn):
+    triage_model = model_endpoints.production_models()[0]
+    target = model_endpoints.endpoint("vision")
     rows = conn.execute(
         """SELECT DISTINCT m.id, m.content_hash, m.gps_lat, m.gps_lon FROM media_items m
            JOIN classifications c ON c.media_id = m.id AND c.model = ?
            LEFT JOIN extractions e ON e.media_id = m.id AND e.model = ? AND e.checkpoint = ?
            WHERE e.id IS NULL ORDER BY m.id""",
-        (MODEL, MODEL, CHECKPOINT),
+        (triage_model, target.storage_model, target.checkpoint),
     ).fetchall()
     out = []
     for r in rows:
         (lj,) = conn.execute(
             "SELECT labels_json FROM classifications WHERE media_id = ? AND model = ? ORDER BY id DESC LIMIT 1",
-            (r["id"], MODEL),
+            (r["id"], triage_model),
         ).fetchone()
         labels = json.loads(lj)
         ev = set(labels.get("evidence_types", []))
@@ -93,17 +91,14 @@ def validate_extraction(parsed) -> dict:
 
 def extract_one(image_path) -> dict:
     b64 = base64.b64encode(image_path.read_bytes()).decode()
-    body = config.glimmer_body(
+    target = model_endpoints.endpoint("vision")
+    body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
             {"type": "text", "text": PROMPT},
         ]}], 1100, SCHEMA)
-    url = f"{config.GLIMMER_URL}/v1/chat/completions"
     for attempt in range(2):
-        req = urllib.request.Request(
-            url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"},
-        )
-        resp = json.load(urllib.request.urlopen(req, timeout=900))
+        resp = model_endpoints.chat(target, body, timeout=900)
         choice = resp["choices"][0]
         content = choice["message"]["content"] or ""
         start, end = content.find("{"), content.rfind("}")
@@ -138,6 +133,8 @@ def match_place_names(conn) -> dict:
 def extract_all(conn, workers: int = 4) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
+    target = model_endpoints.endpoint("vision")
+    target.key()
     targets = extraction_targets(conn)
     done = failed = 0
 
@@ -164,7 +161,7 @@ def extract_all(conn, workers: int = 4) -> dict:
                     conn.execute(
                         "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text) "
                         "VALUES (?, ?, ?, ?, ?)",
-                        (media_id, MODEL, CHECKPOINT,
+                        (media_id, target.storage_model, target.checkpoint,
                          json.dumps(result["parsed"], ensure_ascii=False), result["content"]),
                     )
                 done += 1

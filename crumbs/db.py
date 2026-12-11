@@ -251,8 +251,8 @@ class ThreadLocalConnection:
         return self._conn().__exit__(*exc)
 
 
-def _current_views(model: str) -> str:
-    """Views over the production model's latest row per photo.
+def _current_views(decision_model: str, vision_model: str) -> str:
+    """Views over the active decision and vision models' latest rows per photo.
 
     Several models write `classifications` / `extractions` (production
     Glimmer runs plus PE-Core, Glimmer-DE, and sample comparators). Product
@@ -260,18 +260,19 @@ def _current_views(model: str) -> str:
     app shows (AUDIT BUG-03/04). Rebuilt on every init so CRUMBS_PRODUCTION_MODEL
     takes effect.
     """
-    m = model.replace("'", "''")
+    decision = decision_model.replace("'", "''")
+    vision = vision_model.replace("'", "''")
     return f"""
 DROP VIEW IF EXISTS current_classification;
 CREATE VIEW current_classification AS
 SELECT c.* FROM classifications c
-WHERE c.model = '{m}' AND c.id = (
-    SELECT MAX(c2.id) FROM classifications c2 WHERE c2.media_id = c.media_id AND c2.model = '{m}');
+WHERE c.model = '{decision}' AND c.id = (
+    SELECT MAX(c2.id) FROM classifications c2 WHERE c2.media_id = c.media_id AND c2.model = '{decision}');
 DROP VIEW IF EXISTS current_extraction;
 CREATE VIEW current_extraction AS
 SELECT e.* FROM extractions e
-WHERE e.model = '{m}' AND e.id = (
-    SELECT MAX(e2.id) FROM extractions e2 WHERE e2.media_id = e.media_id AND e2.model = '{m}');
+WHERE e.model = '{vision}' AND e.id = (
+    SELECT MAX(e2.id) FROM extractions e2 WHERE e2.media_id = e.media_id AND e2.model = '{vision}');
 """
 
 
@@ -301,9 +302,9 @@ WHERE m.captured_local IS NOT NULL;
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
-    from . import config, migrations, tz
+    from . import migrations, model_endpoints, tz
 
     conn.executescript(SCHEMA)
     migrations.migrate(conn)
-    conn.executescript(_current_views(config.PRODUCTION_MODEL) + _time_view(tz.ALGO))
+    conn.executescript(_current_views(*model_endpoints.production_models()) + _time_view(tz.ALGO))
     conn.commit()

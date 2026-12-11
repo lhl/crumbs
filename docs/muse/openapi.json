@@ -25,7 +25,7 @@
     }
   },
   "paths": {
-    "/v1/health": {"get": {"summary": "Liveness, record counts, and the Glimmer model-server state (agent Ask needs state ready)", "security": [], "responses": {"200": {"description": "{\"status\": \"ok\", \"counts\": {...}, \"glimmer\": {\"state\": \"ready|loading|offline|error\", \"ok\": true, \"model\": \"...\", \"latency_ms\": 12, \"checked_at\": \"...\"}}"}}}},
+    "/v1/health": {"get": {"summary": "Liveness, record counts, and the configured Ask model-server state (the glimmer field is retained for compatibility)", "security": [], "responses": {"200": {"description": "{\"status\": \"ok\", \"counts\": {...}, \"glimmer\": {\"state\": \"ready|loading|offline|error\", \"ok\": true, \"model\": \"...\", \"latency_ms\": 12, \"checked_at\": \"...\"}}"}}}},
     "/v1/skill": {"get": {"summary": "How to use Crumbs and relay its answers (markdown)", "security": [], "responses": {"200": {"description": "text/markdown"}}}},
     "/v1/ask": {
       "get": {

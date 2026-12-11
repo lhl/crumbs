@@ -413,8 +413,7 @@ $('btn-play').addEventListener('click', () => setPlaying(!playing));
 // Ask panel: talks to the local Crumbs API (`crumbs serve`, port 8770; see api.js).
 // If it is not running, the panel says so plainly instead of faking an answer.
 
-// Status pills: is the API up, and is the Glimmer model server ready? The agent
-// toggle is only usable while Glimmer is ready; otherwise Ask uses the built-in parser.
+// Enable the Ask agent only when the configured model is ready.
 let agentWanted = $('ask-agent').checked;
 $('ask-agent').addEventListener('change', (e) => { agentWanted = e.target.checked; });
 function pill(id, cls, text, title = '') {
@@ -435,14 +434,14 @@ async function pollStatus() {
     pill('api-status', 'down', 'API offline', e instanceof TypeError ? `${API} not reachable — start it with: python3 -m crumbs.cli serve` : String(e.message));
   }
   const ready = g?.state === 'ready';
-  if (!g) pill('glimmer-status', 'unknown', 'Glimmer ?', 'unknown while the API is offline');
-  else if (ready) pill('glimmer-status', 'ok', `Glimmer ✓${g.model ? ` ${g.model}` : ''}`, `ready · ${g.latency_ms} ms · checked ${g.checked_at}`);
-  else if (g.state === 'loading') pill('glimmer-status', 'warn', 'Glimmer loading…', `checked ${g.checked_at}`);
-  else pill('glimmer-status', 'down', `Glimmer ${g.state}`, `checked ${g.checked_at} · agent Ask unavailable`);
+  if (!g) pill('glimmer-status', 'unknown', 'Ask model ?', 'unknown while the API is offline');
+  else if (ready) pill('glimmer-status', 'ok', `Ask model ✓${g.model ? ` ${g.model}` : ''}`, `ready · ${g.latency_ms} ms · checked ${g.checked_at}`);
+  else if (g.state === 'loading') pill('glimmer-status', 'warn', 'Ask model loading…', `checked ${g.checked_at}`);
+  else pill('glimmer-status', 'down', `Ask model ${g.state}`, `checked ${g.checked_at} · agent Ask unavailable`);
   const toggle = $('ask-agent');
   toggle.disabled = !ready;
   toggle.checked = ready && agentWanted;
-  $('agent-note').textContent = ready ? '' : ' — Glimmer not ready; Ask uses the built-in parser';
+  $('agent-note').textContent = ready ? '' : ' — model not ready; Ask uses the built-in parser';
 }
 pollStatus();
 setInterval(pollStatus, 15000);
@@ -520,7 +519,7 @@ async function runAsk() {
   const box = $('ask-answer');
   box.className = '';
   const agent = $('ask-agent').checked;
-  box.textContent = agent ? 'Muse Glimmer is planning lookups over your local index…' : 'Asking the local index…';
+  box.textContent = agent ? 'The Ask model is planning lookups over your local index…' : 'Asking the local index…';
   try {
     const r = await apiFetch(`/v1/ask?q=${encodeURIComponent(q)}${agent ? '&agent=1' : ''}`);
     const d = await r.json();
@@ -531,7 +530,7 @@ async function runAsk() {
     const steps = (a?.trace || []).filter((s) => s.step === 'tool')
       .map((s) => `${esc(s.tool)}(${esc(Object.values(s.args || {}).join(', '))}) → ${s.error ? esc(s.error) : `${s.found ?? 0} found`}`);
     const traceHtml = a ? `<details class="agent-trace"><summary>${a.used
-      ? `Muse Glimmer · ${steps.length} lookup${steps.length === 1 ? '' : 's'} · ${a.latency_s}s`
+      ? `${esc(a.model || 'Ask model')} · ${steps.length} lookup${steps.length === 1 ? '' : 's'} · ${a.latency_s}s`
       : esc(a.error || 'agent not used')}</summary>${steps.map((x) => `<div>${x}</div>`).join('')}</details>` : '';
     box.innerHTML = `<div class="ask-summary ${d.status === 'unknown' ? 'unknown' : ''} ${a?.used ? 'agent' : ''}">${esc(text)}</div>${traceHtml}<div class="ask-cards"></div>`;
     renderCards(box.querySelector('.ask-cards'), d.results || []);

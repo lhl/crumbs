@@ -14,7 +14,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from crumbs import classify, config, db, extract
+from crumbs import classify, config, db, extract, model_endpoints
 
 
 EVIDENCE = {"visible_text": "Synthetic Cafe", "dish_candidates": [],
@@ -81,7 +81,7 @@ class PipelineTests(unittest.TestCase):
             return io.BytesIO(json.dumps({"choices": [{"message": {"content": content},
                                                       "finish_reason": reason}]}).encode())
 
-        with patch.object(extract.urllib.request, "urlopen", response):
+        with patch.object(model_endpoints.urllib.request, "urlopen", response):
             result = extract.extract_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"], EVIDENCE)
         self.assertEqual([r["max_tokens"] for r in requests], [1100, 4096])
@@ -90,7 +90,7 @@ class PipelineTests(unittest.TestCase):
     def test_repeated_invalid_output_remains_a_failure(self):
         raw = json.dumps({"choices": [{"message": {"content": '{"visible_text": "unfinished'},
                                       "finish_reason": "length"}]}).encode()
-        with patch.object(extract.urllib.request, "urlopen", side_effect=lambda *a, **k: io.BytesIO(raw)) as send:
+        with patch.object(model_endpoints.urllib.request, "urlopen", side_effect=lambda *a, **k: io.BytesIO(raw)) as send:
             with self.assertRaisesRegex(ValueError, "token budget"):
                 extract.extract_one(self.analysis / "hash1.jpg")
         self.assertEqual(send.call_count, 2)
@@ -131,7 +131,7 @@ class PipelineTests(unittest.TestCase):
             return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps(TRIAGE)},
                                                        "finish_reason": reason}]}).encode())
 
-        with patch.object(classify.urllib.request, "urlopen", response):
+        with patch.object(model_endpoints.urllib.request, "urlopen", response):
             result = classify.classify_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"]["category"], "food")
         self.assertEqual([b["max_tokens"] for b in bodies], [8192, 32768])
@@ -145,7 +145,7 @@ class PipelineTests(unittest.TestCase):
             raw = json.dumps({"choices": [{"message": {"content": json.dumps(parsed)},
                                            "finish_reason": reason}]}).encode()
             with self.subTest(parsed=parsed, reason=reason), patch.object(
-                    classify.urllib.request, "urlopen", side_effect=lambda *a, **k: io.BytesIO(raw)):
+                    model_endpoints.urllib.request, "urlopen", side_effect=lambda *a, **k: io.BytesIO(raw)):
                 with self.assertRaises(ValueError):
                     classify.classify_one(self.analysis / "hash1.jpg")
 

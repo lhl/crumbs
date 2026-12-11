@@ -1,7 +1,6 @@
-"""Model-server status for the UI and agents (GET /v1/health).
+"""Status of the general model used by Ask (GET /v1/health).
 
-Probes the Glimmer server at GLIMMER_URL with short timeouts and caches the
-result briefly, so a page polling health does not hammer the model server.
+Probes the configured server with a short timeout and caches the result.
 Reports only state and model id, never the server URL, because health is
 served without a token.
 
@@ -15,7 +14,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config
+from . import config, model_endpoints
 
 TTL_S = 10.0
 TIMEOUT_S = 2.0
@@ -55,10 +54,33 @@ def probe_glimmer(base_url: str | None = None, timeout: float = TIMEOUT_S) -> di
     return out
 
 
-def glimmer_status() -> dict:
+def probe_general() -> dict:
+    t0 = time.monotonic()
+    out = {"state": "offline", "ok": False, "model": None, "latency_ms": None,
+           "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    try:
+        target = model_endpoints.endpoint("general")
+        if target.provider == "glimmer":
+            return probe_glimmer()
+        data = model_endpoints.models(target, TIMEOUT_S)["data"]
+        if any(m.get("id") == target.model for m in data):
+            out.update(state="ready", ok=True, model=target.model)
+        else:
+            out["state"] = "error"
+    except urllib.error.HTTPError as e:
+        out["state"] = "loading" if e.code == 503 else "error"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        out["state"] = "error"
+    except OSError:
+        pass
+    out["latency_ms"] = round((time.monotonic() - t0) * 1000)
+    return out
+
+
+def glimmer_status() -> dict:  # legacy /v1/health field name
     with _lock:
         now = time.monotonic()
         if _cache["value"] is None or now - _cache["at"] > TTL_S:
-            _cache["value"] = probe_glimmer()
+            _cache["value"] = probe_general()
             _cache["at"] = now
         return dict(_cache["value"])

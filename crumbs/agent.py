@@ -1,11 +1,10 @@
-"""Glimmer agent for Ask (AGT-02 v1): Muse Glimmer plans tool calls over the
+"""Model-backed Ask agent: the general model plans tool calls over the
 local index and writes a short answer; the evidence comes only from tools.
 
 Design:
-- Glimmer is served by llama.cpp (`--jinja`, native tool-call parsing) or
-  vLLM at GLIMMER_URL. It never sees photos or coordinates here, only the
-  compact text of tool results (dates, place names with their provenance,
-  dish names, photo-text names).
+- The general model receives the question and compact text tool results
+  (dates, place names with provenance, dish names, photo-text names). The
+  vision model handles photo reads separately.
 - Tools are the deterministic Ask functions (crumbs.ask), so the agent and
   the parser answer from the same records.
 - Multi-step recall follows the skill in crumbs/skills/recall.md (loaded
@@ -17,10 +16,10 @@ Design:
   reported; the cards shown are the cited moments and visits (or, if none
   were cited, everything the tools found). No tool results means the
   status is "unknown", whatever the text says.
-- look_at_photos is the only path where Glimmer sees pixels, and only for
+- look_at_photos is the only Ask path that sends pixels, and only for
   photos a tool already returned; its output is labelled a model
   observation.
-- If Glimmer is unreachable, the deterministic parser answers and the
+- If the general model is unreachable, the deterministic parser answers and the
   response says so; nothing is faked.
 """
 
@@ -30,9 +29,8 @@ import re
 import time
 from pathlib import Path
 import urllib.error
-import urllib.request
 
-from . import config
+from . import config, model_endpoints
 from .ask import (AREAS, _dish_search, _find_area, _latest_extractions, _terms, ask as parse_ask,
                   food_visit_cards, place_visit_cards, visit_card)
 from .moments import day_visits, find_photos, moment_card, moment_line, visit_moments
@@ -272,26 +270,23 @@ class Tools:
             return {"error": f"bad arguments: {e}"}
 
 
-def _chat(messages, tools, tool_choice="auto", timeout=180):
+def _chat(messages, tools, tool_choice="auto", timeout=180, *, role="general"):
+    target = model_endpoints.endpoint(role)
     # Glimmer reasons before answering even with reasoning_effort "none", and the
     # reasoning counts against max_tokens: at 700 an answer turn was cut off mid-sentence.
     # Prompts stay near 3k tokens, so 4096 fits the served 8k context.
-    body = {"messages": messages, "max_tokens": MAX_TOKENS,
-            "temperature": 0.2, "chat_template_kwargs": {"reasoning_effort": "none"}}
+    body = {"messages": messages, "max_tokens": MAX_TOKENS, "temperature": 0.2}
+    if target.provider == "glimmer":
+        body["chat_template_kwargs"] = {"reasoning_effort": "none"}
     if tools:
         # With no tools offered, nothing is sent: llama.cpp's tool-call parser rejects
         # (HTTP 500) a turn where Glimmer still tries a call under tool_choice "none".
         body |= {"tools": tools, "tool_choice": tool_choice}
-    if config.GLIMMER_MODEL:
-        body["model"] = config.GLIMMER_MODEL
-    req = urllib.request.Request(config.GLIMMER_URL.rstrip("/") + "/v1/chat/completions",
-                                 data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)["choices"][0]["message"]
+    return model_endpoints.chat(target, body, timeout=timeout)["choices"][0]["message"]
 
 
 def _vision(conn, media_id, question, timeout=120):
-    """One photo, one question, answered by Glimmer's vision on the local analysis
+    """One photo, one question, answered by the vision model on the analysis
     image (1024 px). The 640 px preview is too small to read small print reliably:
     on a chopstick-sleeve name it misread a character the analysis image got right."""
     h = conn.execute("SELECT content_hash FROM media_items WHERE id = ?", (media_id,)).fetchone()
@@ -307,7 +302,7 @@ def _vision(conn, media_id, question, timeout=120):
                 {"role": "user", "content": [
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
                     {"type": "text", "text": question}]}]
-    return _clean(_chat(messages, [], timeout=timeout).get("content"))
+    return _clean(_chat(messages, [], timeout=timeout, role="vision").get("content"))
 
 
 def _clean(text):
@@ -367,12 +362,12 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None) 
                 messages.append({"role": "tool", "tool_call_id": c.get("id", name), "name": name,
                                  "content": json.dumps(result, ensure_ascii=False)})
     except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError) as e:
-        error = f"Glimmer unavailable ({type(e).__name__}: {e})"
+        error = f"Ask model unavailable ({type(e).__name__})"
         if not tools.cards:
             fallback = parse_ask(conn, question, lat=lat, lon=lon)
             fallback["agent"] = {"used": False, "error": error + "; answered by the deterministic parser", "trace": trace}
             return fallback
-        text = "Glimmer did not finish an answer; these are the visits its tool calls found."
+        text = "The model did not finish an answer; these are the visits its tool calls found."
 
     cited = [int(v) for v in re.findall(r"\[v(\d+)\]", text)]
     cited_p = [int(p) for p in re.findall(r"\[p(\d+)\]", text)]
@@ -398,7 +393,7 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None) 
                      "places": [c["place"]["place_id"] for c in cards if c["place"]["place_id"]],
                      "media": [m for c in cards for m in c["media"]]},
         "results": cards,
-        "agent": {"used": True, "model": config.GLIMMER_MODEL or "muse-glimmer-30b (llama.cpp)",
+        "agent": {"used": True, "model": model_endpoints.endpoint("general").model or "muse-glimmer-30b (llama.cpp)",
                   "trace": trace, "latency_s": round(time.time() - t0, 1), "error": error,
                   "grounding": {"cited": sorted(set(cited)), "cited_photos": sorted(set(cited_p)),
                                 "unsupported_removed": unsupported, "unsupported_photos_removed": unsupported_p}},

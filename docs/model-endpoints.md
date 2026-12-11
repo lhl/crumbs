@@ -1,0 +1,31 @@
+# Configure model endpoints
+
+Crumbs defaults to Muse Glimmer on `http://127.0.0.1:18080`. Existing `GLIMMER_URL` and `GLIMMER_MODEL` settings still work for self-hosted Glimmer. There is no automatic fallback to a hosted model.
+
+## Use Shisa API
+
+This is a post-hackathon option. The provider receives analysis images (including any readable faces, signs, or receipts) during triage and extraction. When you use the Ask agent, it receives your question and text from matching local records. An Ask photo lookup sends selected analysis images to the vision endpoint. Crumbs does not upload original photo files, raw location history, or the database through these model calls. If you don't want to share this material, keep the local defaults.
+
+In the shell or service environment that runs Crumbs, provide `SHISA_API_KEY` through your secret manager or an ignored `.env` file you load explicitly. Crumbs does not automatically load `.env`. Then run:
+
+```sh
+pip install -e '.[shisa]'
+export CRUMBS_MODEL_PROFILE=shisa
+export CRUMBS_ALLOW_REMOTE_MODELS=1
+```
+
+| Role | Used by | Shisa model ID |
+| --- | --- | --- |
+| Decision | `crumbs classify`: category and evidence types | `shisa-ai/shisa-de-2.1` |
+| Vision | `crumbs extract` and Ask photo lookups | `office-pool/Qwen4-35B-A3B-Unbound` |
+| General | `crumbs ask --agent` and the API/PWA Ask agent: tool planning and answers | `office-pool/Qwen4-35B-A3B-Unbound` |
+
+The profile uses `https://api.shisa.ai/openai/v1`. Shisa DE uses typed image decisions, not generated JSON; its SDK downloads a tokenizer on first use. Triage can make several billed reads per photo. Test on a small, separate store before running an entire library. Set the same environment for the CLI and API, and restart the API after changing settings.
+
+Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Rerun `crumbs classify`, `crumbs extract`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
+
+## Use your own endpoints
+
+For each role (`DECISION`, `VISION`, `GENERAL`), set `CRUMBS_<ROLE>_BASE_URL` and `CRUMBS_<ROLE>_MODEL` independently. Base URLs accept the prefix with or without `/v1`; Crumbs adds it when absent. `CRUMBS_<ROLE>_API_KEY_ENV` names an environment variable containing a bearer token. The default protocol for custom endpoints in the local profile is OpenAI-compatible chat completions. Set `CRUMBS_DECISION_PROVIDER=shisa-de` for a server hosting Shisa DE and `CRUMBS_DECISION_PROVIDER=openai` for a chat model. Vision and decision chat models must accept image data URLs; the general model must support tool calls. The Ask health indicator checks the general model through `GET /v1/models` on custom endpoints.
+
+Custom non-loopback endpoints require `CRUMBS_ALLOW_REMOTE_MODELS=1`; endpoints sending credentials off-machine must use HTTPS. Overrides of the Shisa base URL do not implicitly send `SHISA_API_KEY` to the new URL. `CRUMBS_PRODUCTION_MODEL` remains a legacy override that pins both database views to the same stored model; leave it unset to follow the configured roles.

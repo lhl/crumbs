@@ -3,6 +3,8 @@
 Working notes for the hackathon project. See [HACKATHON.md](HACKATHON.md) for rules, judging rubric, and deadlines.
 
 > **Post-hackathon (2026-11-07):** the work plan is now [docs/AUDIT.md](docs/AUDIT.md) (bugs, refactors, features, roadmap, and the lead's decisions). This file keeps the product direction and use cases; the hackathon-period notes below are kept for reference.
+>
+> **Model endpoints:** Local inference remains the default. The post-hackathon pipeline also supports explicitly opted-in hosted models for decision, vision, and Ask; see [model endpoint configuration](docs/model-endpoints.md) for what each role sends.
 
 ## Current direction: Crumbs (working name)
 

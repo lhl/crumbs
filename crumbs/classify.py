@@ -1,6 +1,6 @@
-"""Glimmer classification/extraction stage: one structured read per photo.
+"""Photo triage using the configured decision model.
 
-Talks to a local OpenAI-compatible server (GLIMMER_URL) only. The prompt asks for a
+The default is local Glimmer. The prompt asks for a
 closed category set plus evidence typing and visible text, with explicit
 abstention ("unknown" / empty candidates) — per PLAN, an unknown is a valid
 result and a confident guess is a defect. Responses are stored raw alongside
@@ -9,14 +9,13 @@ the parsed labels so every inference stays auditable and re-parseable.
 
 import base64
 import json
-import urllib.request
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config
+from . import config, model_endpoints
 
-MODEL = "muse-glimmer-30b"
-CHECKPOINT = config.GLIMMER_CHECKPOINT
+MODEL = config.LOCAL_MODEL
 
 # Triage read (System-1 shape): deliberately small output. Transcription and
 # dish/place candidate extraction are a separate selective pass over evidence
@@ -88,21 +87,23 @@ def _extract_json(content: str) -> dict:
 
 
 def classify_one(image_path: Path) -> dict:
+    target = model_endpoints.endpoint("decision")
+    if target.provider == "shisa-de":
+        from .decision import client, classify_photo
+
+        with client(target) as decision:
+            return classify_photo(decision, image_path)
     b64 = base64.b64encode(image_path.read_bytes()).decode()
     # reasoning_effort=none is measured to cut this read from ~51 s to ~25 s
     # on text-heavy photos; the template still emits a short reasoning trace.
-    body = config.glimmer_body(
+    body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
             {"type": "text", "text": PROMPT},
         ]}], 8192, SCHEMA)
     for budget in (8192, 32768):
         body["max_tokens"] = budget
-        req = urllib.request.Request(
-            f"{config.GLIMMER_URL}/v1/chat/completions",
-            data=json.dumps(body).encode(), headers={"Content-Type": "application/json"},
-        )
-        resp = json.load(urllib.request.urlopen(req, timeout=900))
+        resp = model_endpoints.chat(target, body, timeout=900)
         choice = resp["choices"][0]
         if choice.get("finish_reason") != "length":
             break
@@ -120,21 +121,30 @@ def classify_one(image_path: Path) -> dict:
 
 
 def classify_all(conn, workers: int = 4) -> dict:
+    target = model_endpoints.endpoint("decision")
+    target.key()  # fail before queuing the corpus if the credential is missing
+    model, checkpoint = target.storage_model, target.checkpoint
     rows = conn.execute(
         """SELECT m.id, m.content_hash FROM media_items m
            LEFT JOIN classifications c ON c.media_id = m.id AND c.model = ? AND c.checkpoint = ?
            WHERE c.id IS NULL ORDER BY m.id""",
-        (MODEL, CHECKPOINT),
+        (model, checkpoint),
     ).fetchall()
 
     def work(r):
         try:
-            return r["id"], classify_one(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg"), None
+            return r["id"], read(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg"), None
         except Exception as e:  # keep the run alive; failures are counted and resumable
             return r["id"], None, f"{type(e).__name__}: {e}"
 
     done, failed = 0, 0
-    with ThreadPoolExecutor(max_workers=workers) as ex:
+    context = nullcontext()
+    if rows and target.provider == "shisa-de":
+        from .decision import client, classify_photo
+
+        context = client(target)
+    with context as decision, ThreadPoolExecutor(max_workers=workers) as ex:
+        read = classify_one if decision is None else lambda path: classify_photo(decision, path)
         for media_id, result, err in ex.map(work, rows):
             if err is not None:
                 failed += 1
@@ -144,7 +154,7 @@ def classify_all(conn, workers: int = 4) -> dict:
                 conn.execute(
                     "INSERT INTO classifications (media_id, model, checkpoint, labels_json, raw_json) "
                     "VALUES (?, ?, ?, ?, ?)",
-                    (media_id, MODEL, CHECKPOINT,
+                    (media_id, model, checkpoint,
                      json.dumps(result["parsed"], ensure_ascii=False),
                      json.dumps({"content_text": result.get("content", ""),
                                  "timings": result["raw"].get("timings", {})}, ensure_ascii=False)),

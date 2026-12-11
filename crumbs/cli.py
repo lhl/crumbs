@@ -25,7 +25,7 @@ def main(argv=None) -> int:
     p_sim = sub.add_parser("similar", help="near-duplicate pairs from embeddings")
     p_sim.add_argument("--threshold", type=float, default=0.98)
     sub.add_parser("group", help="deterministic visit/trip grouping (REC-01)")
-    p_cls = sub.add_parser("classify", help="Glimmer classification pass (needs llama-server)")
+    p_cls = sub.add_parser("classify", help="classify photos with the configured decision model")
     p_cls.add_argument("--workers", type=int, default=4)
     p_exp = sub.add_parser("export-spike", help="export visits/photos GeoJSON for spike/map-globe")
     p_exp.add_argument("--out", default="-")
@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     sub.add_parser("backfill-time", help="re-read capture-time tags from the originals (recorded UTC offset, GPS time, file-name/folder dates)")
     p_runs = sub.add_parser("runs", help="recent stage runs (stage, algorithm, status, stats)")
     p_runs.add_argument("--limit", type=int, default=20)
-    p_ext = sub.add_parser("extract", help="selective Glimmer extraction over evidence photos (EXT v1)")
+    p_ext = sub.add_parser("extract", help="read selected evidence photos with the configured vision model")
     p_ext.add_argument("--workers", type=int, default=4)
     p_lab = sub.add_parser("label", help="run the local labeling helper UI (DAT-07)")
     p_lab.add_argument("--port", type=int, default=8765)
@@ -69,7 +69,7 @@ def main(argv=None) -> int:
     p_ask.add_argument("question")
     p_ask.add_argument("--lat", type=float, default=None)
     p_ask.add_argument("--lon", type=float, default=None)
-    p_ask.add_argument("--agent", action="store_true", help="let Muse Glimmer (GLIMMER_URL) plan tool calls")
+    p_ask.add_argument("--agent", action="store_true", help="let the configured general model plan lookups")
     sub.add_parser("demo", help="build the local demo manifest + sufficiency verdict (DEM-01)")
     sub.add_parser("correlate", help="cross-correlate photo visits with location stays")
 
@@ -85,7 +85,10 @@ def main(argv=None) -> int:
         return 0
 
     conn = db.connect(config.DB_PATH)
-    db.init_schema(conn)
+    try:
+        db.init_schema(conn)
+    except ValueError as e:
+        ap.error(str(e))
 
     if args.cmd == "init-db":
         from .migrations import version
@@ -116,7 +119,12 @@ def main(argv=None) -> int:
     elif args.cmd == "classify":
         from .classify import classify_all
 
-        print("classify:", classify_all(conn, workers=args.workers))
+        try:
+            stats = classify_all(conn, workers=args.workers)
+        except ValueError as e:
+            ap.error(str(e))
+        print("classify:", stats)
+        return int(stats["failed"] > 0)
     elif args.cmd == "export-spike":
         import json
 
@@ -182,7 +190,10 @@ def main(argv=None) -> int:
     elif args.cmd == "extract":
         from .extract import extract_all
 
-        stats = extract_all(conn, workers=args.workers)
+        try:
+            stats = extract_all(conn, workers=args.workers)
+        except ValueError as e:
+            ap.error(str(e))
         print("extract:", stats)
         return 1 if stats["failed"] or stats["unattempted"] else 0
     elif args.cmd == "label":

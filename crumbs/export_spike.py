@@ -1,8 +1,8 @@
-"""Export reconstructed data in the shape spike/map-globe consumes:
+"""Export reconstructed data in the shape the local web app consumes:
 a GeoJSON FeatureCollection of photo points (wall-clock time for display,
 UTC instant and offset for ordering; visit/trip ids; category
 from the latest classification when present) plus visit and trip summaries.
-The spike keeps working with zero classifications; labels join when they exist.
+The app keeps working with zero classifications; labels join when they exist.
 """
 
 import json

@@ -1,0 +1,36 @@
+# Crumbs web app
+
+Start `crumbs serve` in the project environment. In another terminal run these commands from the repository root.
+
+```sh
+npm --prefix web ci
+sh web/tools/fetch-tiles.sh
+npm --prefix web run dev
+```
+
+Open [Crumbs](http://127.0.0.1:5173/). The default API is on loopback port 8770. When using an owner bearer token, set the browser's `localStorage.crumbsToken` on this origin and reload. A different local API address can be selected with `localStorage.crumbsApi`. Keep these values out of source, browser screenshots and logs.
+
+- **Map** switches between globe and flat projections, trip trails, a heatmap and clustered photo points. Select a cluster, visit, trip or the photos in view to open its gallery.
+- **History** shows [places, days, trips, plans and overnight evidence](../docs/history.md). The photo viewer links to visit evidence and visually similar photos.
+- **Review places** lets the owner check the evidence before accepting, rejecting or naming a stop.
+- **Ask** uses stored records and an optional [model agent](../docs/model-endpoints.md). The built-in parser can run while the model is unavailable.
+
+Only the owner API supplies personal photos and map records. If access fails, the map stays empty. [Sample mode](http://127.0.0.1:5173/?sample=1) shows generated photos with no owner API calls. The separate `?demo=1` presentation layout hides controls and still loads the owner's archive unless `sample=1` is also present.
+
+## Local maps and privacy
+
+`tools/fetch-tiles.sh` downloads a global Protomaps PMTiles archive through zoom 5 and detail through zoom 15 for the demo regions in `tools/demo-regions.geojson`. It also downloads fonts and sprites. The first fetch needs internet access. The browser reads these files using same-origin requests, including HTTP byte ranges. Street detail outside the selected regions is unavailable offline. Use `PROTOMAPS_BUILD` to select a published daily build. The script uses an installed pmtiles CLI or downloads the pinned Linux x86-64 executable. The map uses © OpenStreetMap contributors data and Protomaps styles.
+
+Selecting a hosted map style discloses the viewed map area to that provider. The default local style stays offline even if assets are missing.
+
+Vite serves and packages only the map assets under ignored `basemap/` alongside the app code. Do not put personal exports, photos or credentials under the web root. Keep any private GeoJSON exports under ignored `data/` in the repository root. Earlier builds under `spike/map-globe/` could contain personal snapshots or thumbnails. Do not serve or publish those builds. Check the contents of any old copies before sharing them.
+
+## Verification
+
+```sh
+npm --prefix web test
+npm --prefix web run build
+npm --prefix web run preview
+```
+
+Preview serves the production build on [loopback port 4173](http://127.0.0.1:4173/). The [browser smoke test](../tests/browser.py) runs against an isolated synthetic store and needs Chromium plus the Python development dependencies. After building, run `PYTHONPATH=. python tests/browser.py` from the repository root.

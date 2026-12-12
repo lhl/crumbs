@@ -35,7 +35,7 @@ def main(argv=None) -> int:
     sub.add_parser("group", help="deterministic visit/trip grouping (REC-01)")
     p_cls = sub.add_parser("classify", help="classify photos with the configured decision model")
     p_cls.add_argument("--workers", type=int, default=4)
-    p_exp = sub.add_parser("export-spike", help="export visits/photos GeoJSON for spike/map-globe")
+    p_exp = sub.add_parser("export-spike", help="export private map GeoJSON for offline analysis")
     p_exp.add_argument("--out", default="-")
     p_pois = sub.add_parser("import-places", help="offline OSM .osm/.pbf or Overture Places .parquet files")
     p_pois.add_argument("paths", nargs="+")

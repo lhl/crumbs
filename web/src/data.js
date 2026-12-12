@@ -1,7 +1,8 @@
 // Synthetic spike data — invented places/photos, real city-scale coordinates only.
 // No personal data: names, dishes, and photos are generated placeholders.
 
-let TRIPS = [
+let TRIPS = [];
+const SAMPLE_TRIPS = [
   {
     id: 'kyoto',
     name: 'Kyoto — food trip (synthetic)',
@@ -50,6 +51,7 @@ function mulberry32(seed) {
 const EMOJI = { food: '🍽️', sightseeing: '📷', trip: '🧭', personal: '🏠' };
 
 export function generatePhotos({ stress = 0 } = {}) {
+  TRIPS = SAMPLE_TRIPS;
   const rand = mulberry32(42);
   const photos = [];
   let t = Date.UTC(2026, 3, 4, 9, 0); // Apr 4 2026
@@ -101,10 +103,7 @@ export function photoThumb(p, size = 56) {
 const TRIP_COLORS = ['#e4572e', '#2a9d8f', '#4361ee', '#f4a261', '#8338ec', '#06d6a0', '#ef476f', '#118ab2'];
 const EMOJI_ALL = { food: '🍽️', sightseeing: '📷', trip: '🧭', personal: '🏠', unknown: '❔', unclassified: '📍' };
 
-// Real corpus: the same GeoJSON shape comes from the live API (`GET /v1/map`,
-// owner only) or from a static `crumbs export-spike` dump at /crumbs-data.json.
-// Both are personal data and never part of the bundle. Returns
-// { photos, visits, source } or null when the data has no photo points.
+// Only the authenticated owner API supplies personal map data.
 export function parseMapData(data, source) {
   if (!data?.features?.length) return null;
   TRIPS = (data.trips || []).map((t, i) => ({
@@ -136,22 +135,13 @@ export function parseMapData(data, source) {
   return { photos: photos.sort((a, b) => a.time - b.time), visits, source };
 }
 
-// Live API first (current data), then the static export, else null (synthetic stays).
 export async function loadRealData(apiFetch) {
-  try {
-    const r = await apiFetch('/v1/map');
-    if (r.ok) {
-      const parsed = parseMapData(await r.json(), 'api');
-      if (parsed) return parsed;
-    }
-  } catch { /* API offline: try the static export */ }
-  try {
-    const resp = await fetch('/crumbs-data.json');
-    if (!resp.ok) return null;
-    return parseMapData(await resp.json(), 'export');
-  } catch {
-    return null;
+  const response = await apiFetch('/v1/map');
+  if (!response.ok) {
+    if ([401, 403].includes(response.status)) throw new Error('Owner access required');
+    throw new Error('Map unavailable');
   }
+  return parseMapData(await response.json(), 'api');
 }
 
 export { TRIPS };

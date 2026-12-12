@@ -1,6 +1,6 @@
 # Browse history
 
-Run `crumbs serve`, open the [web app](../spike/map-globe/README.md) and choose **History**. This view needs the local API and owner access. It works with stored results while the model server is offline.
+Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**. This view needs the local API and owner access. It works with stored results while the model server is offline.
 
 - **Places** groups visits by registry record, check-in venue, or the same owner-entered label. Repeated labels can refer to different branches. Groups can include suggested visits, with owner confirmations counted separately. Visits without a name remain on the calendar.
 - **Calendar** shows stop counts on the local date recorded for each visit. The month controls move between months with visits. Photos without usable times remain outside the stop timeline.

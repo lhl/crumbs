@@ -18,7 +18,7 @@ the git-ignored demo/video/ directory. Example:
      "type": {"text": "...", "from": 42.0, "to": 48.5, "submit": 49.6}}
 
 Usage: python3 demo/tools/capture_globe.py demo/video/globe.json demo/video/frames/globe
-Needs: Vite dev server (spike/map-globe) and `crumbs serve` for photo previews.
+Needs: Vite dev server (web) and `crumbs serve` for photo previews.
 """
 
 import json

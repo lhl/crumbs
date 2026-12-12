@@ -9,7 +9,7 @@ import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
-// Data is fetched by tools/fetch-tiles.sh into public/ (git-ignored); see README.
+// Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
 maplibregl.addProtocol('pmtiles', new Protocol().tile);
 const ATTRIBUTION = '© OpenStreetMap contributors';
 function localStyle() {
@@ -68,11 +68,9 @@ const STYLES = {
   },
 };
 
-// Real corpus wins when /crumbs-data.json exists (git-ignored, produced by
-// `crumbs export-spike`); otherwise the synthetic demo set keeps the spike self-contained.
-let photos = generatePhotos();
+const sample = new URLSearchParams(location.search).get('sample') === '1';
+let photos = sample ? generatePhotos() : [];
 let activeTrip = 'all';
-let realData = false;
 let currentIdx = 0; // index into the *visible, time-ordered* photo list
 let playing = false;
 let playTimer = null;
@@ -81,7 +79,7 @@ let photoById = new Map();
 let photoByMedia = new Map();
 let photosByVisit = new Map();
 let visitMeta = new Map();
-let dataSource = 'synthetic';
+let dataSource = sample ? 'Synthetic sample' : 'Loading map…';
 
 function indexPhotos() {
   photoById = new Map(photos.map((p) => [p.id, p]));
@@ -99,6 +97,13 @@ const byMedia = (id) => photoByMedia.get(id);
 const $ = (id) => document.getElementById(id);
 // ?demo=1: presentation chrome for the demo video (no spike/debug controls),
 // heatmap on, point clusters off. Same data, same map, same local tiles.
+$('btn-stress').hidden = !sample;
+if (sample) {
+  $('map-mode').href = './';
+  $('map-mode').textContent = 'Return to my archive';
+  for (const id of ['btn-review', 'btn-history', 'ask-box', 'glimmer-status', 'api-status']) $(id).hidden = true;
+  $('map-mode').hidden = false;
+}
 const DEMO = new URLSearchParams(location.search).has('demo');
 if (DEMO) document.body.classList.add('demo');
 let heatOn = DEMO;
@@ -153,9 +158,10 @@ function refreshSources() {
   map.getSource('photos')?.setData(toGeoJSON(list));
   map.getSource('heat')?.setData(toGeoJSON(photos));
   for (const trip of TRIPS) {
-    map.getSource(`trail-${trip.id}`)?.setData({
-      type: 'Feature', geometry: { type: 'LineString', coordinates: trailFor(trip.id) },
-    });
+    if (map.getSource(`trail-${trip.id}`)) continue;
+    map.addSource(`trail-${trip.id}`, { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: trailFor(trip.id) } } });
+    map.addLayer({ id: `trail-${trip.id}`, type: 'line', source: `trail-${trip.id}`,
+      paint: { 'line-color': trip.color, 'line-width': 2.5, 'line-opacity': 0.35, 'line-dasharray': [2, 2] } });
   }
   updateScrub();
   renderThumbMarkers(list);
@@ -182,8 +188,7 @@ function renderThumbMarkers(list) {
 }
 
 function updateStats(list = visiblePhotos()) {
-  const src = { api: 'live from the local API', export: 'static export', synthetic: 'synthetic demo data' }[dataSource];
-  $('stats').textContent = `${list.length.toLocaleString()} mapped photos · ${TRIPS.length} trip${TRIPS.length === 1 ? '' : 's'} · ${src}`;
+  $('stats').textContent = `${list.length.toLocaleString()} mapped photos · ${TRIPS.length} trip${TRIPS.length === 1 ? '' : 's'} · ${dataSource}`;
 }
 
 // -- Photos: gallery panel + full-size viewer ---------------------------------
@@ -302,11 +307,6 @@ function addLayers() {
   map.addLayer({ id: 'photo-points', type: 'circle', source: 'photos', filter: ['!', ['has', 'point_count']],
     paint: { 'circle-color': ['match', ['get', 'tripId'], 'kyoto', '#e4572e', 'taipei', '#2a9d8f', '#4361ee'], 'circle-radius': 6, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
 
-  for (const trip of TRIPS) {
-    map.addSource(`trail-${trip.id}`, { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: trailFor(trip.id) } } });
-    map.addLayer({ id: `trail-${trip.id}`, type: 'line', source: `trail-${trip.id}`,
-      paint: { 'line-color': trip.color, 'line-width': 2.5, 'line-opacity': 0.35, 'line-dasharray': [2, 2] } });
-  }
   if (DEMO) for (const id of ['clusters', 'cluster-count', 'photo-points']) map.setLayoutProperty(id, 'visibility', 'none');
   map.addSource('trail-progress', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
   map.addLayer({ id: 'trail-progress', type: 'line', source: 'trail-progress',
@@ -370,22 +370,30 @@ function fillTripOptions() {
 fillTripOptions();
 showDefaultGallery();
 updateStats();
-loadRealData(apiFetch).then((real) => {
-  if (!real) return;
-  realData = true;
-  dataSource = real.source;
-  $('btn-stress').style.display = 'none';
+if (!sample) loadRealData(apiFetch).then((real) => {
+  if (!real) {
+    dataSource = 'No mapped photos';
+    $('map-mode').hidden = false;
+    updateStats();
+    return;
+  }
+  dataSource = 'Live from the local API';
   photos = real.photos;
   visitMeta = real.visits;
   indexPhotos();
   activeTrip = 'all'; currentIdx = 0;
   fillTripOptions();
   showDefaultGallery();
+  updateStats();
   if (layersReady) {
     refreshSources();
     const first = visiblePhotos()[0];
     if (first) selectPhoto(first.id, { fly: false });
   }
+}).catch((error) => {
+  dataSource = error.message === 'Owner access required' ? error.message : 'Map unavailable';
+  $('map-mode').hidden = false;
+  updateStats();
 });
 tripSelect.addEventListener('change', (e) => {
   activeTrip = e.target.value; currentIdx = 0; refreshSources();
@@ -457,9 +465,11 @@ async function pollStatus() {
   toggle.checked = ready && agentWanted;
   $('agent-note').textContent = ready ? '' : ' — model not ready; Ask uses the built-in parser';
 }
-pollStatus();
-setInterval(pollStatus, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
+if (!sample) {
+  pollStatus();
+  setInterval(pollStatus, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
+}
 
 function placeHtml(c) {
   const p = c.place;

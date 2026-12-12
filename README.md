@@ -81,7 +81,7 @@ crumbs candidates && crumbs reconcile      # offline: place candidates + review 
 crumbs ask --agent "where did I have soup dumplings in Taipei?"
 
 crumbs serve                               # local API on 127.0.0.1:8770
-cd spike/map-globe && npm install && sh tools/fetch-tiles.sh && npm run dev   # PWA on :5173
+cd web && npm ci && sh tools/fetch-tiles.sh && npm run dev   # PWA on :5173
 ```
 
 Your data lives in the git-ignored `data/` directory. `crumbs --help` lists every stage and `crumbs runs` shows what each recent run did. A store imported before 2026-11-07 gets the recorded UTC offsets of its photos with `crumbs backfill-time` (reads the originals again). Run the tests with `pytest`.
@@ -95,7 +95,7 @@ Your data lives in the git-ignored `data/` directory. `crumbs --help` lists ever
 | [DISCOVERY.md](DISCOVERY.md) | Model and data research behind each choice |
 | [demo/DEMO.md](demo/DEMO.md) | The demo's measured numbers and pipeline |
 | [docs/muse/](docs/muse/) | Connecting a Muse agent: skill doc and setup |
-| [spike/map-globe/README.md](spike/map-globe/README.md) | The globe/map PWA and fully local tiles |
+| [web/README.md](web/README.md) | The globe/map PWA and fully local tiles |
 | [docs/AUDIT.md](docs/AUDIT.md) | Post-hackathon audit: known bugs, stubs, and the roadmap for new sources, stays, and trips |
 | [worklog/](worklog/) | Immutable per-unit records of what was built, measured, and decided |
 | [HACKATHON.md](HACKATHON.md) | The hackathon participant guide: rules, judging, deadlines |

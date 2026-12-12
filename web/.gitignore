@@ -1,0 +1,7 @@
+# Map tiles, fonts and sprites are fetched locally for offline use.
+basemap/
+tools/bin/
+# Keep old static exports out of git even if produced here by old tools.
+public/
+photos/
+crumbs-data.json

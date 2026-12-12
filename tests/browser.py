@@ -52,8 +52,9 @@ def main(root):
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
 
-    # Never serve git-ignored exports, private tiles or other files from public/.
-    dist = Path("spike/map-globe/dist")
+    # Serve only application assets. Never expose local basemaps or exports here.
+    dist = Path("web/dist")
+    assert not (dist / "crumbs-data.json").exists() and not (dist / "photos").exists()
     site = root / "site"
     shutil.copytree(dist / "assets", site / "assets")
     shutil.copy(dist / "index.html", site)
@@ -67,6 +68,8 @@ def main(root):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.add_init_script(f"localStorage.crumbsApi = '{url}'")
+        requests = []
+        page.on("request", lambda req: requests.append(req.url))
         page.goto(web)
         page.set_default_timeout(8000)
         page.locator("#btn-history").click()
@@ -137,6 +140,20 @@ def main(root):
         page.locator("#ask-q").fill("where did I have grilled fish?")
         page.locator("#ask-btn").click()
         expect(page.locator("#ask-answer")).to_contain_text("you confirmed")
+        expect(page.locator("#stats")).to_contain_text("Live from the local API")
+        page.route("**/v1/map", lambda route: route.fulfill(status=403, json={"error": "owner only"}))
+        page.reload()
+        expect(page.locator("#stats")).to_contain_text("0 mapped photos")
+        expect(page.locator("#stats")).to_contain_text("Owner access required")
+        expect(page.locator("#btn-stress")).to_be_hidden()
+        assert not any("crumbs-data.json" in u for u in requests)
+        requests.clear()
+        page.locator("#map-mode").click()
+        expect(page.locator("#stats")).to_contain_text("126 mapped photos")
+        expect(page.locator("#stats")).to_contain_text("Synthetic sample")
+        expect(page.locator("#btn-history")).to_be_hidden()
+        expect(page.locator("#ask-box")).to_be_hidden()
+        assert not any("/v1/" in u for u in requests)
         assert not errors, errors
         browser.close()
     print("Browser history, review, viewer and Ask passed")

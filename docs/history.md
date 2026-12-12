@@ -43,3 +43,11 @@ Run `crumbs lodging` for aggregate counts. The owner's `GET /v1/lodging` shows t
 Times use the check-in's recorded offset. When it is missing, the page explicitly marks UTC and filters on that date. **Related photo stop** opens the evidence from a match in time and distance. Rejecting a link leaves the original check-in in this view. The header shows the last successful sync and any difference between the reported total and the last full scan.
 
 The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `year`, `offset` and optionally `venue_at` (a local observation ID) to filter. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response.
+
+## Ask about an area
+
+Try `crumbs ask "What did I eat in New York City, USA?"` or `crumbs ask "Have I been to 京都 in November 2025?"`. The parser and Ask tools share a local index of stops with GPS centers. Names can be cities, regions or countries. When two regions have a town of the same name, add a comma followed by the region or country. A city takes precedence over a region of the same name containing that city. Append "region" to ask for the wider area.
+
+[GeoNames](https://www.geonames.org/) data (CC BY 4.0) comes from the installed reverse geocoder and [geonamescache](https://pypi.org/project/geonamescache/). The nearest town on an approximately 1 km grid supplies a city name within 15 km, and region and country within 40 km. Larger settlements also have overlapping search radii of 3–25 km depending on population, including alternate spellings and names in other scripts. Area names are approximate. Boundaries, sparse data and distant fixes can affect the results. An empty lookup cannot establish that you never went there.
+
+No geocoding request leaves the machine. The model tool descriptions omit the list of areas in the store. As with any hosted Ask query, the model can receive the question and matching evidence.

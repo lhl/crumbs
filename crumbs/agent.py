@@ -30,8 +30,8 @@ from pathlib import Path
 import urllib.error
 
 from .images import model_image
-from . import config, model_endpoints
-from .ask import (AREAS, _dish_search, _find_area, _latest_extractions, _terms, ask as parse_ask,
+from . import areas, config, model_endpoints
+from .ask import (_dish_search, _latest_extractions, _terms, ask as parse_ask,
                   food_visit_cards, venue_cards, visit_card)
 from .moments import day_visits, find_photos, moment_card, moment_line, visit_moments
 from .places import haversine_m
@@ -63,15 +63,14 @@ in the user's language. No lists, no markdown.
 
 def _tool_specs(has_location: bool):
     month = {"type": "string", "description": "optional month as YYYY-MM, or year as YYYY"}
-    names = ", ".join(sorted(AREAS))
-    city = {"type": "string", "description": f"optional city filter; this lookup can resolve: {names} "
-                                             "(a lookup list, not a list of places the user visited)"}
+    city = {"type": "string", "description": "Approximate offline area filter (city, region or country). "
+                                             "Use the requested name, optionally qualified as city, country."}
     specs = [
         ("search_dishes", "Find past visits whose recognized dishes or menu/sign text match food words.",
          {"terms": {"type": "string", "description": "food words, e.g. 'soup dumpling'"}, "city": city, "month": month},
          ["terms"]),
         ("food_visits_in_city", "List food visits in a city, best-evidenced first.",
-         {"city": {"type": "string", "description": f"this lookup can resolve: {names}"}, "month": month}, ["city"]),
+         {"city": city, "month": month}, ["city"]),
         ("visits_at_place", "Find visits to a named restaurant/cafe/shop and what was eaten there.",
          {"name": {"type": "string"}}, ["name"]),
         ("visit_details", "All recorded dishes and names for one visit.",
@@ -133,10 +132,15 @@ class Tools:
     def _area(self, city):
         if not city:
             return None, None
-        area = _find_area(f" {city.lower()} ")
+        if not isinstance(city, str):
+            return None, {"error": "city must be a name"}
+        try:
+            area = areas.resolve(self.conn, city)
+        except areas.AmbiguousArea as err:
+            return None, {"error": str(err)}
         if area is None:
-            return None, {"error": f"the city lookup cannot resolve '{city}' (it only knows {', '.join(sorted(AREAS))}); "
-                                   "that does not mean the user never went there. Retry without a city."}
+            return None, {"error": "The offline area lookup cannot resolve that name. "
+                                   "This does not establish whether the user visited it."}
         return area, None
 
     def search_dishes(self, terms="", city=None, month=None):

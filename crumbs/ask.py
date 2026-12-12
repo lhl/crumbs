@@ -31,17 +31,9 @@ Families, in order:
 import json
 import re
 
-from . import checkins, names
+from . import areas, checkins, names
 from .places import haversine_m
 
-# Public city/area centers and radii (geography, not personal data) for name
-# anchors that are areas rather than venues.
-AREAS = {
-    "kyoto": (35.0116, 135.7681, 15000), "arashiyama": (35.0094, 135.6668, 3000),
-    "tokyo": (35.6762, 139.6503, 25000), "taipei": (25.0330, 121.5654, 15000),
-    "seattle": (47.6062, -122.3321, 20000), "sapporo": (43.0618, 141.3545, 15000),
-    "okinawa": (26.2124, 127.6809, 60000),
-}
 MONTHS = {m: i + 1 for i, m in enumerate(
     ["january", "february", "march", "april", "may", "june", "july",
      "august", "september", "october", "november", "december"])}
@@ -52,7 +44,7 @@ a an the and or of in at on to for from with near by about this that these those
 i me my we our us you your what whats where when which who how did do does was were is are
 been have has had ate eat eating order ordered get got try tried place places restaurant
 restaurants food meal meals dish dishes there here last time again good best little ever never any
-""".split()) | set(MONTHS) | set(AREAS)
+""".split()) | set(MONTHS)
 FOOD_INTENT = (" eat", " ate", " food", " restaurant", " dish", " meal", " order", " had ",
                " have ", " lunch", " dinner", " breakfast", " cafe", " coffee", " place")
 BASIS = {"read_on_menu": "menu", "menu text": "menu", "text_on_menu": "menu",
@@ -74,11 +66,19 @@ def _window_from_query(q: str):
     return None
 
 
-def _find_area(q: str):
-    for name, (lat, lon, radius) in AREAS.items():
-        if re.search(rf"\b{name}\b", q):
-            return {"name": name.title(), "lat": lat, "lon": lon, "radius_m": radius}
-    return None
+def _area_query(conn, q: str):
+    """Resolve only explicit area phrases. Keep food words and venue names intact."""
+    text = q.strip(" ?!.")
+    text = re.sub(r"\s+(?:(?:in|during)\s+)?(?:(?:" + "|".join(MONTHS) + r")\s+)?20\d\d$", "", text, flags=re.I)
+    # Try the whole phrase first so "in X, Y" can disambiguate cities.
+    for match in re.finditer(r"\b(in|near|around|been to|visited|visit)\s+", text, re.I):
+        part = text[match.end():].strip()
+        if not part or len(part) > 120:
+            continue
+        area = areas.resolve(conn, part)
+        if area:
+            return area, text[:match.start()].strip().lower(), match[1].lower()
+    return None, text.lower(), None
 
 
 def _terms(q: str, drop=()):
@@ -256,6 +256,8 @@ def _in_scope(v, area, window):
     if window and not (v["started_at"] and window[0] <= v["started_at"][:10] <= window[1]):
         return False
     if area:
+        if "visit_ids" in area:
+            return v["id"] in area["visit_ids"]
         if v["center_lat"] is None:
             return False
         return haversine_m(area["lat"], area["lon"], v["center_lat"], v["center_lon"]) <= area["radius_m"]
@@ -264,6 +266,8 @@ def _in_scope(v, area, window):
 
 def _scope_text(area, window):
     text = f" in {area['name']}" if area else ""
+    if area and "visit_ids" in area:
+        text += " (approximate area)"
     if window:
         whole_year = window[0][5:] == "01-01" and window[1][5:] == "12-31"
         text += f" ({window[0][:4]})" if whole_year else f" ({window[0][:7]})"
@@ -318,9 +322,6 @@ def _venue_query(q):
     if not match:
         return None
     text = match.group(1).strip(" ?!.")
-    suffix = re.search(r"\s+(?:in|during)\s+(.+)", text)
-    if suffix and (_find_area(suffix[1]) or _window_from_query(suffix[1])):
-        text = text[:suffix.start()]
     return text or None
 
 
@@ -408,28 +409,31 @@ def ask(conn, question: str, lat=None, lon=None) -> dict:
             return _unknown("No past visits found within 1 km of your current location.")
         return _answer("Your past visits near here:", [visit_card(conn, vid) for vid in rows])
 
-    area = _find_area(q)
     window = _window_from_query(q)
+    try:
+        area, content, prep = _area_query(conn, question)
+    except areas.AmbiguousArea as err:
+        return _unknown(str(err))
     been_to = re.search(r"\bbeen (?:to|in)\s+(.+?)[ ?!.]*$", q.strip())
-    venue = _venue_query(q)
-    if been_to and area and (venue or been_to[1]) == area["name"].lower():
-        visits = [v["id"] for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL")
+    venue = _venue_query(content)
+    if area and (prep in ("been to", "visit", "visited") or (been_to and not venue)):
+        visits = [v["id"] for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL ORDER BY started_at,id")
                   if _in_scope(v, area, window)]
         if not visits:
             return _unknown(f"No visits{_scope_text(area, window)} in your history.")
-        return {"status": "answered", "answer": f"Yes — {len(visits)} visits{_scope_text(area, window)}.",
-                "evidence": {"visits": visits[:10], "places": [], "media": []}, "results": []}
+        count = "1 stop" if len(visits) == 1 else f"{len(visits)} stops"
+        return _answer(f"I found {count}{_scope_text(area, window)}.",
+                       [visit_card(conn, vid) for vid in visits[:10]])
 
     # Family A: explicit venue lookup. Never scan the registry for ordinary
     # query words or pick the first alphabetical branch.
     if venue:
-        scope = area if area and area["name"].casefold() not in venue.casefold() else None
-        primary, close = venue_cards(conn, venue, area=scope, window=window)
+        primary, close = venue_cards(conn, venue, area=area, window=window)
         if primary:
             return _answer("Matching stops (✓ confirmed, ? suggested):", primary[:8])
         if close:
             return _answer(f"No visit resolves to {venue}. It is a close candidate for these food visits:", close[:8])
-        return _unknown(f"No visits are linked to {venue}{_scope_text(scope, window)} yet.")
+        return _unknown(f"No visits are linked to {venue}{_scope_text(area, window)} yet.")
     if been_to:
         return _unknown(f"No visits found for '{been_to[1]}' in your history.")
 
@@ -445,7 +449,7 @@ def ask(conn, question: str, lat=None, lon=None) -> dict:
 
     # Family E: dish / menu-text search
     ex = _latest_extractions(conn)
-    terms = _terms(q, drop=[area["name"]] if nearby and area else [])
+    terms = _terms(content, drop=[area["name"]] if nearby and area else [])
     if terms:
         hits = _dish_search(conn, terms, area, window, ex)
         if hits:
@@ -458,11 +462,14 @@ def ask(conn, question: str, lat=None, lon=None) -> dict:
                             "with readable menus or visible dishes are indexed.")
 
     # Family B: food visits in an area / window
-    if area and (window or any(w in q for w in FOOD_INTENT)):
+    if (area or window) and any(w in q for w in FOOD_INTENT):
         picked = food_visit_cards(conn, area, window, ex)
         if not picked:
             return _unknown(f"No food visits found{_scope_text(area, window)}.")
-        return _answer(f"Food visits{_scope_text(area, window)} ({len(picked)} found; best-evidenced first):", picked[:8])
+        return _answer(f"Food visits{_scope_text(area, window)} · {len(picked)} found", picked[:8])
+
+    if area:
+        return _unknown(f"No matching food records{_scope_text(area, window)}.")
 
     # Family D: keyword fallback across extraction text
     words = [w for w in re.findall(r"[a-z]{4,}", q) if w not in STOP]

@@ -64,7 +64,8 @@ def _lookup(lat2: float, lon2: float):
         hit = rg.search([(lat2, lon2)], mode=1)[0]
     cc = hit.get("cc")
     return {"city": hit.get("name"), "region": hit.get("admin1") or None,
-            "country_code": cc, "country": CC_NAMES.get(cc, cc)}
+            "country_code": cc, "country": CC_NAMES.get(cc, cc),
+            "distance_m": haversine_m(lat2, lon2, float(hit["lat"]), float(hit["lon"]))}
 
 
 def locate(lat: float, lon: float) -> dict | None:

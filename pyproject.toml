@@ -7,11 +7,13 @@ requires-python = ">=3.11"
 # numpy is needed for embedding similarity reports; timezonefinder maps GPS to
 # IANA zones offline for timezone estimation (bundled boundary data, ODbL);
 # reverse_geocoder names places offline from bundled GeoNames data (CC BY 4.0).
+# geonamescache provides offline city aliases and country names (GeoNames, CC BY 4.0).
 # airportsdata resolves airport time zones offline (MIT).
 dependencies = [
     "numpy",
     "timezonefinder",
     "reverse_geocoder",
+    "geonamescache>=3,<4",
     "icalendar>=7,<8",
     "airportsdata>=20260905",
 ]

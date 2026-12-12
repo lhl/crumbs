@@ -42,9 +42,9 @@ def _params(request):
 
 def _ask(conn, role, question, agent, near, lat, lon):
     from ..ask import ask
-    from ..checkins import INTENT
+    from .. import owner_questions
 
-    if role != "owner" and INTENT.search(question):
+    if role != "owner" and owner_questions.intent(question):
         return error(403, "owner only")
     supplied = lat is not None or lon is not None
     use_current = near == "current" and not supplied

@@ -46,6 +46,12 @@ The owner can send `POST /v1/lodging` with `key` and `revision` from the nightâ€
 
 Run `crumbs lodging` for aggregate counts, including confirmed and dismissed nights. The owner's `GET /v1/lodging` shows the evidence without home coordinates, file paths or provider account IDs. `GET /v1/history` includes plans. A trip's first page includes overlapping events and overnight evidence. These results are computed locally on demand and do not require another inference run.
 
+### Ask about nights away
+
+Try **Where did I stay in Kyoto in March 2025?**, **My last confirmed stay**, **When did I stay at North Wind Inn?** or `crumbs ask 'Where did I stay on 2025-03-01?'`. Use the date of the evening. Ask uses approximate offline areas and searches only your confirmations by property name. Unnamed stays remain unnamed. Plans and check-ins can appear as clues for a possible night. Nearby listings and dismissed nights stay out of the answer.
+
+Ask shows up to six nights with confirmations first. Choose **See night** to review the evidence in Stays. First and last requests use chronological order. These explicit English stay questions run on the ownerâ€™s machine even with `--agent`. The read-only agent token cannot use this lookup. Other free-form questions can still reach the configured Ask model.
+
 ## Check-in history
 
 **Check-ins** shows the most recent version of every imported Foursquare observation, including those with no photos or known venue. Search by venue, category or date, filter by year, and use **Older** or **Newer** for the next page. A repeat count opens all visits to that same Foursquare venue across all dates, even if its displayed name changed. Identically named branches with different provider IDs remain separate.

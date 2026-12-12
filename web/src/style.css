@@ -215,7 +215,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .checkin-search, .checkin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .checkin-search { width: 100%; }
 #history .checkin-search input { flex: 1 1 215px; min-width: 0; }
-.ask-checkin { margin: 8px 0; overflow-wrap: anywhere; }
+.ask-checkin, .ask-night { margin: 8px 0; overflow-wrap: anywhere; }
 .checkin-list { max-width: 760px; margin: 16px auto; }
 .checkin-row { background: white; border-bottom: 1px solid #e2e8e4; padding: 14px; font-size: 15px; }
 .checkin-row:first-child { border-radius: 14px 14px 0 0; }

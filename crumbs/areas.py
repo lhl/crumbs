@@ -113,10 +113,21 @@ def catalog(conn, *, checkins=False):
 
 def resolve(conn, query: str, *, checkins=False):
     """Exact, normalized local name, optionally qualified by region or country."""
+    return _resolve(catalog(conn, checkins=checkins), query, "checkin_ids" if checkins else "visit_ids")
+
+
+def match_centers(centers, query: str):
+    """Apply the same offline area rules to a restricted set of (key, lat, lon) tuples."""
+    with _lock:
+        index = _index(tuple(centers))
+    hit = _resolve(index, query, "keys")
+    return hit["keys"] if hit else frozenset()
+
+
+def _resolve(index, query, field):
     parts = [_key(part) for part in query.split(",")]
     if not parts or not parts[0] or len(parts) > 3:
         return None
-    index = catalog(conn, checkins=checkins)
     hits = index.get(parts[0], {})
     name, _, level = parts[0].rpartition(" ")
     if not hits and level in ("region", "country", "city"):
@@ -133,5 +144,4 @@ def resolve(conn, query: str, *, checkins=False):
     if len({(k[2], _key(k[3])) for k in hits}) != 1:
         raise AmbiguousArea("Several areas match. Add a region or country after a comma.")
     key = next(iter(hits))
-    field = "checkin_ids" if checkins else "visit_ids"
     return {"name": query.strip(), "kind": key[0], field: frozenset().union(*hits.values())}

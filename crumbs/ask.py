@@ -31,7 +31,7 @@ Families, in order:
 import json
 import re
 
-from . import areas, checkins, names
+from . import areas, checkins, names, owner_questions
 from .places import haversine_m
 
 MONTHS = {m: i + 1 for i, m in enumerate(
@@ -396,8 +396,8 @@ def food_visit_cards(conn, scope, window, ex):
 
 
 def ask(conn, question: str, lat=None, lon=None) -> dict:
-    if result := checkins.answer(conn, question):
-        return result
+    if local := owner_questions.answer(conn, question):
+        return local[0]
     q = " " + question.lower().strip() + " "
     # Family C: last time I was here (needs the owner's current location)
     if ("last time" in q or "was here" in q or "near me" in q) and lat is not None:

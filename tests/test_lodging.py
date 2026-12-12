@@ -5,7 +5,7 @@ import tempfile
 from unittest import TestCase
 from unittest.mock import patch
 
-from crumbs import history, itinerary, lodging
+from crumbs import agent, ask, history, itinerary, lodging
 from test_checkins import add, fixture
 from test_history import add_trip
 from test_itinerary import calendar, event
@@ -143,3 +143,43 @@ class LodgingTests(TestCase):
             with self.assertRaises(ValueError):
                 lodging.review(self.c, first["key"], 0, decision, name)
         self.assertFalse(list(self.c.execute("SELECT * FROM lodging_reviews")))
+
+    def test_overnight_answer_locally_distinguishes_plans_and_decisions(self):
+        c = self.c
+        question = "Where did I stay in Kyoto in November 2025?"
+        result = agent.run_agent(c, question, chat=lambda *_a, **_k: self.fail("Model called"))
+        self.assertFalse(result["agent"]["used"])
+        self.assertEqual(result["status"], "unknown")
+        self.assertIn("Plan · Planned Inn", result["answer"])
+        self.assertIn("Check-in · Check-in Inn", result["answer"])
+        self.assertNotIn("Map Inn", json.dumps(result))
+        self.assertNotIn("center_lat", json.dumps(result))
+        key, = result["evidence"]["nights"]
+        saved = lodging.review(c, key, 0, "stay", "Cloud House")
+        for prompt in (question, "My stays in 京都 in 2025", "When did we stay at Cloud House?",
+                       "Where was my hotel on 2025-11-24?", "My last confirmed stay in Japan"):
+            with self.subTest(prompt=prompt):
+                out = ask.ask(c, prompt)
+                self.assertIn("You confirmed · Cloud House", out["answer"])
+                self.assertNotIn("Planned Inn", out["answer"])
+                self.assertEqual(out["status"], "answered")
+        for prompt in ("my stays in France", "my stays in April 2025", "my stays on 2025-11-25",
+                       "When did I stay at Planned Inn?"):
+            self.assertEqual(ask.ask(c, prompt)["lodging"], [])
+        lodging.review(c, key, saved["revision"], "dismiss")
+        self.assertEqual(ask.ask(c, question)["lodging"], [])
+
+    def test_no_guess_for_unnamed_or_missing_overnights(self):
+        c = self.c
+        with c:
+            c.execute("UPDATE stays SET ended_local='2025-11-26 05:00:00',ended_at='2025-11-25 20:00:00'")
+        first = ask.ask(c, "My first stay")["lodging"][0]
+        self.assertEqual(first["night"], "2025-11-24")
+        self.assertEqual(ask.ask(c, "My last stay")["lodging"][0]["night"], "2025-11-25")
+        lodging.review(c, first["key"], 0, "stay")
+        answer = ask.ask(c, "Where did I stay?")
+        self.assertIn("name unknown", answer["answer"])
+        self.assertIsNone(answer["lodging"][0]["name"])
+        self.assertIn("1 confirmed · 1 possible", answer["answer"])
+        c.execute("DELETE FROM home_periods")
+        self.assertIn("home baseline", ask.ask(c, "Where did I stay?")["answer"])

@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import home, itinerary, places
+from . import areas, geo, home, itinerary, places
 from .timeutil import overnight_instants, utc_naive
 
 
@@ -101,15 +101,15 @@ def review(conn, key, revision, decision, name=None):
         return _answer(conn, key)
 
 
-def evidence(conn, trip_id=None):
+def evidence(conn, trip_id=None, *, area=None):
     conn.execute("SAVEPOINT lodging_read")
     try:
-        return _evidence(conn, trip_id)
+        return _evidence(conn, trip_id, area)
     finally:
         conn.execute("RELEASE lodging_read")
 
 
-def _evidence(conn, trip_id):
+def _evidence(conn, trip_id, area):
     """Owner-only read. Require a home baseline and keep alternatives separate.
 
     Check-ins and hotel photos may predate a dwell. Look from the preceding
@@ -123,7 +123,12 @@ def _evidence(conn, trip_id):
     scheduled = itinerary.lodging_spans(conn)
     linked = set()
     candidates = []
-    for key, night, stamp, stay in _nights(conn, homes):
+    away = list(_nights(conn, homes))
+    if area:
+        matches = areas.match_centers(
+            ((key, s["center_lat"], s["center_lon"]) for key, _, _, s in away), area)
+        away = [item for item in away if item[0] in matches]
+    for key, night, stamp, stay in away:
         trip = _trip(trips, stamp.isoformat(" "))
         if trip_id is not None and (not trip or trip["id"] != trip_id):
             continue
@@ -142,13 +147,20 @@ def _evidence(conn, trip_id):
         plans = list(_nearby((r for r in scheduled if r["arrival"] <= night < r["departure"]), lat, lon,
                              "name", "arrival", "departure", "events"))
         pois = [p for p in places.places_within(conn, lat, lon, RADIUS_M) if p["sector"] == "lodging"]
+        hit = geo.locate(lat, lon)
+        near = None
+        if hit and hit["distance_m"] <= 40000:
+            near = (hit["city"] if hit["distance_m"] <= 15000 else hit["region"]) or hit["country"]
         nights.append({"night": night, "stay_id": stay["id"], "zone": stay["zone"], "review": _answer(conn, key),
+                       "near": near,
                        "started_local": stay["started_local"], "ended_local": stay["ended_local"],
                        "points": stay["point_count"], "trip_id": trip["id"] if trip else None,
                        "trip": trip["name"] if trip else None, "checkins": observed, "photos": related,
                        "plans": plans, "nearby_count": len(pois),
                        "nearby": [{k: p[k] for k in ("id", "name", "source", "distance_m")} for p in pois[:3]]})
     others = []
+    if area:
+        return {"nights": nights, "other_checkins": [], "has_home": True}
     for r in checkins:
         trip = _trip(trips, r["checked_utc"])
         if not trip or (trip_id is not None and trip_id != trip["id"]) or r["id"] in linked:

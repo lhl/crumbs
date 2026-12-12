@@ -276,7 +276,8 @@ _MONTHS = ("january", "february", "march", "april", "may", "june", "july",
            "august", "september", "october", "november", "december")
 
 
-def _filters(tail):
+def history_filters(tail):
+    """Parse a name, optional area, and month/year after the lookup verb."""
     params = {}
     text = tail.strip(" \t?.!")
     date = re.search(r"(?:^|\s+)(?:(?:in|during|from|for)\s+)?(?:(" + "|".join(_MONTHS) +
@@ -310,7 +311,7 @@ def answer(conn, question):
         return None
     evidence = {"visits": [], "places": [], "media": [], "checkins": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "checkins": []}
-    params = _filters(question[match.end():])
+    params = history_filters(question[match.end():])
     prefix = question[:match.start()]
     first = bool(re.search(r"\b(first|earliest|oldest)\b", prefix, re.I))
     last = bool(re.search(r"\b(last|latest|most recent)\b", prefix, re.I))

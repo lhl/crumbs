@@ -142,7 +142,13 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         ? `${count(report.nights.length, 'night')} away · Based on stops spanning 03:00. Review a night to record where you stayed.`
         : 'No home baseline yet. Import location history and run crumbs run to find overnight stops.';
       drawLodging(content, report, { esc, push, showPhoto });
-      if (restore) panel.scrollTop = restore.top;
+      if (restore?.night) {
+        const row = [...content.querySelectorAll('.overnight')].find(r => r.dataset.night === restore.night);
+        if (row) {
+          row.querySelector('.stay-review summary').focus({ preventScroll: true });
+          row.scrollIntoView({ block: 'center' });
+        } else status.textContent = 'The overnight stop changed. Ask again to refresh the result.';
+      } else if (restore) panel.scrollTop = restore.top;
       return;
     }
     const input = document.createElement('input');
@@ -264,6 +270,11 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     open(null, { filters });
   }
 
+  function openNight(night) {
+    section = 'stays';
+    open(null, { night });
+  }
+
   for (const tab of tabs) tab.onclick = () => {
     section = tab.dataset.section;
     query = '';
@@ -276,5 +287,5 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   };
   toggle.onclick = () => panel.hidden ? open() : close();
   get('history-close').onclick = close;
-  return { open, close, refresh, openCheckins };
+  return { open, close, refresh, openCheckins, openNight };
 }

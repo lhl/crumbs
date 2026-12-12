@@ -563,6 +563,18 @@ async function runAsk() {
     const d = await r.json();
     if (request !== askRequest) return;
     if (!r.ok) throw new Error(d.error || r.status);
+    if (d.lodging) {
+      box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
+        <div class="muted">Local overnight history</div>`;
+      for (const item of d.lodging) {
+        const row = document.createElement('div');
+        row.className = 'ask-night';
+        row.innerHTML = `<b>${esc(item.night)}</b> · ${esc(item.summary)} <button>See night</button>`;
+        row.querySelector('button').onclick = () => archive.openNight(item.key);
+        box.append(row);
+      }
+      return;
+    }
     if (d.checkins) {
       box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
         <div class="muted">Local check-in history</div>

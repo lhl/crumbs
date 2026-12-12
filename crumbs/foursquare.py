@@ -286,7 +286,7 @@ def sync(conn, full=False, fetch=page, progress=None):
         last = conn.execute("SELECT newest_id FROM sync_state WHERE provider='foursquare'").fetchone()
     boundary = last[0] if last and not full else None
     stats = {"pages": 0, "read": 0, "new": 0, "changed": 0}
-    seen = set()
+    seen = {}
     newest = import_id = reported = None
     last_size = 0
     reached_boundary = False
@@ -294,6 +294,18 @@ def sync(conn, full=False, fetch=page, progress=None):
         items, total = fetch(token, stats["read"])
         if total is not None:
             reported = total
+        # There is no revision time on a check-in. If offset pagination
+        # overlaps, page order cannot tell us which version is current.
+        rows = []
+        for item in items:
+            row = _record(item)
+            if row[0] not in seen:
+                seen[row[0]] = row
+                rows.append(row)
+            elif seen[row[0]] != row:
+                raise ValueError("Conflicting versions of a check-in during Foursquare sync. Retry to resume.")
+        if reported is not None and len(seen) > reported:
+            raise ValueError("Foursquare reported fewer check-ins than it returned. Retry to resume.")
         if not items:
             if newest is None and reported != 0:
                 raise ValueError("Incomplete Foursquare page, retry to resume")
@@ -307,23 +319,20 @@ def sync(conn, full=False, fetch=page, progress=None):
                 stats["reported_but_unavailable"] = reported - len(seen)
             break
         last_size = len(items)
-        rows = [_record(item) for item in items]
-        ids = {row[0] for row in rows}
-        if not ids - seen:
+        if not rows:
             raise ValueError("Foursquare pagination repeated a page")
-        seen.update(ids)
         newest = newest or rows[0][0]
         with conn:
             _begin_page(conn, generation)
             new, changed, _, import_id = _store(conn, rows, import_id)
             generation = _generation(conn)  # Creating a batch also advances the counter.
         stats["pages"] += 1
-        stats["read"] += len(rows)
+        stats["read"] += len(items)
         stats["new"] += new
         stats["changed"] += changed
         if progress:
             progress(stats["read"], total)
-        reached_boundary = boundary in ids
+        reached_boundary = boundary in seen
         if reached_boundary or (reported is not None and len(seen) >= reported):
             break
     with conn:

@@ -267,6 +267,32 @@ class CheckinTests(TestCase):
         self.assertEqual(updated["last_full"]["reported_but_unavailable"], 0)
         self.assertEqual(self.c.execute("SELECT count(*) FROM checkins").fetchone()[0], 6)
 
+    def test_conflicting_overlap_stops_before_saving_the_page_or_advancing(self):
+        fs.sync(self.c, fetch=lambda *_: ([checkin(1)], 1))
+        before = tuple(self.c.execute("SELECT * FROM sync_state").fetchone())
+        pages = {0: [checkin(4), checkin(3)], 2: [checkin(2), checkin(3, "omit-name"), checkin(1)]}
+        with patch.object(fs, "page", side_effect=lambda _, offset: (pages[offset], 4)), \
+                self.assertRaisesRegex(ValueError, "Conflicting versions"):
+            fs.record_sync(self.c)
+        self.assertEqual(tuple(self.c.execute("SELECT * FROM sync_state").fetchone()), before)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM checkin_observations").fetchone()[0], 3)
+        self.assertNotIn("omit-name", "\n".join(self.c.iterdump()))
+        self.assertEqual(self.c.execute("SELECT status FROM runs").fetchone()[0], "failed")
+        pages[2][1] = {**checkin(3), "shout": "ignored change"}
+        self.assertEqual(fs.sync(self.c, fetch=lambda _, offset: (pages[offset], 4)),
+                         {"pages": 2, "read": 5, "new": 1, "changed": 0})
+        self.assertEqual(self.c.execute("SELECT newest_id FROM sync_state").fetchone()[0], "4")
+
+    def test_conflicting_duplicates_and_impossible_totals_fail_before_storage(self):
+        for items, total in (([checkin(1), checkin(1, "different")], 1),
+                             ([checkin(1)], 0), ([checkin(2), checkin(1)], 1)):
+            with self.subTest(total=total), self.assertRaises(ValueError):
+                fs.sync(self.c, fetch=lambda *_, page=(items, total): page)
+            self.assertIsNone(fs.coverage(self.c))
+            self.assertFalse(self.c.execute("SELECT 1 FROM source_imports").fetchone())
+        self.assertEqual(fs.sync(self.c, fetch=lambda *_: ([checkin(1), checkin(1)], 1)),
+                         {"pages": 1, "read": 2, "new": 1, "changed": 0})
+
     def test_unknown_count_and_old_cursor_have_no_invented_gap(self):
         self.c.execute("INSERT INTO sync_state(provider,newest_id) VALUES ('foursquare','old')")
         self.c.commit()

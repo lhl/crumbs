@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from crumbs import agent, classify, config, db, extract, model_endpoints as models, status
@@ -78,6 +79,30 @@ class EndpointTests(unittest.TestCase):
         client = sdk.DecisionModel.return_value.__enter__.return_value
         self.assertEqual(client.classify.call_args.args[1], decision.HEADS)
         self.assertTrue(client.classify.call_args.kwargs["image"].startswith("data:image/jpeg;base64,"))
+
+    def test_decision_keeps_complete_scores_without_another_call_or_raw_metadata(self):
+        class Result(dict):
+            pass
+
+        dist = dict.fromkeys(decision.CATEGORIES, .05)
+        dist["food"] = .8
+        result = Result(category="food", evidence_types=["dish"])
+        result.answers = {"category": SimpleNamespace(score_semantics="option-softmax", probabilities=dist)}
+        result.raw = {f"evidence_types:{kind}": {"noul": .9 if kind == "dish" else .01, "requests": ["omit-this"]}
+                      for kind in decision.EVIDENCE_ENUM}
+        sdk = MagicMock()
+        sdk.classify.return_value = result
+        with patch.object(decision, "model_image", return_value="synthetic"):
+            output = decision.classify_photo(sdk, None, None)
+        self.assertEqual(sdk.classify.call_count, 1)
+        self.assertFalse(sdk.classify.call_args.kwargs["calibrated"])
+        self.assertEqual(output["parsed"]["confidence"], "low")
+        self.assertEqual(output["parsed"]["category_probs"], dist)
+        self.assertEqual(output["parsed"]["evidence_probs"]["menu"], .01)
+        self.assertNotIn("omit-this", json.dumps(output))
+        result.answers["category"].score_semantics = "conditional-on-finalists"
+        result.raw["evidence_types:dish"]["noul"] = float("nan")
+        self.assertEqual(decision._scores(result), {})
 
     def test_split_roles_select_distinct_stored_results_and_route_ask_pixels(self):
         env = {"CRUMBS_DECISION_MODEL": "test-decision", "CRUMBS_DECISION_BASE_URL": "http://localhost:9001",

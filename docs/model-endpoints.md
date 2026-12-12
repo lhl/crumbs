@@ -110,6 +110,8 @@ The report includes all labeled photos and the intersection with predictions fro
 
 ### Check food probability calibration
 
+New Shisa DE image reads save the category distribution and the individual evidence scores already returned by the decision SDK. These are uncalibrated. The displayed decision confidence stays low. Earlier rows without scores remain usable and Crumbs does not reread those photos automatically.
+
 For decisions with `category_probs`, `crumbs compare-models` also reports `food_probability`. The optional JSON object maps known categories to values from zero to one. Include the selected category and food. The sum must be within 0.001 of one to allow rounded exports.
 
 - The Brier score averages the squared difference between the model's food probability and the food label (one or zero). Lower is better. Each nonempty bin compares the mean food score with the observed fraction of food photos. Bins are 0.2 wide and include the lower boundary. A score of one goes in the last bin.

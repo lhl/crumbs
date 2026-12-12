@@ -103,11 +103,11 @@ def classify_one(image_path: Path, *, target=None) -> dict:
         body["max_tokens"] = budget
         resp = model_endpoints.chat(target, body, timeout=900)
         choice = resp["choices"][0]
-        if choice.get("finish_reason") != "length":
+        if not model_endpoints.retryable_length(choice):
             break
     else:
         raise ValueError("classification exceeded output token budget after retry")
-    content = choice["message"]["content"] or ""
+    content = model_endpoints.completed_message(choice).get("content") or ""
     parsed = _extract_json(content)
     if (not isinstance(parsed, dict) or
             not all(key in parsed for key in SCHEMA["required"]) or

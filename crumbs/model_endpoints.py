@@ -211,6 +211,26 @@ def chat(target, body, timeout):
     return data
 
 
+def retryable_length(choice):
+    """Only retry a structured read with more room if the model did not refuse it."""
+    return choice.get("finish_reason") == "length" and not choice["message"].get("refusal")
+
+
+def completed_message(choice, *, allow_tools=False):
+    """Reject interrupted replies even when the prefix looks usable."""
+    message = choice["message"]
+    reason = choice.get("finish_reason")
+    calls = message.get("tool_calls")
+    # Some local servers omit the reason or return "stop" with valid calls.
+    if reason not in (None, "stop") and not (reason == "tool_calls" and calls):
+        raise ValueError("Model response incomplete")
+    if message.get("refusal") or message.get("function_call") or (calls and not allow_tools):
+        raise ValueError("Unexpected model response")
+    if message.get("content") is not None and not isinstance(message["content"], str):
+        raise ValueError("Invalid model content")
+    return message
+
+
 def read_image_json(target, image_url, prompt, max_tokens, schema):
     """Return a complete JSON candidate for the caller's field validator."""
     body = structured_body(target, [
@@ -219,8 +239,8 @@ def read_image_json(target, image_url, prompt, max_tokens, schema):
             {"type": "text", "text": prompt},
         ]}], max_tokens, schema)
     choice = chat(target, body, timeout=900)["choices"][0]
-    content = choice["message"].get("content")
-    if choice.get("finish_reason") not in (None, "stop") or not isinstance(content, str):
+    content = completed_message(choice).get("content")
+    if not isinstance(content, str):
         raise ValueError("Image reading incomplete")
     content = content.strip()
     block = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, re.S)

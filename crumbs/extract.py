@@ -93,11 +93,13 @@ def extract_one(image_path, *, target=None) -> dict:
     while True:
         resp = model_endpoints.chat(target, body, timeout=900)
         choice = resp["choices"][0]
-        content = choice["message"]["content"] or ""
-        start, end = content.find("{"), content.rfind("}")
+        truncated = model_endpoints.retryable_length(choice)
+        # A refusal or a provider error must not trigger another image send.
+        content = "" if truncated else model_endpoints.completed_message(choice).get("content") or ""
         try:
-            if choice.get("finish_reason") == "length":
+            if truncated:
                 raise ValueError("extraction exceeded output token budget")
+            start, end = content.find("{"), content.rfind("}")
             if start < 0 or end <= start:
                 raise ValueError("no complete JSON in extraction output")
             parsed = validate_extraction(json.loads(content[start:end + 1]))

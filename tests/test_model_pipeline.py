@@ -124,6 +124,17 @@ class PipelineTests(unittest.TestCase):
                 extract.extract_one(self.analysis / "hash1.jpg")
         self.assertEqual(send.call_count, 2)
 
+    def test_filtered_or_refused_json_does_not_become_evidence_or_retry(self):
+        for reader, record in ((classify.classify_one, TRIAGE), (extract.extract_one, EVIDENCE)):
+            for reason, refusal in (("content_filter", None), ("error", None),
+                                    ("stop", "declined"), ("length", "declined")):
+                choice = {"finish_reason": reason, "message": {"content": json.dumps(record), "refusal": refusal}}
+                with self.subTest(reader=reader, reason=reason), \
+                        patch.object(model_endpoints, "chat", return_value={"choices": [choice]}) as send:
+                    with self.assertRaises(ValueError):
+                        reader(self.analysis / "hash1.jpg")
+                    self.assertEqual(send.call_count, 1)
+
     def test_extraction_field_validation(self):
         invalid = [{}, {**EVIDENCE, "cannot_determine": "false"},
                    {**EVIDENCE, "visible_text": []}, {**EVIDENCE, "dish_candidates": "dish"},

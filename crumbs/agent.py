@@ -311,14 +311,16 @@ class Tools:
         out = []
         for pid in ids:
             try:
-                seen = self.vision(self.conn, pid, question or "What is visible?")
-            except Exception as e:  # vision is best-effort evidence, never fatal
-                seen = f"(could not look: {type(e).__name__})"
-            out.append({"photo_id": pid, "seen": seen})
-        return {"observations": out, "total_found": len(out),
-                "note": "model observation of the photo, not a verified fact. Where it reads a name clearly, "
-                        "report that reading as the name rather than the stored photo text, which can misread "
-                        "small print."}
+                seen = _clean(self.vision(self.conn, pid, question or "What is visible?"))
+            except Exception:  # A failed request is not an observation.
+                continue
+            if seen:
+                out.append({"photo_id": pid, "seen": seen})
+        result = {"observations": out, "total_found": len(out), "failed": len(ids) - len(out)}
+        if not out:
+            return result | {"error": "No photo readings available. Use earlier evidence or report unknown."}
+        return result | {"note": "These are model observations. Attribute names to the visible text. "
+                                 "If readings disagree, say so."}
 
     def visits_near_me(self):
         if self.lat is None or self.lon is None:
@@ -387,7 +389,6 @@ def _chat(messages, tools, tool_choice="auto", timeout=180, *, role="general"):
     target = model_endpoints.endpoint(role)
     # Glimmer reasons before answering even with reasoning_effort "none", and the
     # reasoning counts against max_tokens: at 700 an answer turn was cut off mid-sentence.
-    # Prompts stay near 3k tokens, so 4096 fits the served 8k context.
     body = {"messages": messages, "max_tokens": MAX_TOKENS, "temperature": 0.2}
     if target.provider == "glimmer":
         body["chat_template_kwargs"] = {"reasoning_effort": "none"}
@@ -395,7 +396,8 @@ def _chat(messages, tools, tool_choice="auto", timeout=180, *, role="general"):
         # With no tools offered, nothing is sent: llama.cpp's tool-call parser rejects
         # (HTTP 500) a turn where Glimmer still tries a call under tool_choice "none".
         body |= {"tools": tools, "tool_choice": tool_choice}
-    return model_endpoints.chat(target, body, timeout=timeout)["choices"][0]["message"]
+    choice = model_endpoints.chat(target, body, timeout=timeout)["choices"][0]
+    return model_endpoints.completed_message(choice, allow_tools=bool(tools) and tool_choice != "none")
 
 
 def _vision(conn, media_id, question, timeout=120):
@@ -404,13 +406,13 @@ def _vision(conn, media_id, question, timeout=120):
     on a chopstick-sleeve name it misread a character the analysis image got right."""
     h = conn.execute("SELECT content_hash FROM media_items WHERE id = ?", (media_id,)).fetchone()
     if not h:
-        return "(no such photo)"
+        return None
     path = config.ANALYSIS_DIR / f"{h[0]}.jpg"
     if not path.exists():
         from .images import ensure_preview
         path = ensure_preview(h[0])
         if path is None:
-            return "(photo unavailable)"
+            return None
     return _read_image(path, question, timeout)
 
 
@@ -429,7 +431,9 @@ def _clean(text):
         raise ValueError("Invalid model content")
     if text:
         text.encode("utf-8")
-    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I)
+    if re.search(r"</?think\b", text, re.I):
+        raise ValueError("Incomplete model response")
     return text.strip()
 
 
@@ -500,7 +504,7 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, 
         if choice == "none":
             nudge = "Answer now from the tool results above."
             if looked:
-                nudge += " Lead with the name the closer look reads, citing that moment's [p<photo_id>]."
+                nudge += " Attribute any clearly read name to the photo and cite it as [p<photo_id>]."
             prompt, available = messages + [{"role": "user", "content": nudge}], []
         else:
             prompt, available = messages, tools.specs

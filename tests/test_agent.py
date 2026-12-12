@@ -70,6 +70,29 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(json.loads(tool_msg["content"])["visits"][0]["visit_id"], 3)
         self.assertNotIn("visits_near_me", fake.sent[0]["tools"])  # no location, no location tool
 
+    def test_incomplete_answer_keeps_cards_but_hides_cited_prefix(self):
+        plan = {"finish_reason": "tool_calls", "message": {"tool_calls": [call("visit_details", visit_id=1)]}}
+        for reason, text in (("length", "Unfinished [v1]"), ("error", "Failed [v1]"),
+                             ("content_filter", "Filtered [v1]"), ("stop", "<think>Unfinished [v1]")):
+            reply = {"finish_reason": reason, "message": {"content": text}}
+            with self.subTest(reason=reason), patch("crumbs.agent.model_endpoints.chat", side_effect=[
+                {"choices": [plan]}, {"choices": [reply]}
+            ]) as send:
+                result = run_agent(self.conn, "What was the grilled fish?")
+                self.assertEqual(result["status"], "unknown")
+                self.assertNotIn(text, json.dumps(result))
+                self.assertEqual(result["evidence"]["visits"], [1])
+                self.assertEqual(send.call_count, 2)
+
+    def test_truncated_plan_does_not_execute_even_a_valid_call(self):
+        plan = {"finish_reason": "length", "message": {"tool_calls": [call("visit_details", visit_id=2)]}}
+        with patch("crumbs.agent.model_endpoints.chat", return_value={"choices": [plan]}) as send, \
+                patch.object(Tools, "visit_details") as lookup:
+            result = run_agent(self.conn, "Where did I see dumplings?")
+        self.assertFalse(result["agent"]["used"])
+        lookup.assert_not_called()
+        self.assertEqual(send.call_count, 1)
+
     def test_uncited_or_invented_visits_are_removed(self):
         fake = FakeGlimmer({"content": "", "tool_calls": [call("food_visits_in_city", city="Kyoto")]},
                            {"content": "You ate grilled fish [v1] and also at a famous place [v999]."})
@@ -293,6 +316,18 @@ class AnchoredRecallTests(unittest.TestCase):
         self.assertEqual(fake.sent[-1]["tools"], [])  # after a look, the next turn only answers
         self.assertEqual(r["results"][0]["moment"], "12:46–13:02")
 
+    def test_failed_look_has_no_observation_or_name_instruction(self):
+        for seen in (None, " ", "<think>incomplete"):
+            fake = FakeGlimmer({"tool_calls": [call("day_timeline", date="2025-11-26")]},
+                               {"tool_calls": [call("look_at_photos", photo_ids=[42], question="sign?")]},
+                               {"content": "The stored text mentions eel [p42]."})
+            with self.subTest(seen=seen):
+                run_agent(self.conn, "the eel place that day?", chat=fake, vision=lambda *_, seen=seen: seen)
+                result = json.loads(fake.sent[-1]["messages"][-1]["content"])
+                self.assertEqual(result["observations"], [])
+                self.assertEqual((result["failed"], result["total_found"]), (1, 0))
+                self.assertIn("error", result)
+
     def test_parallel_calls_can_only_read_earlier_replies_and_share_a_budget(self):
         looked = []
 
@@ -311,6 +346,8 @@ class AnchoredRecallTests(unittest.TestCase):
                            {"content": "Grilled eel [p43]"})
         result = run_agent(self.conn, "what happened?", chat=fake, vision=vision)
         self.assertEqual(looked, [(41, "read"), (42, "read"), (43, "read")])
+        self.assertNotIn("TimeoutError", json.dumps(fake.sent))
+        self.assertIn({"step": "look", "seen": ["photo"]}, result["agent"]["trace"])
         self.assertEqual(result["status"], "answered")
         self.assertEqual(fake.sent[-1]["tools"], [])
 

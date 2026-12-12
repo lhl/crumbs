@@ -28,6 +28,12 @@ The `segments` stage uses grouped stops, trips, home periods and overnight GPS d
 
 Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its size, metadata markers and ability to decode. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Importing the same original again can repair a missing, truncated or undecodable analysis image without creating another photo record.
 
+## Rebuild from Status
+
+In the owner app, open **Status** and review the list under **Processing**. **Rebuild locally** runs the same stale stages as `crumbs run --no-inference`, using only stored evidence. It never scans a folder or contacts a provider. The **Refresh** button just rereads status. Close and reopen Status to check progress. When processing finishes, reload the app for the updated map, trip IDs and review questions.
+
+`POST /v1/rebuild` takes `{"scope":"derived"}` and waits for the result. `GET /v1/rebuild` reports the active stage and completed stages for this server process. Both are owner-only. A rebuild and a web sync cannot run at the same time in one server. A competing request returns 409. Avoid changing the store from the terminal during a rebuild. If a stage fails, check `crumbs runs` and retry when other writes finish. Earlier completed stages can be reused.
+
 ## Verify the photo archive
 
 Run `crumbs verify-photos` for an offline, read-only inventory. It decodes every analysis JPEG and cached preview for the archive, checks their size limits and hashes reachable originals against the SHA-256 recorded at import. It prints counts only. Reading all the available originals can take time.

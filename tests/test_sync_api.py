@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from asgi_server import live_api
-from crumbs import api, db, foursquare
+from crumbs import api, db, foursquare, pipeline
 from test_foursquare import checkin
 
 
@@ -28,8 +28,8 @@ class SyncTests(TestCase):
         self.fetch = self.enterContext(patch.object(foursquare, "page"))
         self.base = self.enterContext(live_api(api.create_app(db.ThreadLocalConnection(self.store))))
 
-    def request(self, data=None, *, role="owner", status=200):
-        request = Request(self.base + "/v1/sync/foursquare", json.dumps(data).encode() if data is not None else None,
+    def request(self, data=None, *, role="owner", status=200, path="/v1/sync/foursquare"):
+        request = Request(self.base + path, json.dumps(data).encode() if data is not None else None,
                           {"Authorization": "Bearer " + role, "Content-Type": "application/json"})
         try:
             response = urlopen(request, timeout=5)
@@ -71,6 +71,7 @@ class SyncTests(TestCase):
                 self.assertTrue(entered.wait(3))
                 self.assertEqual(self.request(), {"state": "running", "read": 1, "reported": 2})
                 self.request(body, status=409)
+                self.request({"scope": "derived"}, path="/v1/rebuild", status=409)
             finally:
                 proceed.set()
             self.assertIn("interrupted", post.result()["error"])
@@ -86,3 +87,49 @@ class SyncTests(TestCase):
         with closing(db.connect(self.store)) as c:
             self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 2)
             self.assertEqual([r[0] for r in c.execute("SELECT status FROM runs ORDER BY id")], ["failed", "ok", "ok"])
+
+    def test_rebuild_is_owner_only_and_offline_even_after_a_sync(self):
+        body = {"scope": "derived"}
+        path = "/v1/rebuild"
+        self.assertEqual(self.request(path=path), {"state": "idle"})
+        self.request(role="agent", path=path, status=403)
+        self.request(body, role="agent", path=path, status=403)
+        self.request(body, role="wrong", path=path, status=401)
+        for invalid in ({}, {"scope": "photos"}, {**body, "path": "omit"}, {**body, "inference": True}):
+            self.request(invalid, path=path, status=400)
+        with patch.object(pipeline, "_models", side_effect=AssertionError("not offline")) as model:
+            result = self.request(body, path=path)
+            self.assertEqual(result["completed"], [s.name for s in pipeline.stages()])
+            self.assertEqual(self.request(body, path=path)["completed"], [])
+            self.fetch.return_value = ([checkin("omit-1")], 1)
+            self.request({"scope": "checkins"})
+            self.assertEqual(self.request(body, path=path)["completed"], ["place-links", "reconcile"])
+            self.assertEqual(self.request(path="/v1/status")["stale"], [])
+            self.fetch.assert_called_once()
+            model.assert_not_called()
+
+    def test_rebuild_progress_blocks_web_writes_and_sanitizes_failure(self):
+        body = {"scope": "derived"}
+        path = "/v1/rebuild"
+        entered, proceed = threading.Event(), threading.Event()
+
+        def pause(*args, **kwargs):
+            entered.set()
+            self.assertTrue(proceed.wait(4))
+            raise ValueError("omit-internal-detail")
+
+        with patch.object(pipeline.group, "group_all", side_effect=pause), ThreadPoolExecutor(1) as workers:
+            post = workers.submit(self.request, body, path=path, status=500)
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertEqual(self.request(path=path), {"state": "running", "stage": "group", "completed": ["tz"]})
+                self.request(body, path=path, status=409)
+                self.request({"scope": "checkins"}, status=409)
+            finally:
+                proceed.set()
+            self.assertIn("interrupted", post.result()["error"])
+        self.assertEqual(self.request(path=path)["state"], "failed")
+        result = self.request(body, path=path)
+        self.assertEqual(result["state"], "done")
+        self.assertEqual(result["completed"], [s.name for s in pipeline.stages()][1:])
+        self.fetch.assert_not_called()

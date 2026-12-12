@@ -102,7 +102,7 @@ def status(conn):
             "stale": stale, "unfinished_runs": failures, "foursquare": foursquare.coverage(conn)}
 
 
-def run(conn, root=None, workers=4, inference=True):
+def run(conn, root=None, workers=4, inference=True, *, progress=None):
     """Recheck each stage after upstream writes. Never hold a lock across inference."""
     if workers < 1:
         raise ValueError("workers must be at least 1")
@@ -125,6 +125,8 @@ def run(conn, root=None, workers=4, inference=True):
         before = dict(conn.execute("SELECT dataset,revision FROM revisions"))
         if state.get(stage.name) == _signature(stage, before):
             continue
+        if progress:
+            progress(stage.name, tuple(done))
         done[stage.name] = stage.action(conn)
         with conn:
             conn.execute("BEGIN IMMEDIATE")

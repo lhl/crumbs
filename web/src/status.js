@@ -16,39 +16,57 @@ function metric(title, count, detail = '') {
   return row;
 }
 
-function syncControls(initial, reload) {
-  const box = element('div', '', 'archive-sync');
-  const note = element('p', 'Contacts Foursquare using the server’s credential. Adds your check-ins to this archive. The first sync reads all available history. No model calls.');
-  const button = element('button', 'Sync Foursquare');
+const stages = {
+  tz: 'photo times', group: 'stops and trips', moments: 'moments', stays: 'GPS stays',
+  segments: 'trip legs', correlate: 'stay links', 'place-links': 'venue identities',
+  candidates: 'place candidates', reconcile: 'place matches',
+};
+
+function updateControls(kind, data, reload) {
+  const sync = kind === 'sync';
+  const initial = sync ? data.checkin_sync : data.rebuild;
+  const other = sync ? data.rebuild : data.checkin_sync;
+  const endpoint = sync ? '/v1/sync/foursquare' : '/v1/rebuild';
+  const box = element('div', '', `archive-update archive-${kind}`);
+  const note = element('p', sync
+    ? 'Contacts Foursquare using the server’s credential. Adds your check-ins to this archive. The first sync reads all available history. No model calls.'
+    : 'Updates stale stages using stored evidence. Stops and trip IDs may change. No imports, network lookups or model calls.');
+  const button = element('button', sync ? 'Sync Foursquare' : 'Rebuild locally');
+  button.hidden = !sync && !data.stale.length && initial.state !== 'running';
+  note.hidden = button.hidden;
   const message = element('p', '');
   message.setAttribute('role', 'status');
   box.append(note, button, message);
 
   function show(result) {
-    button.disabled = result.state === 'running';
+    button.disabled = result.state === 'running' || other?.state === 'running';
     message.classList.toggle('archive-warning', result.state === 'failed');
     if (result.state === 'done') {
-      message.textContent = `Last web sync · ${amount(result.read)} read · ${amount(result.new)} new · ${amount(result.changed)} updated`;
+      message.textContent = sync
+        ? `Last web sync · ${amount(result.read)} read · ${amount(result.new)} new · ${amount(result.changed)} updated`
+        : `Last web rebuild · ${result.completed.length} stages completed`;
     } else if (result.state === 'failed') {
       message.textContent = result.error;
-    } else if (button.disabled) {
+    } else if (result.state === 'running' && sync) {
       message.textContent = `Syncing… ${amount(result.read)} read` +
         (result.reported == null ? '' : ` · ${amount(result.reported)} reported`);
+    } else if (result.state === 'running') {
+      message.textContent = `Rebuilding ${stages[result.stage] || 'local history'}… · ${result.completed.length} completed`;
     }
   }
 
   function unavailable() {
-    show({ state: 'failed', error: 'Sync status unavailable. Refresh Status to check before retrying.' });
+    show({ state: 'failed', error: 'Update status unavailable. Refresh Status to check before retrying.' });
   }
 
   async function watch() {
     if (!box.isConnected || !button.disabled) return;
     try {
-      const r = await apiFetch('/v1/sync/foursquare');
+      const r = await apiFetch(endpoint);
       if (!r.ok) throw new Error();
       const result = await r.json();
       if (!box.isConnected || !button.disabled) return;
-      if (result.state !== 'running') return reload();
+      if (result.state !== 'running') return reload(kind);
       show(result);
       setTimeout(watch, 1200);
     } catch {
@@ -57,22 +75,32 @@ function syncControls(initial, reload) {
   }
 
   button.onclick = async () => {
-    show({ state: 'running', read: 0 });
+    document.querySelectorAll('#archive .archive-update button').forEach(b => { b.disabled = true; });
+    show({ state: 'running', read: 0, completed: [] });
     setTimeout(watch, 1200);
     try {
-      const r = await apiFetch('/v1/sync/foursquare', {
+      const r = await apiFetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scope: 'checkins' }),
+        body: JSON.stringify({ scope: sync ? 'checkins' : 'derived' }),
       });
       if (!box.isConnected) return;
-      if (r.ok || r.status === 409 || r.status === 502) reload();
+      if (r.ok || [409, 500, 502].includes(r.status)) reload(kind);
       else unavailable();
     } catch {
       if (box.isConnected) unavailable();
     }
   };
   show(initial);
-  if (button.disabled) setTimeout(watch, 1200);
+  if (sync && initial.state === 'done' && data.stale.length && data.rebuild && other.state !== 'running') {
+    const pending = element('button', 'Review pending stages');
+    pending.onclick = () => {
+      const target = document.querySelector('#archive .archive-rebuild button');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center' });
+    };
+    box.append(pending);
+  }
+  if (initial.state === 'running') setTimeout(watch, 1200);
   return box;
 }
 
@@ -86,11 +114,12 @@ function report(body, data, reload) {
   }
   body.replaceChildren(summary, element('h2', 'Processing'));
   if (stale.length) {
-    const names = { tz: 'photo times', group: 'stops and trips', moments: 'moments', stays: 'GPS stays', segments: 'trip legs', correlate: 'stay links',
-      'place-links': 'venue identities', candidates: 'place candidates', reconcile: 'place matches' };
-    const line = element('p', `Refresh needed for ${stale.map((name) => names[name] || name).join(', ')}.`, 'archive-warning');
-    line.append(element('code', 'crumbs run --no-inference'));
+    const line = element('p', `Refresh needed for ${stale.map((name) => stages[name] || name).join(', ')}.`, 'archive-warning');
+    if (!data.rebuild) line.append(element('code', 'crumbs run --no-inference'));
     body.append(line);
+  }
+  if (data.rebuild && (stale.length || data.rebuild.state !== 'idle')) {
+    body.append(updateControls('rebuild', data, reload));
   }
   for (const issue of issues) body.append(element('p', `${issue.stage} · ${issue.status} · check crumbs runs`, 'archive-warning'));
   for (const [role, title, key] of [['decision', 'Classified', 'classify'], ['vision', 'Photos read', 'extract'], ['embed', 'Visual embeddings', 'embed']]) {
@@ -116,7 +145,7 @@ function report(body, data, reload) {
     const detail = [source.evidence, source.latest_import && `Import recorded ${source.latest_import} UTC`].filter(Boolean).join(' · ');
     body.append(metric(source.title, amount(source.records), detail));
     if (source.key === 'foursquare' && data.checkin_sync) {
-      body.append(syncControls(data.checkin_sync, reload));
+      body.append(updateControls('sync', data, reload));
     }
     if (source.key !== 'foursquare' || !foursquare) continue;
     const total = foursquare.latest_reported == null ? '' : ` · ${amount(foursquare.latest_reported)} reported`;
@@ -137,7 +166,7 @@ export function createStatus() {
   const content = $('archive-content');
   const refresh = $('archive-refresh');
   let request = 0;
-  async function load(focusSync = false) {
+  async function load(focus = '') {
     const version = ++request;
     refresh.disabled = true;
     content.textContent = 'Checking your archive…';
@@ -151,10 +180,15 @@ export function createStatus() {
       if (!r.ok) throw new Error();
       const data = await r.json();
       if (version === request) {
-        report(content, data, () => load(true));
-        if (focusSync === true) {
-          const box = content.querySelector('.archive-sync');
-          box?.querySelector('button').focus({ preventScroll: true });
+        report(content, data, load);
+        if (focus === 'sync' || focus === 'rebuild') {
+          const box = content.querySelector(`.archive-${focus}`);
+          if (box && focus === 'rebuild' && data.rebuild.state === 'done' && !data.stale.length) {
+            const restart = element('button', 'Reload app with updated history');
+            restart.onclick = () => location.reload();
+            box.append(restart);
+          }
+          box?.querySelector('button:not([hidden])')?.focus({ preventScroll: true });
           box?.scrollIntoView({ block: 'center' });
         }
       }
@@ -174,7 +208,7 @@ export function createStatus() {
     content.replaceChildren();
     dialog.scrollTop = 0;
   });
-  refresh.addEventListener('click', load);
+  refresh.addEventListener('click', () => load());
   pollHealth();
 }
 

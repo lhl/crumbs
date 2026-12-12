@@ -101,7 +101,7 @@ def create_app(conn) -> FastAPI:
     map_data = queries.MapData()
     photo_index = PhotoSearch()
     similarity_index = SimilarityIndex()
-    checkin_sync = sync.CheckinSync()
+    updates = sync.ArchiveUpdates()
     reads = APIRouter(prefix="/v1")
     owner = APIRouter(prefix="/v1", dependencies=[Depends(guard.owner)], include_in_schema=False)
 
@@ -228,15 +228,23 @@ def create_app(conn) -> FastAPI:
 
     @owner.get("/status")
     def status():
-        return {**owner_status(conn), "checkin_sync": checkin_sync.progress()}
+        return {**owner_status(conn), **updates.progress()}
 
     @owner.get("/sync/foursquare")
     def sync_progress():
-        return checkin_sync.progress()
+        return updates.progress()["checkin_sync"]
 
     @owner.post("/sync/foursquare")
     def sync_checkins(body: contract.FoursquareSync):
-        return checkin_sync.start(conn)
+        return updates.checkins(conn)
+
+    @owner.get("/rebuild")
+    def rebuild_progress():
+        return updates.progress()["rebuild"]
+
+    @owner.post("/rebuild")
+    def rebuild(body: contract.LocalRebuild):
+        return updates.rebuild(conn)
 
     @owner.get("/map")
     def map_snapshot():

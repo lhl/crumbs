@@ -355,6 +355,7 @@ def main(root):
         expect(page.locator("#stats")).to_contain_text("Live from the local API")
         page.locator("#btn-status").click()
         sync = page.locator(".archive-sync")
+        sync_button = sync.get_by_text("Sync Foursquare", exact=True)
         expect(sync).to_contain_text("Contacts Foursquare")
         fetch.assert_not_called()
         paused = Event()
@@ -367,13 +368,14 @@ def main(root):
 
         fetch.side_effect = hold_page
         try:
-            sync.locator("button").click()
+            sync_button.click()
             assert paused.wait(3)
-            expect(sync.locator("button")).to_be_disabled()
+            expect(sync_button).to_be_disabled()
+            expect(page.get_by_text("Rebuild locally")).to_be_disabled()
             page.keyboard.press("Escape")
             page.locator("#btn-status").click()
             expect(sync).to_contain_text("Syncing")
-            expect(sync.locator("button")).to_be_disabled()
+            expect(sync_button).to_be_disabled()
         finally:
             proceed.set()
         expect(sync).to_contain_text("1 read · 1 new · 0 updated")
@@ -381,8 +383,10 @@ def main(root):
         assert page.evaluate("document.querySelector('#archive').scrollWidth <= innerWidth")
         assert page.locator(".archive-row strong").evaluate_all(
             "(items) => items.every(i => i.offsetHeight < 2 * parseFloat(getComputedStyle(i).fontSize))")
-        sync.locator("button").click()
+        sync_button.click()
         expect(sync).to_contain_text("1 read · 0 new · 0 updated")
+        sync.get_by_text("Review pending stages").click()
+        expect(page.get_by_text("Rebuild locally")).to_be_focused()
         assert fetch.call_count == 2
         page.keyboard.press("Escape")
         conn = db.connect(store)
@@ -429,6 +433,15 @@ def main(root):
         group.uncheck()
         expect(match).to_have_count(6)
         page.locator("#history-close").click()
+        page.locator("#btn-status").click()
+        rebuild = page.locator(".archive-rebuild")
+        expect(rebuild).to_contain_text("No imports")
+        rebuild.get_by_text("Rebuild locally").click()
+        expect(rebuild).to_contain_text("9 stages completed")
+        expect(page.locator("#archive-content")).not_to_contain_text("Refresh needed")
+        assert fetch.call_count == 2
+        rebuild.get_by_text("Reload app with updated history").click()
+        expect(page.locator("#stats")).to_contain_text("Live from the local API")
         page.route("**/v1/health", lambda r: r.fulfill(json={
             "status": "ok", "counts": {"media_items": 3}, "remote_roles": ["general", "vision"],
             "glimmer": {"state": "ready", "model": "synthetic"},

@@ -1,37 +1,53 @@
-"""A single owner-initiated sync per server. No scheduler or browser token input."""
+"""Owner-initiated archive updates. One writer per web server, no scheduler."""
 
 from threading import Lock
 
-from .. import foursquare
+from .. import foursquare, pipeline
 from .guard import error
 
 
-class CheckinSync:
+class ArchiveUpdates:
     def __init__(self):
         self._lock = Lock()
-        self._result = {"state": "idle"}
+        self._states = {"checkin_sync": {"state": "idle"}, "rebuild": {"state": "idle"}}
 
     def progress(self):
         with self._lock:
-            return self._result.copy()
+            return {k: state.copy() for k, state in self._states.items()}
 
-    def _read(self, count, total):
+    def _run(self, key, action, initial, failure, status):
         with self._lock:
-            self._result.update(read=count, reported=total)
+            if any(job["state"] == "running" for job in self._states.values()):
+                return error(409, "An archive update is already running.")
+            self._states[key] = {"state": "running", **initial}
 
-    def start(self, conn):
-        with self._lock:
-            if self._result["state"] == "running":
-                return error(409, "A Foursquare sync is already running.")
-            self._result = {"state": "running", "read": 0, "reported": None}
+        def update(**changes):
+            with self._lock:
+                self._states[key].update(changes)
+                return self._states[key].copy()
+
         try:
-            stats = foursquare.record_sync(conn, progress=self._read)
+            stats = action(update)
         except Exception:
             # Do not relay request failures, URLs, or local file details to the browser.
-            message = "Sync interrupted. Check the server credential and crumbs runs before retrying."
-            with self._lock:
-                self._result.update(state="failed", error=message)
-            return error(502, message)
-        with self._lock:
-            self._result.update(state="done", **stats)
-            return self._result.copy()
+            update(state="failed", error=failure)
+            return error(status, failure)
+        return update(state="done", **stats)
+
+    def checkins(self, conn):
+        def sync(update):
+            return foursquare.record_sync(conn, progress=lambda count, total: update(read=count, reported=total))
+
+        return self._run("checkin_sync", sync, {"read": 0, "reported": None},
+                         "Sync interrupted. Check the server credential and crumbs runs before retrying.", 502)
+
+    def rebuild(self, conn):
+        def refresh(update):
+            def started(stage, completed):
+                update(stage=stage, completed=list(completed))
+
+            stages = pipeline.run(conn, inference=False, progress=started)
+            return {"stage": None, "completed": list(stages)}
+
+        return self._run("rebuild", refresh, {"stage": None, "completed": []},
+                         "Rebuild interrupted. Check crumbs runs and retry after other changes finish.", 500)

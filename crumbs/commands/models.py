@@ -6,6 +6,7 @@ from .. import config, db, labels
 
 def register(add):
     add("check-models", check_models, "exercise configured endpoints on generated images and synthetic Ask", store=False)
+    add("check-context", check_context, "measure generated Ask prompts on a local llama.cpp server", store=False)
     add("check-documents", check_documents, "test vision on generated travel and receipt cards", store=False)
     add("evaluate-text", evaluate_text, "compare multilingual retrieval on sample phrases and stored dish readings")
     add("index-text", index_text, "index current dish names and captions for local cross-language retrieval")
@@ -121,6 +122,12 @@ def check_models(_conn, args):
         raise ValueError(f"Model check failed ({type(e).__name__}). Check endpoint settings and image tools.") from None
     print(json.dumps(report, indent=2))
     return int(not report["ready"])
+
+
+def check_context(_conn, args):
+    from ..context_check import check
+
+    print(json.dumps(check(), indent=2))
 
 
 def check_documents(_conn, args):

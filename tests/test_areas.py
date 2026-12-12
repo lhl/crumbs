@@ -2,7 +2,7 @@
 from unittest import TestCase
 
 from crumbs import areas
-from crumbs.agent import Tools, _tool_specs
+from crumbs.agent import Tools, tool_specs
 from crumbs.ask import ask
 from test_checkins import fixture
 
@@ -26,7 +26,7 @@ class AreaTests(TestCase):
         self.assertIsNone(areas.resolve(self.c, "Kyoto, Taiwan"))
         self.assertEqual(Tools(self.c).search_dishes("grilled fish", city="京都")["total_found"], 1)
         self.assertEqual(Tools(self.c).search_dishes("grilled fish", city="Taiwan")["total_found"], 0)
-        self.assertNotIn("Kyoto", str(_tool_specs(False)))
+        self.assertNotIn("Kyoto", str(tool_specs(False)))
         self.assertEqual(ask(self.c, "Have I been to Japan in 2026?")["status"], "unknown")
         visits = ask(self.c, "Have I been to Japan in November 2025?")
         self.assertEqual(visits["evidence"]["visits"], [1, 2])

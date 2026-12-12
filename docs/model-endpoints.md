@@ -40,6 +40,16 @@ The Ask agent must cite visits or photos returned by its lookups. Crumbs can sho
 
 The local parser remains available without `--agent`. If the configured model fails before finding any records, Ask falls back to that parser. Explicit owner queries about [check-ins](foursquare.md#use-check-ins-in-ask), lodging, [trips](history.md#ask-about-trips) and [flights](itineraries.md#ask-about-flights) use local lookups even with `--agent`.
 
+### Measure how much Ask evidence fits
+
+Run `crumbs check-context` with `GLIMMER_URL` pointing to a loopback llama.cpp server. Leave `GLIMMER_MODEL` unset. Use one slot, a tool-capable chat template and a build with [chat input token counting](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md). The command opens no archive. It uses generated conversations with the same Ask instructions, tools and moment fields as the planner.
+
+The four cases cover a first question, six moments, a full day of 18 moments and four such days. The server counts the input first. Where the prompt fits, Crumbs disables prompt caching for the request and asks for one output token to time the prefill. It discards the output. Large contexts can take several minutes and compete with regular inference.
+
+- `input_tokens` includes the rendered chat template. `fits_with_answer` checks whether the input leaves room for Ask’s 4,096-token response budget. A mismatch with server-reported usage gives an unknown result.
+- `request_s` measures elapsed time through the local API. If the server supplies timings, `prefill_ms` and `prefill_tokens` describe prompt processing alone. Prompts too large for the configured window have no timing.
+- A successful command means the measurements completed. Inspect each case for capacity. Use `crumbs check-models` to check actual reading and answering on generated examples.
+
 ## Check document reading
 
 Run `crumbs-shisa check-documents` to test the hosted vision endpoint or `crumbs check-documents` to test your configured vision model. The command generates seven fictional image cards locally and sends them to that endpoint. It opens no archive. The report lists failed field names and exits unsuccessfully if a card fails.

@@ -69,7 +69,7 @@ in the user's language. No lists, no markdown.
 """ + SKILL
 
 
-def _tool_specs(has_location: bool, owner: bool = False):
+def tool_specs(has_location: bool, owner: bool = False):
     month = {"type": "string", "description": "optional YYYY-MM-DD, YYYY-MM or YYYY"}
     city = {"type": "string", "description": "Approximate offline area filter (city, region or country). "
                                              "Use the requested name, optionally qualified as city, country."}
@@ -112,6 +112,14 @@ def _tool_specs(has_location: bool, owner: bool = False):
         "parameters": {"type": "object", "properties": props, "required": req}}} for n, d, props, req in specs]
 
 
+def timeline_result(date, moments):
+    return {"date": date, "moments": [moment_line(x) for x in moments[:MAX_MOMENTS]],
+            "total_found": len(moments),
+            "note": "Each moment groups photos close in time. Cite it as [p<photo_id>]. If a moment "
+                    "matches the question, check its name with look_at_photos on its text_photo_ids, "
+                    "then answer in 1-2 sentences. No other lookups are needed."}
+
+
 def _window(month):
     return calendar_window(month) if month is not None and month != "" else None
 
@@ -136,7 +144,7 @@ class Tools:
         self.photos = {}  # citable photo IDs in the order offered to the model
         self.visual_clues = {}
         self.looked = set()
-        self.specs = _tool_specs(lat is not None and lon is not None, owner)
+        self.specs = tool_specs(lat is not None and lon is not None, owner)
         self.schemas = {s["function"]["name"]: s["function"]["parameters"] for s in self.specs}
 
     @cached_property
@@ -277,11 +285,7 @@ class Tools:
                         if x["date"] == m.group(1) and (x["food"] or x["names"] or x["dishes"])]
         for x in moments[:MAX_MOMENTS]:
             self.photos.update(dict.fromkeys([x["photo_id"], *x["text_photos"][:3]]))
-        return {"date": m.group(1), "moments": [moment_line(x) for x in moments[:MAX_MOMENTS]],
-                "total_found": len(moments),
-                "note": "each moment is photos close in time; photo_id cites it as [p<photo_id>]. If a moment "
-                        "matches the question, check its name with look_at_photos on its text_photo_ids, "
-                        "then answer in 1-2 sentences; no other lookups are needed."}
+        return timeline_result(m.group(1), moments)
 
     def similar_photos(self, photo_id=None):
         from .embed import similar_photos
@@ -385,8 +389,7 @@ def _plan(raw, remaining):
     return calls
 
 
-def _chat(messages, tools, tool_choice="auto", timeout=180, *, role="general"):
-    target = model_endpoints.endpoint(role)
+def chat_body(target, messages, tools, tool_choice="auto"):
     # Glimmer reasons before answering even with reasoning_effort "none", and the
     # reasoning counts against max_tokens: at 700 an answer turn was cut off mid-sentence.
     body = {"messages": messages, "max_tokens": MAX_TOKENS, "temperature": 0.2}
@@ -396,6 +399,12 @@ def _chat(messages, tools, tool_choice="auto", timeout=180, *, role="general"):
         # With no tools offered, nothing is sent: llama.cpp's tool-call parser rejects
         # (HTTP 500) a turn where Glimmer still tries a call under tool_choice "none".
         body |= {"tools": tools, "tool_choice": tool_choice}
+    return body
+
+
+def _chat(messages, tools, tool_choice="auto", timeout=180, *, role="general"):
+    target = model_endpoints.endpoint(role)
+    body = chat_body(target, messages, tools, tool_choice)
     choice = model_endpoints.chat(target, body, timeout=timeout)["choices"][0]
     return model_endpoints.completed_message(choice, allow_tools=bool(tools) and tool_choice != "none")
 

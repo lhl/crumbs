@@ -8,6 +8,12 @@ def photos(conn, args):
     return import_photos(conn, root, args.scope or f"photos from {root.name}")
 
 
+def sam(conn, args):
+    from .. import regions
+
+    return regions.import_sam(conn, args.path.expanduser())
+
+
 def track(conn, args):
     from ..locations import import_wanderings
 

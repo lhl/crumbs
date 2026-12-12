@@ -458,6 +458,34 @@ def m25_place_links(conn):
     _track_revisions(conn, "place_sources", "place_links")
 
 
+def m26_regions(conn):
+    """Keep saved prompt scans separate from verified, usable mask geometry."""
+    _script(conn, """
+    CREATE TABLE region_scans (
+        id INTEGER PRIMARY KEY, media_id INTEGER NOT NULL REFERENCES media_items(id),
+        import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        run_id INTEGER NOT NULL REFERENCES runs(id), model TEXT NOT NULL,
+        prompts_json TEXT NOT NULL, provenance TEXT NOT NULL DEFAULT 'inferred',
+        UNIQUE(media_id, import_id)
+    );
+    CREATE TABLE regions (
+        id INTEGER PRIMARY KEY, scan_id INTEGER NOT NULL REFERENCES region_scans(id) ON DELETE CASCADE,
+        prompt TEXT NOT NULL, score REAL NOT NULL, coverage REAL NOT NULL,
+        width INTEGER NOT NULL, height INTEGER NOT NULL,
+        x0 INTEGER NOT NULL, y0 INTEGER NOT NULL, x1 INTEGER NOT NULL, y1 INTEGER NOT NULL,
+        mask_hash TEXT NOT NULL, UNIQUE(scan_id, prompt),
+        CHECK (0 <= x0 AND x0 < x1 AND x1 <= width AND 0 <= y0 AND y0 < y1 AND y1 <= height)
+    );
+    CREATE VIEW current_regions AS
+        SELECT * FROM (
+            SELECT s.media_id,s.model,s.run_id,s.provenance,r.*,
+                   row_number() OVER (PARTITION BY s.media_id,s.model,r.prompt
+                                      ORDER BY r.width*r.height DESC,r.score DESC,r.id DESC) AS preference
+            FROM region_scans s JOIN regions r ON r.scan_id=s.id
+        ) WHERE preference=1
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -483,6 +511,7 @@ MIGRATIONS = [
     (23, "source-aware track identity", m23_track_sources),
     (24, "latest sync total", m24_sync_latest),
     (25, "inferred links between venue providers", m25_place_links),
+    (26, "saved segmentation prompts and verified region boxes", m26_regions),
 ]
 
 

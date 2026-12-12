@@ -346,6 +346,7 @@ dependencies = [
     { name = "icalendar" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pillow" },
     { name = "pydantic" },
     { name = "reverse-geocoder" },
     { name = "timezonefinder", version = "9.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -363,7 +364,6 @@ dev = [
     { name = "ruff" },
 ]
 models = [
-    { name = "pillow" },
     { name = "torch" },
     { name = "transformers" },
 ]
@@ -388,7 +388,7 @@ requires-dist = [
     { name = "icalendar", specifier = ">=7,<8" },
     { name = "numpy" },
     { name = "osmium", marker = "extra == 'places'", specifier = ">=4,<5" },
-    { name = "pillow", marker = "extra == 'models'" },
+    { name = "pillow", specifier = ">=11" },
     { name = "playwright", marker = "extra == 'dev'", specifier = ">=1.50,<2" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "pyflakes", marker = "extra == 'dev'" },

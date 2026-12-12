@@ -60,6 +60,9 @@ SOURCES = (
     Source("photos", "Photos", "Original files, deduplicated by content", "media_items", ("photos",), (
         Reader("import-photos", "import a photo tree", readers.photos, _photos),
     )),
+    Source("sam", "SAM 3.1", "Usable inferred regions, one per photo and prompt", "current_regions", ("sam",), (
+        Reader("import-sam", "read a saved SAM 3.1 results.jsonl and masks directory", readers.sam),
+    )),
     Source("wanderings", "Wanderings", "Recorded GPS points",
            "location_records WHERE source='wanderings'", ("wanderings",), (
         Reader("import-locations", "read a Wanderings GeoJSON export", readers.track),

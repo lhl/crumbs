@@ -179,6 +179,7 @@ def _event(r, zone_source):
     if start and end and end <= start:
         start = end = None
     return {"id": r["id"], "provider": "flighty", "kind": "flight", "flight_number": r["flight_number"],
+            "departure_day": r["departure_day"],
             "origin": r["origin"], "destination": r["destination"], "diverted_to": r["diverted_to"],
             "status": "diverted" if r["diverted_to"] else "actual times" if "actual" in times else "scheduled",
             "time_kind": "airport", "times": times, "zone_source": zone_source,

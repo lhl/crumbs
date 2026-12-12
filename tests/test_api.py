@@ -267,6 +267,7 @@ class ApiTests(unittest.TestCase):
                          "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
                          "/v1/lodging", "/v1/labels/1", "/v1/labels/sample",
                          "/v1/ask?q=my+stays", "/v1/ask?q=where+did+I+stay&agent=1",
+                         "/v1/ask?q=my+flights", "/v1/ask?q=flight+to+JFK&agent=1",
                          "/v1/ask?q=my+check-ins", "/v1/ask?q=when+did+I+check+in&agent=1"):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     get(path, "synthetic-agent")

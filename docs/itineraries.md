@@ -51,6 +51,20 @@ History → Plans shows uncancelled flights alongside TripIt plans. A provider a
 
 For a separate local archive of selected booking messages, see [msgvault setup](msgvault.md).
 
+## Ask about flights
+
+The owner can search uncancelled flight records from Flighty, TripIt and selected booking emails. An explicit “flight” or “flights” lookup runs locally even with the Ask agent enabled. The read-only agent token cannot use it.
+
+```sh
+crumbs ask "When was my first flight from JFK to LHR?"
+crumbs ask "Flights to HND in March 2025"
+crumbs ask "Flight ZZ123 on 2025-03-01"
+```
+
+Use a flight number, three-letter origin and destination codes, or both. Routes refer to the original destination. Diversions appear separately. End with a year, month and year, `YYYY-MM` or `YYYY-MM-DD` to filter by date. Flighty uses its departure day. Calendar and email times use the departure airport's local date when a UTC instant and airport zone are available. Otherwise the recorded date is labeled separately.
+
+Ask counts source records and displays up to six, newest first. “First” and “last” select the earliest and latest matching dates, keeping same-day records together up to the limit. Sources can describe the same flight. Even actual arrival and departure times cannot establish that you boarded.
+
 ## Compare documents
 
 After [reading an individual document](model-endpoints.md#read-selected-documents), use `crumbs documents 12` with its photo ID. Comparisons run offline each time you inspect the photo. Revisions and cancellations take effect immediately. Each candidate lists the provider, local record IDs and the basis of the comparison.

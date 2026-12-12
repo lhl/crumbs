@@ -276,8 +276,8 @@ _MONTHS = ("january", "february", "march", "april", "may", "june", "july",
            "august", "september", "october", "november", "december")
 
 
-def history_filters(tail):
-    """Parse a name, optional area, and month/year after the lookup verb."""
+def history_period(tail):
+    """Split off a trailing year with optional month, leaving the rest of the query intact."""
     params = {}
     text = tail.strip(" \t?.!")
     date = re.search(r"(?:^|\s+)(?:(?:in|during|from|for)\s+)?(?:(" + "|".join(_MONTHS) +
@@ -287,6 +287,12 @@ def history_filters(tail):
         if date[1]:
             params["month"] = f"{_MONTHS.index(date[1].lower()) + 1:02d}"
         text = text[:date.start()].strip()
+    return text, params
+
+
+def history_filters(tail):
+    """Parse a name, optional area, and month/year after the lookup verb."""
+    text, params = history_period(tail)
     text = re.sub(r"^(?:at|for|to)\s+", "", text, flags=re.I)
     if match := re.search(r"(?:^|\s+)(?:in|near|around)\s+(.+)$", text, re.I):
         params["area"] = match[1].strip()

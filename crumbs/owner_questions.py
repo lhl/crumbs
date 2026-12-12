@@ -2,13 +2,18 @@
 
 import re
 
-from . import areas, checkins, lodging, names
+from . import areas, checkins, flighty, itinerary, lodging, names
 
+_FLIGHT = re.compile(r"\bflights?\b", re.I)
+_ROUTE = re.compile(r"(?:#?([A-Z0-9]{2,3}\s?\d{1,5}[A-Z]?)\b\s*)?"
+                    r"(?:(?:FROM\s+)?([A-Z]{3})\b\s*)?(?:(?:TO\s+|[-→]\s*)([A-Z]{3}))?")
 _STAY = re.compile(r"\b(?:stay(?:s|ed)?|lodgings?|overnights?)\b", re.I)
 _HOTEL = re.compile(r"\b(?:my|our|which|what)\s+(?:hotel|hostel|inn)s?\b", re.I)
 
 
 def intent(question):
+    if match := _FLIGHT.search(question):
+        return "flight", match
     if match := checkins.INTENT.search(question):
         return "checkin", match
     if match := _STAY.search(question) or _HOTEL.search(question):
@@ -24,7 +29,76 @@ def answer(conn, question):
     if kind == "checkin":
         result = checkins.answer(conn, question)
         return (result, "Local Foursquare lookup") if result else None
+    if kind == "flight":
+        return _flights(conn, question[:match.start()], question[match.end():]), "Local flight records"
     return _stays(conn, question[:match.start()], question[match.end():]), "Local overnight lookup"
+
+
+def _departure(event):
+    if event["provider"] == "flighty":
+        return event["departure_day"], "Flighty date"
+    if event["starts_utc"]:
+        day = flighty.departure_day(event["origin"], event["starts_utc"])
+        if day:
+            return day, "departure airport date"
+    return event["starts_at"][:10], "recorded date"
+
+
+def _flights(conn, prefix, tail):
+    """Keep source records separate. A plan, actual clock or diversion cannot prove boarding."""
+    from .ask import calendar_window
+
+    evidence = {"visits": [], "places": [], "media": [], "flights": []}
+    out = {"status": "unknown", "evidence": evidence, "results": [], "flights": []}
+    tail = tail.strip(" \t?.!")
+    when = ""
+    date = re.search(r"(?:^|\s+)(?:(?:on|in|for|during)\s+)?(\d{4}-\d{2}(?:-\d{2})?)$", tail, re.I)
+    if date:
+        when, tail = date[1], tail[:date.start()]
+        try:
+            calendar_window(when)
+        except ValueError:
+            return {**out, "answer": "Use a valid departure date in YYYY-MM-DD or YYYY-MM format."}
+    elif not re.fullmatch(r"#?(?!in |for |may )[a-z0-9]{2,3}\s\d{4}", tail, re.I):
+        tail, parts = checkins.history_period(tail)
+        when = "-".join(parts[k] for k in ("year", "month") if k in parts)
+    route = _ROUTE.fullmatch(tail.strip().upper())
+    if not route:
+        return {**out, "answer": "Try a flight number, three-letter airport codes or a departure date, "
+                "such as “flights from JFK to LHR in June 2025”."}
+    service, origin, destination = route.groups()
+    rows = []
+    for event in itinerary.events(conn):
+        if event["kind"] != "flight":
+            continue
+        if service and service.replace(" ", "") != event["flight_number"]:
+            continue
+        if origin and origin != event["origin"] or destination and destination != event["destination"]:
+            continue
+        day, basis = _departure(event)
+        if day.startswith(when):
+            rows.append({**event, "departure_day": day, "date_basis": basis})
+    if not rows:
+        return {**out, "answer": "No matching flight records in the current imports. Boarding is unknown."}
+    first = re.search(r"\b(first|earliest|oldest)\b", prefix, re.I)
+    single = first or re.search(r"\b(last|latest|most recent)\b", prefix, re.I)
+    rows.sort(key=lambda e: (e["departure_day"], e["starts_utc"] or "", e["provider"], e["id"]), reverse=not first)
+    shown = [r for r in rows[:6] if not single or r["departure_day"] == rows[0]["departure_day"]]
+    evidence["flights"] = [{"provider": e["provider"], "id": e["id"]} for e in shown]
+    header = f"{len(rows):,} flight record{'s' if len(rows) != 1 else ''}"
+    if single:
+        header += " · " + ("earliest" if first else "latest") + " date"
+    if len(rows) > len(shown):
+        header += f" · showing {len(shown)}"
+    header += " · Sources may overlap · Boarding unverified"
+    lines = []
+    for e in shown:
+        route_text = f"{e['origin']} → {e['destination']}"
+        if e.get("diverted_to"):
+            route_text += f" (diverted to {e['diverted_to']})"
+        lines.append(f"- {e['departure_day']} ({e['date_basis']}) · {e['flight_number'] or 'number unknown'} · "
+                     f"{route_text} · {e['provider']} · {e['status']}")
+    return {**out, "status": "answered", "answer": "\n".join([header, *lines]), "flights": shown}
 
 
 def _item(n):

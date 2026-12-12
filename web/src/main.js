@@ -10,6 +10,7 @@ import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
 import { earlierNames, localTime } from './checkins.js';
+import { drawPlans } from './itinerary.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
@@ -581,6 +582,12 @@ async function runAsk() {
     const d = await r.json();
     if (request !== askRequest) return;
     if (!r.ok) throw new Error(d.error || r.status);
+    if (d.flights) {
+      box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
+        <div class="muted">Local flight records</div>`;
+      drawPlans(box, d.flights, esc);
+      return;
+    }
     if (d.lodging) {
       box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
         <div class="muted">Local overnight history</div>`;

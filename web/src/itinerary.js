@@ -78,8 +78,10 @@ export function drawPlans(container, entries, esc) {
   for (const item of entries) {
     const row = document.createElement('article');
     row.className = 'plan';
+    const departure = item.date_basis ? `<small>${esc(item.date_basis)} · ${esc(item.departure_day)}</small>` : '';
     if (item.provider === 'flighty') {
       drawFlight(row, item, esc);
+      if (departure) row.insertAdjacentHTML('afterbegin', departure);
       container.append(row);
       continue;
     }
@@ -88,7 +90,7 @@ export function drawPlans(container, entries, esc) {
     const timing = { timed: 'with UTC offset', floating: 'time zone unknown', date: 'all day · end date excluded' };
     const provider = providers[item.provider] || item.provider;
     const note = item.provider === 'msgvault' ? ' · attendance unverified' : '';
-    row.innerHTML = `<b>${esc(labels[item.kind] || item.kind)}${label ? ' · ' + esc(label) : ''}</b>
+    row.innerHTML = `${departure}<b>${esc(labels[item.kind] || item.kind)}${label ? ' · ' + esc(label) : ''}</b>
         <div>${esc(item.starts_at)}${item.ends_at ? ' → ' + esc(item.ends_at) : ''}</div>
         <small>Plan · ${esc(provider)} · ${esc(item.status)} · ${esc(timing[item.time_kind])}${note}</small>`;
     container.append(row);

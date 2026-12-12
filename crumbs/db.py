@@ -220,7 +220,16 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='classifications'").fetchone():
+        select_models(conn)
     return conn
+
+
+def select_models(conn):
+    """Install connection-local views, including on API worker connections."""
+    from . import model_endpoints
+
+    conn.executescript(_current_views(*model_endpoints.production_models()))
 
 
 class ThreadLocalConnection:
@@ -263,13 +272,13 @@ def _current_views(decision_model: str, vision_model: str) -> str:
     decision = decision_model.replace("'", "''")
     vision = vision_model.replace("'", "''")
     return f"""
-DROP VIEW IF EXISTS current_classification;
-CREATE VIEW current_classification AS
+DROP VIEW IF EXISTS temp.current_classification;
+CREATE TEMP VIEW current_classification AS
 SELECT c.* FROM classifications c
 WHERE c.model = '{decision}' AND c.id = (
     SELECT MAX(c2.id) FROM classifications c2 WHERE c2.media_id = c.media_id AND c2.model = '{decision}');
-DROP VIEW IF EXISTS current_extraction;
-CREATE VIEW current_extraction AS
+DROP VIEW IF EXISTS temp.current_extraction;
+CREATE TEMP VIEW current_extraction AS
 SELECT e.* FROM extractions e
 WHERE e.model = '{vision}' AND e.id = (
     SELECT MAX(e2.id) FROM extractions e2 WHERE e2.media_id = e.media_id AND e2.model = '{vision}');
@@ -302,9 +311,10 @@ WHERE m.captured_local IS NOT NULL;
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
-    from . import migrations, model_endpoints, tz
+    from . import migrations, tz
 
     conn.executescript(SCHEMA)
     migrations.migrate(conn)
-    conn.executescript(_current_views(*model_endpoints.production_models()) + _time_view(tz.ALGO))
+    select_models(conn)
+    conn.executescript("BEGIN;\n" + _time_view(tz.ALGO) + "COMMIT;")
     conn.commit()

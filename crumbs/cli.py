@@ -84,8 +84,8 @@ def main(argv=None) -> int:
             ap.error(str(e))
         return 0
 
-    conn = db.connect(config.DB_PATH)
     try:
+        conn = db.connect(config.DB_PATH)
         db.init_schema(conn)
     except ValueError as e:
         ap.error(str(e))

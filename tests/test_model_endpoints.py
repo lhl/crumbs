@@ -115,3 +115,33 @@ class EndpointTests(unittest.TestCase):
             self.assertEqual(listed.call_args.args[0].base_url, "http://localhost:9003/v1")
             listed.return_value = {"data": [{"id": "another"}]}
             self.assertEqual(status.probe_general()["state"], "error")
+
+    def test_profile_switch_cannot_change_other_connections(self):
+        from test_ask_review import build_store
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "test.db"
+            local = db.connect(path)
+            db.init_schema(local)
+            build_store(local)
+            local.execute("INSERT INTO classifications (media_id, model, checkpoint, labels_json) "
+                          "VALUES (1, ?, 'synthetic', '{}')", (models.SHISA_DECISION,))
+            local.commit()
+            workers = db.ThreadLocalConnection(path)
+            self.assertEqual(workers.execute("SELECT count(*) FROM current_extraction").fetchone()[0], 3)
+            with patch.dict(os.environ, CRUMBS_MODEL_PROFILE="shisa", CRUMBS_ALLOW_REMOTE_MODELS="1"):
+                hosted = db.connect(path)
+                db.init_schema(hosted)
+                self.assertEqual(hosted.execute("SELECT model FROM current_classification").fetchone()[0],
+                                 models.SHISA_DECISION)
+                self.assertEqual(hosted.execute("SELECT count(*) FROM current_extraction").fetchone()[0], 0)
+                with patch.object(models.Endpoint, "key", return_value=None):
+                    self.assertEqual(extract.extract_all(hosted)["targets"], 0)
+                self.assertEqual(local.execute("SELECT count(*) FROM current_classification").fetchone()[0], 3)
+                self.assertEqual(workers.execute("SELECT count(*) FROM current_extraction").fetchone()[0], 3)
+                self.assertEqual(workers.execute("SELECT count(*) FROM visit_place_candidates").fetchone()[0], 1)
+                self.assertEqual(local.execute("SELECT count(*) FROM sqlite_master WHERE name IN "
+                                               "('current_extraction','current_classification')").fetchone()[0], 0)
+                hosted.close()
+            workers.close()
+            local.close()

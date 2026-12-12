@@ -1,7 +1,7 @@
 [project]
 name = "crumbs"
 version = "0.1.0"
-description = "Crumbs — local-only travel and food history reconstruction (Meta AI Hackathon 2026)"
+description = "Crumbs — local-first travel and food history reconstruction (Meta AI Hackathon 2026)"
 requires-python = ">=3.11"
 # Core stages are mostly standard library;
 # numpy is needed for embedding similarity reports; timezonefinder maps GPS to
@@ -23,6 +23,7 @@ pythonpath = ["."]
 
 [project.scripts]
 crumbs = "crumbs.cli:main"
+crumbs-shisa = "crumbs.shisa:main"
 
 [build-system]
 requires = ["setuptools>=68"]

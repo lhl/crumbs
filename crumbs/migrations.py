@@ -242,6 +242,12 @@ def m11_review_identity(conn):
     """)
 
 
+def m12_local_views(conn):
+    """Remove global model selectors. Each reader installs its own TEMP views."""
+    conn.execute("DROP VIEW IF EXISTS main.current_classification")
+    conn.execute("DROP VIEW IF EXISTS main.current_extraction")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -253,6 +259,7 @@ MIGRATIONS = [
     (9, "ranked review questions and reconcile weight sets", m9_review_ranking),
     (10, "stay local time and overnight flag", m10_stay_local_time),
     (11, "durable review question IDs", m11_review_identity),
+    (12, "connection-local model views", m12_local_views),
 ]
 
 

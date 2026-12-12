@@ -3,7 +3,7 @@ is likely — food-category photos and photos whose triage saw evidence types.
 
 Output per photo (stored parsed + raw): full visible-text transcription,
 dish candidates (seen vs read), place-name candidates with where the name
-appeared, and explicit cannot-determine. Place names are then matched
+appeared, and explicit cannot-determine. The separate candidates stage matches names
 against registry places near the photo (signage.py: normalized, specific
 names within 500 m); a match creates a `signage-text` PlaceCandidate for
 the photo's visit — the first
@@ -50,22 +50,17 @@ EVIDENCE_EVIDENCE = {"menu", "receipt", "sign", "storefront", "dish", "document"
 
 
 def extraction_targets(conn):
-    triage_model = model_endpoints.production_models()[0]
     target = model_endpoints.endpoint("vision")
     rows = conn.execute(
-        """SELECT DISTINCT m.id, m.content_hash, m.gps_lat, m.gps_lon FROM media_items m
-           JOIN classifications c ON c.media_id = m.id AND c.model = ?
+        """SELECT m.id, m.content_hash, m.gps_lat, m.gps_lon, c.labels_json FROM media_items m
+           JOIN current_classification c ON c.media_id = m.id
            LEFT JOIN extractions e ON e.media_id = m.id AND e.model = ? AND e.checkpoint = ?
            WHERE e.id IS NULL ORDER BY m.id""",
-        (triage_model, target.storage_model, target.checkpoint),
+        (target.storage_model, target.checkpoint),
     ).fetchall()
     out = []
     for r in rows:
-        (lj,) = conn.execute(
-            "SELECT labels_json FROM classifications WHERE media_id = ? AND model = ? ORDER BY id DESC LIMIT 1",
-            (r["id"], triage_model),
-        ).fetchone()
-        labels = json.loads(lj)
+        labels = json.loads(r["labels_json"])
         ev = set(labels.get("evidence_types", []))
         if labels.get("category") == "food" or ev & EVIDENCE_EVIDENCE:
             out.append(r)
@@ -119,17 +114,6 @@ def extract_one(image_path) -> dict:
         return {"parsed": parsed, "content": content, "timings": resp.get("timings", {})}
 
 
-def match_place_names(conn) -> dict:
-    """Sign-text matches for new extractions, projected onto the current
-    visits (signage.py; also rebuilt offline by `crumbs candidates`)."""
-    from . import signage
-
-    with conn:
-        stats = signage.match_photos(conn)
-        stats["signage_candidates"] = signage.project_onto_visits(conn)
-    return stats
-
-
 def extract_all(conn, workers: int = 4) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
@@ -170,6 +154,5 @@ def extract_all(conn, workers: int = 4) -> dict:
             if unavailable:
                 print("Extraction stopped: model server unavailable; rerun to resume.", flush=True)
                 break
-    matched = match_place_names(conn)
     return {"extracted": done, "failed": failed, "targets": len(targets),
-            "unattempted": len(targets) - done - failed, **matched}
+            "unattempted": len(targets) - done - failed}

@@ -6,10 +6,12 @@ Crumbs defaults to Muse Glimmer on `http://127.0.0.1:18080`. Existing `GLIMMER_U
 
 This is a post-hackathon option. The provider receives analysis images (including any readable faces, signs, or receipts) during triage and extraction. When you use the Ask agent, it receives your question and text from matching local records. An Ask photo lookup sends selected analysis images to the vision endpoint. Crumbs does not upload original photo files, raw location history, or the database through these model calls. If you don't want to share this material, keep the local defaults.
 
-In the shell or service environment that runs Crumbs, provide `SHISA_API_KEY` through your secret manager or an ignored `.env` file you load explicitly. Crumbs does not automatically load `.env`. Then run:
+Install with `pip install -e '.[shisa]'`. Use `crumbs-shisa` in place of `crumbs` to enable both hosted settings for one command. For example, `crumbs-shisa init-db` creates a separate store in `data/crumbs-shisa/`. Explicit `CRUMBS_DATA_DIR` and `CRUMBS_DB` settings still take precedence. Check those settings before running a batch.
+
+To use the profile with the regular `crumbs` command, choose a data directory explicitly. In the shell or service environment that runs Crumbs, provide `SHISA_API_KEY` through your secret manager or an ignored `.env` file you load explicitly. Crumbs does not automatically load `.env`. Then run:
 
 ```sh
-pip install -e '.[shisa]'
+export CRUMBS_DATA_DIR=data/crumbs-shisa
 export CRUMBS_MODEL_PROFILE=shisa
 export CRUMBS_ALLOW_REMOTE_MODELS=1
 ```
@@ -22,7 +24,7 @@ export CRUMBS_ALLOW_REMOTE_MODELS=1
 
 The profile uses `https://api.shisa.ai/openai/v1`. Shisa DE uses typed image decisions, not generated JSON; its SDK downloads a tokenizer on first use. Triage can make several billed reads per photo. Test on a small, separate store before running an entire library. Set the same environment for the CLI and API, and restart the API after changing settings.
 
-Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Rerun `crumbs classify`, `crumbs extract`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
+Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines. Rerun `crumbs classify`, `crumbs extract`, `crumbs candidates`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
 
 ## Use your own endpoints
 

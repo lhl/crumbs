@@ -74,7 +74,7 @@ class PhotoCheckTests(TestCase):
         out = StringIO()
         with redirect_stdout(out):
             self.assertEqual(cli.main(["relink-photos", str(folder)]), 0)
-        self.assertIn("'linked': 1", out.getvalue())
+        self.assertEqual(json.loads(out.getvalue()), {"scanned": 2, "matched": 1, "linked": 1, "skipped_symlinks": 1})
         self.assertNotIn("new-name", out.getvalue())
         c = self.c
         self.assertEqual(originals.relink(c, folder), {"scanned": 2, "matched": 1, "linked": 0, "skipped_symlinks": 1})

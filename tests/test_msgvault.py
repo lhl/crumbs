@@ -259,7 +259,7 @@ class MailReaderTests(TestCase):
         buf = StringIO()
         with redirect_stdout(buf):
             self.assertEqual(cli.main(["import-msgvault", str(self.path), str(self.rules)]), 0)
-        self.assertIn("'new_versions': 1", buf.getvalue())
+        self.assertEqual(json.loads(buf.getvalue())["new_versions"], 1)
         self.assertEqual(self.run_import()["duplicates"], 1)
         self.assertEqual(self.path.read_bytes(), before)
         plan, = itinerary.events(self.c)

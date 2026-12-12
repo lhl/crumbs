@@ -37,7 +37,7 @@ class PhotoTests(TestCase):
         self.assertTrue(importer._complete_jpeg(self.dest))
         self.dest.write_bytes(b"\xff\xd8unfinished")
         result = subprocess.run(command, env=env, capture_output=True, check=True)
-        self.assertIn(b"'duplicate': 1", result.stdout)
+        self.assertEqual(json.loads(result.stdout)["duplicate"], 1)
         self.assertTrue(importer._complete_jpeg(self.dest))
         self.assertEqual(self.dest.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.photo.read_bytes(), original)
@@ -48,7 +48,7 @@ class PhotoTests(TestCase):
         (self.input / "not-a-real-photo.jpg").write_bytes(b"damaged")
         failed = subprocess.run(command, env=env, capture_output=True)
         self.assertEqual(failed.returncode, 1)
-        self.assertIn(b"'analysis_failed': 1", failed.stdout)
+        self.assertEqual(json.loads(failed.stdout)["analysis_failed"], 1)
         self.assertNotIn(b"not-a-real-photo", failed.stdout + failed.stderr)
 
     def test_import_pairs_create_date_with_digitized_offset(self):

@@ -131,6 +131,16 @@ You can also ask “Where did I stay on my last trip?”, “My confirmed stays 
 
 Ask returns up to six matching trips. The date range uses the first and last photo stops. Check-in totals count time overlaps. GPS night counts include overnight evidence even if the owner rules out a hotel. A single result includes the first six distinct dates of the whole trip in order of the first contributing record. The same date can recur after a time zone change. Its stops are counted together. Areas come from the available trip legs. Choose **Open trip** for the complete History view. Trip numbers can change after a rebuild. A button from an old answer checks the photo set before showing the current trip.
 
+## Stop boundaries
+
+Crumbs orders timed photos by UTC, then by local photo ID for identical timestamps. An owner can separate two consecutive photos or join two neighboring photo stops. A shared timestamp does not establish which photo was taken first. The original clocks and positions stay unchanged.
+
+The owner-only `GET /v1/stop-boundaries?visit=ID` shows internal and adjacent boundaries. Compare `stop_key` with the key on the single stop returned by `GET /v1/history?visit=ID`. Each option has a pair of camera-local times and photo IDs, elapsed seconds measured in UTC, a distance when both positions are known, and an action. A large gap or a jump in location deserves a closer look before joining.
+
+Send the option's `key`, the response's `state` and the action as `decision` to `POST /v1/stop-boundaries`. The actions are `split`, `join` and `clear`. A successful edit replaces the affected stops and their place candidates, then updates dependent stages in one local transaction. The response includes the current `before` and `after` stop IDs when the boundary is present. IDs, days, trip groupings and rankings can change. Reopen History after an edit. A stale view, pending reconstruction or a concurrent archive update can return 409.
+
+Each edit depends on the complete original groups, photo IDs, clocks and positions. `GET /v1/stop-boundaries` without a selector lists active decisions. A changed group can leave a decision `detached`. It can apply again if the original evidence returns. An owner can clear it from this list. A [trip edit](#trip-boundaries) can similarly detach when stops change. Place answers only follow an exact photo set. A changed set goes back to review.
+
 ## Trip boundaries
 
 In **History → Trips**, open a trip and choose **Split or join trips**. If you've changed the trip, choose **Review edited boundaries**. Filter by date, place or trip name. Compare the photos, local times and elapsed gap. Select **Split here**, **Join trips** or **Undo edit** to see the effect. **Cancel** leaves everything as it was. **Apply and rebuild trips** saves the change. Close the dialog to reload the app and its map.

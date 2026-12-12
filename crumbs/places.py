@@ -255,7 +255,20 @@ def build_candidates(conn, radius_m: int = 300) -> dict:
 
 def _gps_candidates(conn, radius_m: int) -> dict:
     conn.execute("DELETE FROM visit_place_candidates WHERE created_by IN (?, ?)", (ALGO, *LEGACY_ALGOS))
-    visits = food_visits(conn)
+    return _add_gps(conn, radius_m, food_visits(conn))
+
+
+def add_stop_candidates(conn, visit_ids):
+    """Newly split or joined stops have no candidates. Their photos and the directory are unchanged."""
+    from . import runs, signage
+
+    with runs.run(conn, "candidates", f"{ALGO}+{signage.ALGO}", {"radius_m": 300, "edit": True}) as r:
+        r.stats = _add_gps(conn, 300, [v for v in food_visits(conn) if v["id"] in visit_ids])
+        r.stats["signage_candidates"] = signage.add_to_visits(conn, visit_ids)
+    return r.stats
+
+
+def _add_gps(conn, radius_m, visits):
     done = _fetched_cells(conn)
     stats = {"food_visits": len(visits), "visits_with_candidates": 0, "candidates": 0,
              "visits_in_unfetched_cells": 0}

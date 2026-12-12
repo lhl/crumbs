@@ -110,10 +110,16 @@ def project_onto_visits(conn) -> int:
     """Rebuild `signage-text` candidates for the current visits (no commit)."""
     conn.execute("DELETE FROM visit_place_candidates WHERE created_by LIKE ? OR created_by IN (%s)"
                  % ",".join("?" * len(LEGACY)), (PREFIX + "%", *LEGACY))
+    return add_to_visits(conn)
+
+
+def add_to_visits(conn, visit_ids=None) -> int:
+    scope = "" if visit_ids is None else "AND vm.visit_id IN (SELECT value FROM json_each(?))"
+    params = () if visit_ids is None else (json.dumps(visit_ids),)
     cur = conn.execute(
-        """INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by)
+        f"""INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by)
            SELECT vm.visit_id, pm.place_id, MIN(pm.distance_m), 'signage-text', MAX(pm.similarity), ?
            FROM photo_place_matches pm JOIN visit_media vm ON vm.media_id = pm.media_id
            JOIN current_extraction e ON e.id = pm.extraction_id
-           WHERE pm.created_by = ? GROUP BY vm.visit_id, pm.place_id""", (ALGO, ALGO))
+           WHERE pm.created_by = ? {scope} GROUP BY vm.visit_id, pm.place_id""", (ALGO, ALGO, *params))
     return cur.rowcount

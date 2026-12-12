@@ -10,6 +10,7 @@ from hashlib import sha256
 import json
 
 from . import ask, descriptions, events, flight_links, itinerary, lodging, moments, names, places, review, segments
+from . import stop_boundaries
 from . import trip_days, trip_names
 
 PAGE_SIZE = 16
@@ -224,6 +225,8 @@ def read(conn, params):
                 card["media"] = list(dict.fromkeys(card["media"] + ask._visit_media(conn, vid)))[:4]
             stop["card"] = card
             if kind == "visit":
+                stop["stop_key"] = stop_boundaries.identity(conn, vid)
+                stop["boundary_source"] = conn.execute("SELECT boundary_source FROM visits WHERE id=?", (vid,)).fetchone()[0]
                 stop["evidence"] = _inspect(conn, vid, ex)
                 stop["place_review"] = review.stop_controls(conn, vid)
         out = {**context, "total": len(stops), "offset": offset, "stops": page,

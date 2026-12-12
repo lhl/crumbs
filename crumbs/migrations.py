@@ -959,6 +959,32 @@ def m53_swarm_downloads(conn):
     conn.execute("CREATE INDEX swarm_versions ON swarm_details(version_hash)")
 
 
+def m54_stop_boundaries(conn):
+    """Publish the inferred photo sequence and keep each owner decision separately."""
+    _add_column(conn, "visits", "boundary_source", "TEXT NOT NULL DEFAULT 'inferred'")
+    _script(conn, """
+    CREATE TABLE stop_basis (
+        media_id INTEGER PRIMARY KEY REFERENCES media_items(id) ON DELETE CASCADE,
+        position INTEGER UNIQUE NOT NULL,
+        group_key TEXT NOT NULL, group_size INTEGER NOT NULL CHECK(group_size>0),
+        boundary_key TEXT UNIQUE
+    );
+    CREATE INDEX stop_by_group ON stop_basis(group_key);
+    CREATE TABLE stop_edits (
+        id INTEGER PRIMARY KEY, boundary_key TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK(decision IN ('split','join','clear')),
+        before_local TEXT NOT NULL, after_local TEXT NOT NULL,
+        media_ids_json TEXT NOT NULL CHECK(json_valid(media_ids_json)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'user'
+    );
+    CREATE INDEX stop_edit_history ON stop_edits(boundary_key,id);
+    CREATE VIEW current_stop_edits AS SELECT e.* FROM stop_edits e WHERE id=(
+        SELECT max(id) FROM stop_edits i WHERE i.boundary_key=e.boundary_key)
+    """)
+    _track_revisions(conn, "stop_basis", "stop_edits")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1012,6 +1038,7 @@ MIGRATIONS = [
     (51, "rail reservation route and service", m51_train_fields),
     (52, "Google Timeline visit estimates", m52_google_visits),
     (53, "private Swarm check-in positions and precise times", m53_swarm_downloads),
+    (54, "owner boundaries between photos", m54_stop_boundaries),
 ]
 
 

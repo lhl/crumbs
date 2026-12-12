@@ -59,7 +59,7 @@ def backfill(conn) -> int:
     return made
 
 
-def reproject(conn, question_algo: str) -> dict:
+def reproject(conn, question_algo: str, visit_ids=None) -> dict:
     """Hold split, partial and competing answers for explicit review.
 
     Track the latest answer per original photo set. A new answer to a
@@ -85,9 +85,13 @@ def reproject(conn, question_algo: str) -> dict:
             touched[vid].append((mids, c))
 
     for visit_id, answers in touched.items():
+        if visit_ids is not None and visit_id not in visit_ids:
+            continue
         mids, c = max(answers, key=lambda item: item[1]["id"])
         current = by_visit[visit_id]
-        if mids != current and (len(answers) > 1 or not mids <= current):
+        # A partial answer cannot establish that the rest of a joined stop
+        # was the same place. This also keeps the question editable by set.
+        if mids != current:
             stats["ambiguous_visits"] = stats.get("ambiguous_visits", 0) + 1
             conn.execute(
                 "INSERT INTO review_questions (visit_id, question, kind, priority, created_by) "

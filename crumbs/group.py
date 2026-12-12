@@ -26,14 +26,15 @@ grouped and are reported, not silently dropped.
 
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+import json
 
-from . import corrections, home, runs, trip_boundaries
+from . import corrections, home, runs, stop_boundaries, trip_boundaries
 from .geo import haversine_m, locate
 
 STOP_GAP_MIN = 60
 STOP_RADIUS_M = 300
 MAX_GAP_DAYS = 2
-STOPS_ALGO = f"group-v3(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m)"
+STOPS_ALGO = f"group-v4(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m,owner-boundaries)"
 TRIPS_ALGO = f"group-trips-v2(daily-away>{home.AWAY_KM:g}km,gap={MAX_GAP_DAYS},owner-boundaries)+{home.ALGO}"
 STOP_PARAMS = {"stop_gap_min": STOP_GAP_MIN, "stop_radius_m": STOP_RADIUS_M}
 TRIP_PARAMS = {"away_km": home.AWAY_KM, "max_gap_days": MAX_GAP_DAYS}
@@ -78,6 +79,7 @@ def clear_derived(conn) -> None:
     # reference visits are rebuilt by later stages (candidates, correlate,
     # reconcile); user answers are kept in `corrections` and re-projected.
     corrections.backfill(conn)
+    conn.execute("DELETE FROM stop_basis")
     own, p = runs.owned(PREFIX)
     for child in ("visit_checkins", "visit_place_candidates", "visit_stays", "visit_resolutions", "review_questions"):
         conn.execute(f"DELETE FROM {child} WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
@@ -125,28 +127,62 @@ def _group(conn) -> dict:
     ).fetchone()[0]
     clear_derived(conn)
 
-    visits = stops(rows)
-    for s in visits:
-        lats = [r["gps_lat"] for r in s if r["gps_lat"] is not None]
-        lons = [r["gps_lon"] for r in s if r["gps_lon"] is not None]
-        cur = conn.execute(
-            "INSERT INTO visits (started_at, ended_at, started_utc, ended_utc, local_date, center_lat, center_lon, "
-            "photo_count, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (s[0]["local"], s[-1]["local"], s[0]["utc"], s[-1]["utc"], s[0]["local"][:10],
-             _median(lats) if lats else None, _median(lons) if lons else None, len(s), STOPS_ALGO))
-        conn.executemany("INSERT INTO visit_media (visit_id, media_id) VALUES (?, ?)",
-                         [(cur.lastrowid, r["id"]) for r in s])
+    visits = stop_boundaries.project(conn, stops(rows))
+    for span in visits:
+        _insert_stop(conn, span)
 
     from .reconcile import ALGO as QUESTION_ALGO
 
     projected = corrections.reproject(conn, QUESTION_ALGO)
-    sizes = [len(v) for v in visits]
+    sizes = [len(v.members) for v in visits]
     return {
         "visits": len(visits), "untimed_photos": untimed, "timed_without_offset": no_offset,
         "visit_size_median": _median(sizes) if sizes else 0, "visit_size_max": max(sizes) if sizes else 0,
         "single_photo_visits": sum(1 for s in sizes if s == 1),
-        "days_with_visits": len({v[0]["local"][:10] for v in visits}), "user_corrections": projected,
+        "days_with_visits": len({v.members[0]["local"][:10] for v in visits}), "user_corrections": projected,
+        "owner_stops": sum(v.edited for v in visits),
     }
+
+
+def _insert_stop(conn, span, visit_id=None):
+    s = span.members
+    lats = [r["gps_lat"] for r in s if r["gps_lat"] is not None]
+    lons = [r["gps_lon"] for r in s if r["gps_lon"] is not None]
+    cur = conn.execute(
+        "INSERT INTO visits (started_at, ended_at, started_utc, ended_utc, local_date, center_lat, center_lon, "
+        "photo_count, created_by, boundary_source, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (s[0]["local"], s[-1]["local"], s[0]["utc"], s[-1]["utc"], s[0]["local"][:10],
+         _median(lats) if lats else None, _median(lons) if lons else None, len(s), STOPS_ALGO,
+         "owner" if span.edited else "inferred", visit_id))
+    conn.executemany("INSERT INTO visit_media (visit_id, media_id) VALUES (?, ?)",
+                     [(cur.lastrowid, r["id"]) for r in s])
+    return cur.lastrowid
+
+
+def replace_stops(batch: runs.Batch, visit_ids):
+    """Only for an owner edit against a current basis, inside refresh_stop_edit."""
+    from .reconcile import ALGO as QUESTION_ALGO
+
+    with runs.run(batch, "group", STOPS_ALGO, {"edit": True}) as run:
+        if not visit_ids:
+            # Clearing an already detached decision leaves the basis intact.
+            run.stats = {"replaced": 0}
+            return [], run.stats
+        spans = stop_boundaries.regroup(batch, visit_ids)
+        if len(spans) + len(visit_ids) != 3:
+            raise stop_boundaries.StaleBoundary
+        corrections.backfill(batch)
+        _clear_trips(batch)
+        first = batch.execute("SELECT max(id)+1 FROM visits").fetchone()[0]
+        for table in ("visit_checkins", "visit_stays", "visit_resolutions", "review_questions",
+                      "visit_place_candidates", "visit_media", "visits"):
+            field = "id" if table == "visits" else "visit_id"
+            batch.execute(f"DELETE FROM {table} WHERE {field} IN (SELECT value FROM json_each(?))",
+                          (json.dumps(visit_ids),))
+        added = [_insert_stop(batch, span, first+i) for i, span in enumerate(spans)]
+        run.stats = {"replaced": len(visit_ids), "added": len(added),
+                     "user_corrections": corrections.reproject(batch, QUESTION_ALGO, added)}
+    return added, run.stats
 
 
 def _build_trips(conn):

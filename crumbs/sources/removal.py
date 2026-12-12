@@ -60,6 +60,10 @@ def _photos(conn, batch, effects, blockers):
         SELECT 1 FROM json_each(e.media_ids_json) m WHERE m.value IN {MEDIA_IDS})""", i)
     if effects["trip_boundaries"]:
         blockers.append("Owner trip boundaries depend on these photos.")
+    effects["stop_boundaries"] = _count(conn, f"""current_stop_edits e WHERE e.decision!='clear' AND EXISTS(
+        SELECT 1 FROM json_each(e.media_ids_json) m WHERE m.value IN {MEDIA_IDS})""", i)
+    if effects["stop_boundaries"]:
+        blockers.append("Owner stop boundaries depend on these photos.")
     visits = f"(SELECT visit_id FROM visit_media WHERE media_id IN {MEDIA_IDS})"
     effects["corrections"] = _count(conn, f"""corrections c WHERE EXISTS(
         SELECT 1 FROM json_each(c.media_ids_json) m WHERE m.value IN {MEDIA_IDS})""", i)

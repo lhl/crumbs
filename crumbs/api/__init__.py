@@ -357,8 +357,23 @@ def create_app(conn) -> FastAPI:
             return error(409, "Reopen Trips and check for pending stages in Status.")
 
     @owner.post("/trip-boundaries")
-    def edit_trip(item: contract.TripEdit):
+    def edit_trip(item: contract.BoundaryEdit):
         return updates.edit_trip(conn, item)
+
+    @owner.get("/stop-boundaries")
+    def stop_boundaries(request: Request, visit: Positive | None = None):
+        from ..stop_boundaries import StaleBoundary, review
+
+        if any(k != "visit" or len(v) != 1 for k, v in _params(request).items()):
+            return error(400, "Invalid stop parameters.")
+        try:
+            return review(conn, visit)
+        except StaleBoundary:
+            return error(409, "Reopen the stop and check for pending stages in Status.")
+
+    @owner.post("/stop-boundaries")
+    def edit_stop(item: contract.BoundaryEdit):
+        return updates.edit_stop(conn, item)
 
     @owner.post("/trip-name")
     def rename_trip(item: contract.TripName):

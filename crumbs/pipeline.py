@@ -1,6 +1,6 @@
 """Incremental local reconstruction. Import/sync of network sources is explicit."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from typing import Callable
 
@@ -30,8 +30,8 @@ def stages():
     return (
         Stage("tz", tz.ALGO, ("media_items", "location_records"), ("tz_estimates",),
               lambda c: _record(c, "tz", tz.ALGO, tz.estimate)),
-        Stage("group", group.STOPS_ALGO, ("media_items", "tz_estimates"),
-              ("visits", "visit_media"), group.build_stops),
+        Stage("group", group.STOPS_ALGO, ("media_items", "tz_estimates", "stop_edits"),
+              ("visits", "visit_media", "stop_basis"), group.build_stops),
         Stage("trips", group.TRIPS_ALGO,
               ("media_items", "tz_estimates", "location_records", "visits", "visit_media", "home_exclusions", "trip_edits"),
               ("home_periods", "trips", "trip_visits", "trip_basis"), group.build_trips),
@@ -136,6 +136,23 @@ def run(conn, root=None, workers=4, inference=True, *, progress=None):
 def refresh_trips(batch: runs.Batch):
     """Update the trip projection while a home or boundary edit holds the lock."""
     return _refresh(batch, [s for s in stages() if s.name in {"trips", "segments"}], {}, None)
+
+
+def refresh_stop_edit(batch: runs.Batch, affected):
+    """Apply one edge change after verifying all other grouping and place inputs are current."""
+    added = []
+
+    def regroup(conn):
+        ids, stats = group.replace_stops(conn, affected)
+        added.extend(ids)
+        return stats
+
+    def candidates(conn):
+        return places.add_stop_candidates(conn, added)
+
+    actions = {"group": regroup, "candidates": candidates}
+    selected = [replace(s, action=actions[s.name]) if s.name in actions else s for s in stages()]
+    return _refresh(batch, selected, {}, None)
 
 
 def _refresh(conn, selected, done, progress):

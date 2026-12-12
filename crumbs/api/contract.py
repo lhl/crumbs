@@ -56,7 +56,7 @@ class TripName(BaseModel):
     name: str | None = Field(max_length=160)
 
 
-class TripEdit(BaseModel):
+class BoundaryEdit(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     key: str = Field(pattern=r"^[0-9a-f]{64}$")
     state: str = Field(pattern=r"^[0-9a-f]{64}$")

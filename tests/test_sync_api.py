@@ -142,6 +142,48 @@ class SyncTests(TestCase):
         self.assertEqual(self.request(path=path)["items"], [])
         self.fetch.assert_not_called()
 
+    def test_stop_boundaries_are_owner_only_and_reject_replayed_edits(self):
+        from test_group import Store
+        from test_stop_boundaries import sample
+
+        path = "/v1/stop-boundaries"
+        self.request(role="agent", path=path, status=403)
+        self.request(role="wrong", path=path, status=401)
+        self.request(path=path + "?tier=0", status=403)
+        self.request(path=path, status=409)
+        for invalid in ("visit=0", "visit=", "other=omit", "visit=1&visit=1"):
+            self.request(path=path + "?" + invalid, status=400)
+        seed = Store()
+        self.addCleanup(seed.c.close)
+        sample(seed)
+        with closing(db.connect(self.store)) as c:
+            seed.c.backup(c)
+        self.request(path=path + "?visit=999", status=409)
+        current = self.request(path="/v1/history?visit=1")["stops"][0]
+        page = self.request(path=path + "?visit=1")
+        self.assertEqual(page["stop_key"], current["stop_key"])
+        self.assertEqual([i["action"] for i in page["items"]], ["split", "split", "join"])
+        body = {"key": page["items"][0]["key"], "state": page["state"], "decision": "split"}
+        self.request(body, path=path, role="agent", status=403)
+        self.request(body | {"extra": "omit"}, path=path, status=400)
+        self.request(body | {"decision": "omit"}, path=path, status=400)
+        self.request(body | {"state": "c"*64}, path=path, status=409)
+        with patch.object(pipeline, "refresh_stop_edit", side_effect=RuntimeError("omit")):
+            self.request(body, path=path, status=503)
+        self.assertEqual(self.request(path=path + "?visit=1"), page)
+        result = self.request(body, path=path)
+        self.assertEqual(result["stops"], 4)
+        self.request(body, path=path, status=409)
+        saved = self.request(path=path)
+        self.assertEqual(saved["items"][0]["decision"], "split")
+        new = self.request(path=f"/v1/history?visit={result['after']}")["stops"][0]
+        self.assertEqual(new["boundary_source"], "owner")
+        self.assertNotEqual(new["stop_key"], current["stop_key"])
+        clear = body | {"decision": "clear", "state": saved["state"]}
+        self.assertEqual(self.request(clear, path=path)["stops"], 3)
+        self.assertEqual(self.request(path=path)["items"], [])
+        self.fetch.assert_not_called()
+
     def test_import_ledger_filters_and_paginates_without_source_details(self):
         path = "/v1/imports"
         self.request(role="agent", path=path, status=403)
@@ -190,6 +232,9 @@ class SyncTests(TestCase):
                 self.request({"scope": "derived"}, path="/v1/rebuild", status=409)
                 busy = self.request({"key": "0" * 64, "state": "0" * 64, "decision": "split"},
                                     path="/v1/trip-boundaries", status=409)
+                self.assertIn("already running", busy["error"])
+                busy = self.request({"key": "0" * 64, "state": "0" * 64, "decision": "split"},
+                                    path="/v1/stop-boundaries", status=409)
                 self.assertIn("already running", busy["error"])
             finally:
                 proceed.set()

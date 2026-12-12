@@ -2,7 +2,7 @@
 
 from threading import Lock
 
-from .. import foursquare, home_review, pipeline, trip_boundaries
+from .. import foursquare, home_review, pipeline, stop_boundaries, trip_boundaries
 from ..sources import files
 from .guard import error
 
@@ -26,6 +26,9 @@ class ArchiveUpdates:
     def edit_trip(self, conn, item):
         return self._edit(lambda: trip_boundaries.change(conn, **item.model_dump()), "trip boundaries")
 
+    def edit_stop(self, conn, item):
+        return self._edit(lambda: stop_boundaries.change(conn, **item.model_dump()), "stop boundaries")
+
     def upload(self, conn, source, data, confirm):
         def read():
             try:
@@ -48,6 +51,8 @@ class ArchiveUpdates:
             return error(409, "The period or its evidence changed. Refresh home periods and check for pending stages.")
         except trip_boundaries.StaleBoundary:
             return error(409, "Trips changed. Reopen Trips and check for pending stages in Status.")
+        except stop_boundaries.StaleBoundary:
+            return error(409, "Stops changed. Reopen History and check for pending stages in Status.")
         except Exception:
             return error(503, f"Could not update {label}. Please try again.")
         finally:

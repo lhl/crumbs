@@ -41,16 +41,19 @@ class TextIndexTests(TestCase):
     def test_replay_and_new_sources_reuse_terms_without_persisting_text(self):
         c = self.c
         before = pipeline.stale_stages(c)
-        self.assertEqual(index.build(c), {"distinct_terms": 4, "encoded": 4, "written": 4, "removed": 0})
+        self.assertEqual(index.build(c), {"distinct_terms": 4, "encoded": 4, "written": 4, "removed": 0,
+                                          "recurring_encoded": 0, "recurring_removed": 0})
         self.assertEqual(pipeline.stale_stages(c), before)
         self.assertNotIn("miso soup", str(list(map(tuple, c.execute("SELECT * FROM photo_text_vectors")))))
-        self.assertEqual(index.build(c), {"distinct_terms": 4, "encoded": 0, "written": 0, "removed": 0})
+        self.assertEqual(index.build(c), {"distinct_terms": 4, "encoded": 0, "written": 0, "removed": 0,
+                                          "recurring_encoded": 0, "recurring_removed": 0})
         self.save(3, [("  ＭＩＳＯ    SOUP ", "seen")])
         stale = index.related(c, "スープ")
         self.assertEqual((stale["indexed"], stale["expected"]), (3, 4))
         self.assertEqual(stale["items"][0]["field"], "menu")
         self.assertNotIn("soup dumplings", str(stale))
-        self.assertEqual(index.build(c), {"distinct_terms": 3, "encoded": 0, "written": 1, "removed": 1})
+        self.assertEqual(index.build(c), {"distinct_terms": 3, "encoded": 0, "written": 1, "removed": 1,
+                                          "recurring_encoded": 1, "recurring_removed": 0})
         self.assertEqual(len(self.encoder.docs), 4)
         first = index.related(c, "スープ")["items"][0]
         self.assertEqual((first["field"], first["photos"], first["media_id"]), ("visible dish", 2, 3))
@@ -59,7 +62,7 @@ class TextIndexTests(TestCase):
         self.save(3, [("Miso soup", "read_on_receipt")])
         self.assertNotIn("visible dish", str(index.related(c, "スープ")["items"][0]))
         self.assertEqual(index.build(c)["encoded"], 0)
-        self.assertEqual(self.encoder.queries, ["スープ", "スープ", "soup", "スープ"])
+        self.assertEqual(self.encoder.queries, ["スープ", "miso soup", "スープ", "soup", "スープ"])
 
     def test_selected_captions_and_dishes_only_and_one_result_per_photo(self):
         c = self.c
@@ -174,3 +177,51 @@ class TextIndexTests(TestCase):
         self.assertNotEqual(first, second)
         (root / "config.json").write_text("{}")
         self.assertNotEqual(second, text_encoder.fingerprint(root, "float32"))
+
+    def test_recurring_readings_skip_runtime_check_identity_and_never_log_queries(self):
+        c = self.c
+        self.save(3, [("miso soup", "read_on_receipt"), ("rare", "seen"), ("rare", "seen")])
+        self.assertEqual(index.build(c)["recurring_encoded"], 1)
+        self.assertEqual(index.build(c)["recurring_encoded"], 0)
+        self.assertEqual(self.encoder.queries, ["miso soup"])
+        with patch.object(text_encoder, "installed", return_value=True), \
+                patch.object(text_encoder, "fingerprints", return_value={"float32": self.encoder.key}), \
+                patch.object(text_encoder, "Encoder", side_effect=AssertionError("unexpected import")):
+            before = c.total_changes
+            cached = index.related(c, "  ＭＩＳＯ  soup")
+            self.assertEqual(c.total_changes, before)
+        with patch.object(text_encoder, "installed", return_value=True), \
+                patch.object(text_encoder, "fingerprints", return_value={"float32": "new"}), \
+                patch.object(text_encoder, "Encoder", side_effect=ValueError("load new model")):
+            with self.assertRaisesRegex(ValueError, "load new model"):
+                index.related(c, "miso soup")
+        with c:
+            c.execute("UPDATE recurring_text_vectors SET vector=zeroblob(8)")
+        before = c.total_changes
+        self.assertEqual(index.related(c, "miso soup"), cached)
+        index.related(c, "never store this")
+        self.assertEqual(c.total_changes, before)
+        self.assertEqual(self.encoder.queries, ["miso soup", "miso soup", "never store this"])
+        self.assertEqual(index.build(c)["recurring_encoded"], 1)
+        self.save(3, [("only here", "seen")])
+        self.assertEqual(index.build(c)["recurring_removed"], 1)
+        self.assertFalse(c.execute("SELECT 1 FROM recurring_text_vectors").fetchone())
+
+    def test_removing_the_anchor_drops_the_repeated_vector_but_keeps_other_photos(self):
+        c = self.c
+        self.save(2, [("miso soup", "seen")])
+        self.save(3, [("miso soup", "seen")])
+        with c:
+            c.execute("UPDATE visits SET created_by='group-synthetic'")
+            c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES('photos','test','test')")
+            c.execute("UPDATE media_items SET import_id=2 WHERE id=1")
+        pipeline.run(c, inference=False)
+        index.build(c)
+        plan = removal.remove(c, 2)
+        self.assertEqual(plan["effects"]["photo_outputs"]["recurring_text_vectors"], 1)
+        removal.remove(c, 2, plan["confirmation"])
+        self.assertFalse(c.execute("SELECT 1 FROM recurring_text_vectors").fetchone())
+        self.assertEqual(index.related(c, "スープ")["items"][0]["photos"], 2)
+        self.assertEqual(index.build(c)["recurring_encoded"], 1)
+        self.assertEqual(c.execute("SELECT media_id FROM recurring_text_vectors").fetchone()[0], 2)
+        self.assertFalse(c.execute("PRAGMA foreign_key_check").fetchall())

@@ -207,14 +207,15 @@ class PhotoSearch:
                 raise RelatedUnavailable
             try:
                 if self.encoder is None:
-                    self.encoder = text_encoder.Encoder()
+                    self.encoder = text_index.QueryEncoder()
+                query = self.encoder.get(conn, q)
                 conn.execute("SAVEPOINT related_photos")
                 try:
-                    version = (conn, text_index.revision(conn))
+                    version = (conn, text_index.revision(conn), query.key)
                     if self.catalog is None or self.catalog_version != version:
-                        self.catalog = text_index.Catalog(conn, self.encoder)
+                        self.catalog = text_index.Catalog(conn, query.key)
                         self.catalog_version = version
-                    report = self.catalog.rank(self.encoder, q)
+                    report = self.catalog.rank(query)
                     hits = report.pop("items")
                     ids = [r["media_id"] for r in hits]
                     items = list(_page(conn, descriptions.active_key(), [], ids, {}))

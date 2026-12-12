@@ -1103,6 +1103,19 @@ def m59_photo_text(conn):
     _track_revisions(conn, "photo_text_vectors")
 
 
+def m60_recurring_text(conn):
+    """Query-side vectors from repeated source phrases, never from user searches."""
+    conn.execute("""CREATE TABLE recurring_text_vectors (
+        digest BLOB PRIMARY KEY NOT NULL,
+        media_id INTEGER NOT NULL,
+        vector BLOB NOT NULL CHECK(length(vector)>0 AND length(vector)%4=0),
+        run_id INTEGER NOT NULL REFERENCES runs(id),
+        FOREIGN KEY(media_id,digest) REFERENCES photo_text_vectors(media_id,digest) ON DELETE CASCADE
+    )""")
+    conn.execute("CREATE INDEX recurring_text_photo ON recurring_text_vectors(media_id)")
+    _track_revisions(conn, "recurring_text_vectors")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1162,6 +1175,7 @@ MIGRATIONS = [
     (57, "explicit venue shortlists and likes", m57_venue_preferences),
     (58, "project owner check-in choices separately from inferred associations", m58_checkin_decisions),
     (59, "local vectors for active dish and caption readings", m59_photo_text),
+    (60, "query encodings of recurring photo text", m60_recurring_text),
 ]
 
 

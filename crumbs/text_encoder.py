@@ -19,16 +19,22 @@ def installed() -> bool:
     return all((root / name).is_file() for name in ("modules.json", "model.safetensors", "tokenizer.json"))
 
 
-def fingerprint(root, precision):
+def fingerprints(root):
     """Identify local weights, tokenizer, prompts and pooling independently of path."""
-    key = hashlib.sha256(precision.encode())
+    keys = {p: hashlib.sha256(p.encode()) for p in ("float32", "bfloat16")}
     for path in sorted(root.rglob("*")):
         if path.suffix not in {".safetensors", ".json", ".model", ".txt"} or not path.is_file():
             continue
         with path.open("rb") as src:
-            key.update(path.relative_to(root).as_posix().encode() + b"\0")
-            key.update(hashlib.file_digest(src, "sha256").digest())
-    return key.hexdigest()
+            digest = hashlib.file_digest(src, "sha256").digest()
+            for key in keys.values():
+                key.update(path.relative_to(root).as_posix().encode() + b"\0")
+                key.update(digest)
+    return {p: key.hexdigest() for p, key in keys.items()}
+
+
+def fingerprint(root, precision):
+    return fingerprints(root)[precision]
 
 
 def normalize(vectors, count):

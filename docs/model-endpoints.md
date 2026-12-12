@@ -234,6 +234,7 @@ crumbs related-photos "grilled eel"
 `related-photos` returns up to 24 different phrases and photos, ordered by cosine similarity. It excludes phrases that contain every search word. Use literal search to find those. For a repeated phrase, the command shows one example, preferring a visible dish, and the number of indexed photos with that reading. A result can come from a menu, a receipt, a model’s visual guess or a caption. Even an unrelated query can have a nearest match. Cosine is a similarity score and cannot establish an order or visit. Command output is private.
 
 - Run `index-text` again after changes. Unchanged phrases reuse their vectors. A query only uses indexed readings still active on the same photo. If `indexed` is smaller than `expected`, some current photo and phrase combinations are missing.
+- For a phrase within the 160-character search limit on two or more photos, indexing also prepares its query vector. This uses the query prompt separately from the document prompt. A search for that phrase can skip loading the model runtime. `recurring_encoded` and `recurring_removed` count changes to these prepared vectors. They come from the archive’s readings. Searching adds no entries to the index.
 - The database holds one private text index per store. Changing model weights, tokenizer, prompts or precision requires a rebuild. Reindexing replaces obsolete vectors after checking the input revision. Withdrawing a photo batch removes its vectors.
 - Vectors, term digests and backups of them are personal data. Protect them along with the rest of the store.
 
@@ -241,4 +242,4 @@ crumbs related-photos "grilled eel"
 
 `GET /v1/photos` reports `related_available` when vectors and local checkpoint files are present. `GET /v1/photos?scope=related&q=grilled+eel` loads the local encoder on demand and returns photo cards with the specific `related` reading, evidence type, source, cosine and number of photos. It accepts a phrase of up to 160 characters. It has no paging or burst grouping. Compare `related.indexed` with `related.expected` to check coverage. A 409 indicates the model or index needs attention. Restart the API after switching checkpoints.
 
-This search is owner-only. It is absent from the read-only agent contract. Ordinary photo searches do not load the encoder.
+This search is owner-only. It is absent from the read-only agent contract. Ordinary photo searches and prepared recurring phrases do not load the encoder.

@@ -2,6 +2,8 @@
 
 `crumbs sync-foursquare` reads your own history through the [Foursquare user check-ins API](https://docs.foursquare.com/developer/reference/get-user-checkins). It works independently of the old sync service and its database. There is no background polling.
 
+For an independent copy of the history, [compare a personal Swarm download](#compare-a-personal-swarm-download). That path works offline without credentials.
+
 Provide an authorized user access token in the `FOURSQUARE_ACCESS_TOKEN` environment variable or as an unquoted assignment in the ignored repository `.env` file. The environment takes precedence. Only this variable is read from the file. Use a single assignment in a regular file owned by the current user with mode 600. Symlinks, multiple hard links and group or public permissions are refused. Set the environment variable directly on systems without POSIX file locking. The sync does not need the application's client credentials.
 
 For an existing JSON credentials file with a `token` field, run `crumbs import-foursquare-credentials private/4sq.creds` once, substituting the path to the original file. This offline command works from an editable checkout on Linux or macOS. It appends only the user token to the ignored `.env`, creates that file with mode 600 if needed and refuses to overwrite a different token. Repeating the import with the same value makes no change. You can then sync without the legacy file or service.
@@ -24,6 +26,22 @@ crumbs import-foursquare --historical data/exports/earlier.json
 - Historical import adds missing check-ins and records older, different versions for IDs already present. These versions never replace the current observation, invalidate its photo links or move the sync cursor. The `historical` count is newly saved older versions, separate from new check-ins. Only a regular import or a live edit can update a known current observation. Crumbs reads JSON only. For a legacy database, export only the check-in objects to a private file. Never load an untrusted SQL dump into your store.
 - A check-in records the provider ID, UTC instant, supplied offset in minutes, and available venue identity, category and coordinates. Venue coordinates describe the venue. They are not a device GPS fix. Missing data stays unknown. A changed observation appends a new version. Missing upstream entries do not delete local history.
 - The sync requests only the owner's check-in endpoint. It sends the OAuth token to Foursquare over HTTPS, disables redirects and does not print request URLs. It discards unrelated response fields, including comments and photos. Use one account per database.
+
+## Compare a personal Swarm download
+
+In [Foursquare privacy settings](https://foursquare.com/legal/privacy-center/), choose **Initiate Data Download Request**. Keep the downloaded ZIP private. Pass the ZIP itself, the extracted folder containing `checkins1.json`, `checkins2.json` and so on, or one numbered JSON file. Prefer the entire ZIP for coverage checks.
+
+```sh
+crumbs compare-foursquare data/exports/swarm.zip
+```
+
+This reads only the numbered JSON parts in a ZIP or folder. Photos, account files, comments and passive location history stay out of the comparison. Crumbs does not extract files, contact the provider, save check-ins or move a sync cursor. The report contains counts and existing sync coverage. It omits names, coordinates and check-in IDs.
+
+- `missing_locally` counts distinct IDs in the download that are absent from the current store. `only_local` is the reverse. The store may include earlier imports and check-ins made after the export. A single part can only show partial coverage.
+- `shared_differences` compares the UTC second, offset, venue ID and name on matching IDs. Missing values and later edits can both cause differences. A provider lifetime count alone cannot tell which records are missing or why.
+- A ZIP needs one sequence of files starting at 1 in the same folder. A directory reader looks only at the selected level. Gaps in numbering, conflicting versions of one ID, malformed parts, files over 32 MiB or a combined check-in payload over 128 MiB stop the comparison.
+
+The personal download shape differs from API JSON. The [published sample](https://github.com/Freika/dawarich/blob/32ee5dbf06ceb401ad49b1b0854f6cf0d7e56165/spec/fixtures/files/swarm/checkins1.json) has a top-level `items` array, UTC text timestamps with optional fractions, offsets in minutes and optional venue metadata. See the [ZIP layout](https://dawarich.app/docs/getting-started/import-existing-data/) and [time interpretation](https://checkinredate.utilpop.com/). Top-level coordinates describe the check-in and can occur even on a record without a venue.
 
 ## Sync from the owner app
 

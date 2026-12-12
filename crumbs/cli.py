@@ -78,6 +78,8 @@ def main(argv=None) -> int:
     p_meals.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     p_creds = sub.add_parser("import-foursquare-credentials", help="import the owner token from legacy credentials")
     p_creds.add_argument("path", type=Path)
+    p_compare_fsq = sub.add_parser("compare-foursquare", help="compare a Swarm download with local check-ins by ID")
+    p_compare_fsq.add_argument("path", type=Path, help="personal ZIP, extracted folder or checkins1.json")
     sub.add_parser("stays", help="derive dwell stays from location history")
     sub.add_parser("tz", help="estimate camera UTC offsets for photos without a recorded one (GPS time/zone, track, neighbors)")
     sub.add_parser("backfill-time", help="re-read capture-time tags from the originals (recorded UTC offset, GPS time, file-name/folder dates)")
@@ -203,6 +205,20 @@ def main(argv=None) -> int:
         import json
 
         print(json.dumps(sources.inventory(conn), indent=2))
+        return 0
+    if args.cmd == "compare-foursquare":
+        import json
+        from . import swarm
+
+        try:
+            download = swarm.read(args.path.expanduser())
+        except (OSError, UnicodeError, OverflowError, RecursionError):
+            ap.error("Could not open the Swarm download.")
+        except ValueError as exc:
+            ap.error(str(exc))
+        with conn:
+            conn.execute("BEGIN")
+            print(json.dumps(swarm.compare(conn, download), indent=2))
         return 0
     if args.cmd == "import-file":
         import json

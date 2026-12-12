@@ -108,6 +108,36 @@ class ApiTests(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=3) as response:
             self.assertEqual(json.load(response), {"results": []})
 
+    def test_map_refreshes_after_edits_with_unchanged_ids(self):
+        from crumbs import export_spike
+        from test_ask_review import build_store
+
+        c = api.db.connect(self.root / "synthetic.db")
+        self.addCleanup(c.close)
+        api.db.init_schema(c)
+        build_store(c)
+        with c:
+            c.execute("UPDATE media_items SET gps_lat=1, gps_lon=2 WHERE id=1")
+        base = self.start_server()
+
+        def fetch():
+            req = urllib.request.Request(base + "/v1/map", headers={"Authorization": "Bearer synthetic-test-token"})
+            with urllib.request.urlopen(req, timeout=3) as r:
+                self.assertEqual(r.headers["Cache-Control"], "no-store")
+                return json.load(r)["features"][0]
+
+        with patch.object(export_spike, "export_geojson", wraps=export_spike.export_geojson) as export:
+            self.assertEqual(fetch()["geometry"]["coordinates"], [2, 1])
+            self.assertEqual(fetch()["properties"]["visit_id"], 1)
+            self.assertEqual(export.call_count, 1)
+            with c:
+                c.execute("UPDATE visit_media SET visit_id=2 WHERE media_id=1")
+            self.assertEqual(fetch()["properties"]["visit_id"], 2)
+            with c:
+                c.execute("UPDATE media_items SET gps_lat=3 WHERE id=1")
+            self.assertEqual(fetch()["geometry"]["coordinates"], [2, 3])
+            self.assertEqual(export.call_count, 3)
+
     def test_review_submission_cannot_be_replayed(self):
         from test_ask_review import build_store
 

@@ -42,9 +42,6 @@ from . import config, current, db, netguard
 from .status import glimmer_status
 from .places import haversine_m, nearby as places_nearby, search_name
 
-MAP_CACHE = {"key": None, "value": None, "lock": threading.Lock()}
-
-
 def _tier_of(q) -> int:
     try:
         return max(0, min(2, int(q.get("tier", ["1"])[0])))
@@ -96,6 +93,9 @@ def make_handler(conn):
     token = os.environ.get("CRUMBS_API_TOKEN", "").strip()
     agent_token = os.environ.get("CRUMBS_AGENT_TOKEN", "").strip()
     token_mode = bool(token or agent_token)
+    # A different server may serve an entirely different store with identical ids.
+    map_cache = {}
+    map_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -116,12 +116,7 @@ def make_handler(conn):
 
         def _json(self, obj, code=200):
             body = json.dumps(obj, ensure_ascii=False).encode()
-            self.send_response(code)
-            self._cors()
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            return self._bytes(body, "application/json", code)
 
         def _role(self):
             """'owner', 'agent', or None (unauthorized)."""
@@ -189,7 +184,7 @@ def make_handler(conn):
                 if path == "/v1/map":
                     if self._role() == "agent":
                         return self._json({"error": "map data has exact coordinates; owner token only"}, 403)
-                    return self._json(self._map())
+                    return self._bytes(self._map(), "application/json")
                 if path == "/v1/places":
                     return self._json({"places": search_name(conn, q.get("q", [""])[0])})
                 if path == "/v1/anchor":
@@ -232,7 +227,7 @@ def make_handler(conn):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("Cache-Control", "private, max-age=3600" if ctype == "image/jpeg" else "no-store")
             self._cors()
             self.end_headers()
             self.wfile.write(body)
@@ -301,14 +296,23 @@ def make_handler(conn):
             same shape as `crumbs export-spike`. Cached until the store changes."""
             from .export_spike import export_geojson
 
-            key = conn.execute(
-                "SELECT (SELECT MAX(id) FROM media_items), (SELECT MAX(id) FROM classifications), "
-                "(SELECT MAX(id) FROM visits), (SELECT COUNT(*) FROM visits)").fetchone()
-            key = tuple(key)
-            with MAP_CACHE["lock"]:
-                if MAP_CACHE["key"] != key:
-                    MAP_CACHE["value"], MAP_CACHE["key"] = export_geojson(conn), key
-                return MAP_CACHE["value"]
+            with map_lock:
+                # Read the revision vector, features and summaries in one snapshot.
+                conn.execute("SAVEPOINT map_read")
+                try:
+                    revisions = tuple(conn.execute(
+                        """SELECT dataset, revision FROM revisions WHERE dataset IN
+                           ('media_items','tz_estimates','classifications','visits',
+                            'visit_media','trips','trip_visits') ORDER BY dataset"""))
+                    view = conn.execute("SELECT sql FROM sqlite_temp_master WHERE name='current_classification'").fetchone()
+                    key = (revisions, view)
+                    if key not in map_cache:
+                        body = json.dumps(export_geojson(conn), ensure_ascii=False, separators=(",", ":")).encode()
+                        map_cache.clear()
+                        map_cache[key] = body
+                    return map_cache[key]
+                finally:
+                    conn.execute("RELEASE map_read")
 
         def _search(self, q, tier):
             text = q.get("q", [""])[0]

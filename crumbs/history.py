@@ -151,11 +151,13 @@ def _inspect(conn, vid, ex):
                       json_extract(c.labels_json,'$.confidence') AS classification_confidence,
                       json_extract(c.labels_json,'$.category') AS category,
                       e.model AS reader,e.checkpoint AS extraction,
-                      e.created_by AS extraction_method,e.run_id AS extraction_run
+                      e.created_by AS extraction_method,e.run_id AS extraction_run,
+                      CASE WHEN r.stage IN ('extract','read-photos','reread-extractions') THEN r.stage END AS extraction_stage
                FROM visit_media vm JOIN media_items m ON m.id=vm.media_id
                LEFT JOIN visit_times t ON t.media_id=m.id
                LEFT JOIN current_classification c ON c.media_id=m.id
                LEFT JOIN current_extraction e ON e.media_id=m.id
+               LEFT JOIN runs r ON r.id=e.run_id
                WHERE vm.visit_id=?1 ORDER BY coalesce(t.utc,t.local),m.id""", (vid,)):
         data = ex.get(r["id"]) or {}
         photo = dict(r)

@@ -17,7 +17,7 @@ const stages = {
 const batchNames = {
   classify: 'Photo classification', 'classify-labeled': 'Labeled photo comparison',
   extract: 'Photo reading', describe: 'Photo descriptions', 'read-documents': 'Document reading',
-  'reread-extractions': 'Rechecking photo readings',
+  'read-photos': 'Selected photo reading', 'reread-extractions': 'Rechecking photo readings',
 };
 
 function runNotice({ stage, status, progress }) {

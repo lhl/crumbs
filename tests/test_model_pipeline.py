@@ -141,6 +141,59 @@ class PipelineTests(unittest.TestCase):
                     self.assertFalse(any(key.startswith("dry_") for key in body))
                     self.assertEqual(body["messages"][0]["content"][1]["text"], classify.PROMPT)
 
+    def test_read_selected_skips_existing_active_results_and_never_expands_to_all(self):
+        c = self.conn
+        c.execute("DELETE FROM classifications WHERE media_id=1")
+        c.execute("UPDATE classifications SET labels_json='{}' WHERE media_id=2")
+        for mid, role in ((2, "comparator"), (3, "production")):
+            c.execute("INSERT INTO extractions(media_id,model,checkpoint,role,data_json) VALUES(?,?,'old',?,?)",
+                      (mid, classify.MODEL, role, json.dumps(EVIDENCE)))
+        c.commit()
+        result = {"parsed": EVIDENCE, "content": "synthetic", "created_by": "extract-v1"}
+        with patch.object(extract, "extract_one", return_value=result) as reader:
+            for bad in ([], ["0"], ["all"], ["1", "all"], ["2", "999"], ["2", "01"]):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    extract.read_selected(c, bad)
+            with patch.dict(os.environ, CRUMBS_PRODUCTION_MODEL="another"), \
+                    patch.object(config, "PRODUCTION_MODEL", "another"), self.assertRaisesRegex(ValueError, "writer"):
+                extract.read_selected(c, ["1"])
+            reader.assert_not_called()
+            self.assertFalse(c.execute("SELECT 1 FROM runs").fetchone())
+            selected = ["2", "3", "1", "1"]
+            self.assertEqual(extract.read_selected(c, selected),
+                             {"selected": 3, "cached": 1, "extracted": 2, "targets": 2, "unattempted": 0, "failed": 0})
+            self.assertEqual(extract.read_selected(c, selected)["cached"], 3)
+            self.assertEqual([call.args[0].name for call in reader.call_args_list], ["hash1.jpg", "hash2.jpg"])
+        self.assertEqual(c.execute("SELECT count(*) FROM extractions").fetchone()[0], 4)
+        self.assertEqual(c.execute("SELECT count(*) FROM current_extraction e JOIN runs r ON r.id=e.run_id "
+                                   "WHERE r.stage='read-photos' AND r.status='ok' AND e.created_by='extract-v1'").fetchone()[0], 2)
+
+    def test_read_selected_resumes_after_partial_failure_and_preserves_newer_reading(self):
+        c = self.conn
+        ok = {"parsed": EVIDENCE, "content": "synthetic"}
+        with patch.object(extract, "extract_one", side_effect=[ok, ValueError("omit")]):
+            result = extract.read_selected(c, ["1", "2"])
+            self.assertEqual((result["extracted"], result["failed"]), (1, 1))
+            self.assertNotIn("omit", json.dumps(result))
+            issue, = pipeline.status(c)["unfinished_runs"]
+            self.assertEqual((issue["stage"], issue["progress"]["saved"]), ("read-photos", 1))
+        with patch.object(extract, "extract_one", return_value=ok) as reader:
+            result = extract.read_selected(c, ["1", "2"])
+            self.assertEqual((result["extracted"], result["cached"]), (1, 1))
+            self.assertEqual(reader.call_args.args[0].name, "hash2.jpg")
+            self.assertFalse(pipeline.status(c)["unfinished_runs"])
+
+        def newer(*args, **kwargs):
+            with contextlib.closing(db.connect(self.path)) as other, other:
+                other.execute("INSERT INTO extractions(media_id,model,checkpoint,data_json) VALUES(3,?,'new',?)",
+                              (classify.MODEL, json.dumps(EVIDENCE)))
+            return ok
+
+        with patch.object(extract, "extract_one", side_effect=newer), self.assertRaisesRegex(ValueError, "changed"):
+            extract.read_selected(c, ["3"])
+        self.assertEqual(c.execute("SELECT checkpoint FROM current_extraction WHERE media_id=3").fetchone()[0], "new")
+        self.assertEqual(c.execute("SELECT count(*) FROM extractions").fetchone()[0], 3)
+
     def test_indeterminate_without_clues_is_an_abstention(self):
         blank = {**EVIDENCE, "visible_text": " \n ", "cannot_determine": True}
         self.assertFalse(extract.uncertain_reading(blank))

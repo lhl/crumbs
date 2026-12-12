@@ -140,6 +140,37 @@ def uncertain_reading(data: dict) -> bool:
         (isinstance(text, str) and text.strip()) or data.get("dish_candidates") or data.get("place_name_candidates"))
 
 
+def _selected_batch(conn, stage, targets):
+    """Guard both a missing reading and a specific invalid one against concurrent writes."""
+    model = model_endpoints.endpoint("vision").storage_model
+    if model != model_endpoints.production_models()[1] or any(
+            row["model"] is not None and row["model"] != model for row in targets):
+        raise ValueError("Active readings differ from the writer. Check CRUMBS_PRODUCTION_MODEL before reading.")
+    try:
+        return model_batch.record(conn, stage, model, extract_all, workers=1, pending=targets,
+                                  expected={row["id"]: row for row in targets})
+    except model_batch.Incomplete as exc:
+        return exc.stats
+
+
+def read_selected(conn, photos) -> dict:
+    """Read an explicit selection, including photos outside automatic routing."""
+    ids = model_batch.selection(photos)
+    if not ids:
+        raise ValueError("Select individual photos for reading")
+    rows = conn.execute("""
+        SELECT m.id, m.content_hash, e.id AS reading, e.model, NULL AS data_json
+        FROM media_items m LEFT JOIN current_extraction e ON e.media_id=m.id
+        WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.id
+    """, (json.dumps(ids),)).fetchall()
+    if len(rows) != len(ids):
+        raise ValueError("Unknown photo ID in selection")
+    targets = [row for row in rows if row["reading"] is None]
+    stats = _selected_batch(conn, "read-photos", targets) if targets else {
+        "extracted": 0, "failed": 0, "unattempted": 0, "targets": 0}
+    return {"selected": len(rows), "cached": len(rows) - len(targets), **stats}
+
+
 def verify(conn, *, reread=False) -> dict:
     """Check the active readings, including older photos outside today's routing."""
     checked = uncertain = 0
@@ -157,14 +188,7 @@ def verify(conn, *, reread=False) -> dict:
     report: dict = {"checked": checked, "uncertain_before": uncertain,
                     "invalid_before": len(invalid), "remaining": len(invalid)}
     if reread and invalid:
-        model = model_endpoints.endpoint("vision").storage_model
-        if any(row["model"] != model for row in invalid):
-            raise ValueError("Active readings differ from the writer. Check CRUMBS_PRODUCTION_MODEL before rereading.")
-        try:
-            stats = model_batch.record(conn, "reread-extractions", model, extract_all, workers=1, pending=invalid,
-                                       expected={r["id"]: r for r in invalid})
-        except model_batch.Incomplete as exc:
-            stats = exc.stats
+        stats = _selected_batch(conn, "reread-extractions", invalid)
         report["reread"] = stats
         report["remaining"] -= stats["extracted"]
     return report
@@ -185,10 +209,10 @@ def extract_all(conn, workers: int = 4, *, pending=None, run=None, expected=None
                 before = expected[media_id]
                 conn.execute("BEGIN IMMEDIATE")
                 if not conn.execute("""
-                    SELECT 1 FROM current_extraction e JOIN media_items m ON m.id=e.media_id
-                    WHERE m.id=? AND m.content_hash=? AND e.id=? AND e.data_json=?
+                    SELECT 1 FROM media_items m LEFT JOIN current_extraction e ON m.id=e.media_id
+                    WHERE m.id=? AND m.content_hash=? AND e.id IS ? AND e.data_json IS ?
                 """, (media_id, before["content_hash"], before["reading"], before["data_json"])).fetchone():
-                    raise ValueError("The photo or reading changed. Run verify-extractions again.")
+                    raise ValueError("The photo or reading changed. Check the selection and try again.")
             conn.execute(
                 "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text, created_by, run_id) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",

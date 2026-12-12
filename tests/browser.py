@@ -731,7 +731,7 @@ def main(root):
                  "VALUES(1,9,55,'gps',16,'synthetic')")
     place_links.build(conn)
     with conn:
-        read_run = conn.execute("INSERT INTO runs(stage,created_by,status) VALUES ('extract','test','ok')").lastrowid
+        read_run = conn.execute("INSERT INTO runs(stage,created_by,status) VALUES ('read-photos','test','ok')").lastrowid
         conn.execute("UPDATE extractions SET created_by='extract-v1-long',run_id=? WHERE media_id=1", (read_run,))
         conn.execute("UPDATE classifications SET raw_json=? WHERE media_id=1", (json.dumps({"recovered": True}),))
         analysis = dict.fromkeys(descriptions.Description.model_fields)
@@ -740,6 +740,8 @@ def main(root):
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('describe','test')").lastrowid
         progress = {"total": 3, "saved": 1, "failed": 1, "updated_at": "2025-11-24 12:34:56"}
         conn.execute("UPDATE runs SET stats_json=? WHERE id=?", (json.dumps({"progress": progress}), run))
+        conn.execute("INSERT INTO runs(stage,created_by,status,stats_json) VALUES('read-photos','test','failed',?)",
+                     (json.dumps({"progress": progress}),))
         conn.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
                         VALUES (1,?,?,?,?,?)""", (*descriptions.active_key(), json.dumps(analysis), run))
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('read-documents','test')").lastrowid
@@ -794,6 +796,7 @@ def main(root):
         page.locator("#btn-status").click()
         expect(page.locator("#archive-content")).to_contain_text("Models and privacy")
         expect(page.locator("#archive-content")).to_contain_text("Photo descriptions · running · 1 of 3 saved · 1 failed")
+        expect(page.locator("#archive-content")).to_contain_text("Selected photo reading · failed · 1 of 3 saved · 1 failed")
         expect(page.locator("#archive-content")).to_contain_text("Last update 2025-11-24 12:34:56 UTC")
         expect(page.locator("#archive-content")).to_contain_text("read-documents · running · check crumbs runs")
         expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 3 with classify")
@@ -824,6 +827,7 @@ def main(root):
         page.get_by_text("See evidence", exact=True).click()
         expect(page.locator(".evidence-row")).to_contain_text("grilled fish")
         expect(page.locator(".evidence-row")).to_contain_text(f"extract-v1-long · run #{read_run}")
+        expect(page.locator(".evidence-row")).to_contain_text("Extraction by request")
         expect(page.locator(".evidence-row")).to_contain_text("Classification · muse-glimmer-30b · synthetic")
         expect(page.locator(".evidence-row")).to_contain_text("Recovered from a partial reply")
         expect(page.locator(".evidence-row")).to_contain_text("UTC+09:00 · Recorded camera offset")

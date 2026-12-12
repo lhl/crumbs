@@ -26,6 +26,8 @@ If a photo reading hits its 1,100-token limit or fails field validation, Crumbs 
 
 An interrupted answer can contain valid-looking JSON. Crumbs discards it and leaves the photo eligible for a later run. A complete response can still omit text or misread it. Check the photo itself before relying on a name.
 
+To fill a missing reading without running another checkpoint across the archive, [select specific photos](pipeline.md#read-selected-photos). For hosted Shisa use `crumbs-shisa read-photos 12 17` after checking those IDs in the Shisa store.
+
 ## Use Shisa API
 
 This is a post-hackathon option. The provider receives analysis images (including any readable faces, signs, or receipts) during triage and extraction. When you use the Ask agent, it receives your question and text from matching local records. An Ask photo lookup sends selected analysis images to the vision endpoint. Crumbs does not upload original photo files, raw location history, or the database through these model calls. If you don't want to share this material, keep the local defaults.

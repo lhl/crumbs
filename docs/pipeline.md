@@ -211,6 +211,19 @@ In the owner app, open **Status** and review the list under **Processing**. **Re
 
 `POST /v1/rebuild` takes `{"scope":"derived"}` and waits for the result. `GET /v1/rebuild` reports the active stage and completed stages for this server process. Both are owner-only. A rebuild and a web sync cannot run at the same time in one server. A competing request returns 409. Avoid changing the store from the terminal during a rebuild. If a stage fails, check `crumbs runs` and retry when other writes finish. Earlier completed stages can be reused.
 
+## Read selected photos
+
+When you spot a menu or sign that automatic classification missed, find the photo numbers under **History → Photos**. Check the archive and [vision endpoint](model-endpoints.md) before running the command. A hosted model receives the selected image pixels.
+
+```sh
+crumbs read-photos 12 17
+crumbs run --no-inference
+```
+
+`read-photos` needs individual IDs. It validates the full selection before inference, ignores duplicates and skips any photo with an active reading, including an older checkpoint of the selected model. Comparison readings don't count. A photo can be read without a classification. The command sends one photo at a time, using the same extraction rules as `run`. Check `selected`, `cached`, `extracted`, `failed` and `unattempted` in the JSON report. A failed or interrupted batch keeps completed readings. Repeat the same selection to resume.
+
+The original classifications and evaluation labels stay unchanged. **History → See evidence** marks these readings as **Extraction by request**. New readings can affect searches and place candidates. Rebuild locally as above, then update the [optional text index](model-endpoints.md#index-dish-readings-and-captions) if you use it.
+
 ## Check stored photo readings
 
 `crumbs verify-extractions` checks active readings against the current extraction schema, offline. This can catch older results saved before validation was added, including photos which no longer qualify for a new read. It skips historical versions and comparison models. Exit code 1 means invalid readings remain. Passing this check says nothing about transcription accuracy.

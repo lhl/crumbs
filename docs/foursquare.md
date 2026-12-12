@@ -2,7 +2,7 @@
 
 `crumbs sync-foursquare` reads your own history through the [Foursquare user check-ins API](https://docs.foursquare.com/developer/reference/get-user-checkins). It works independently of the old sync service and its database. There is no background polling.
 
-Provide an authorized user access token in the `FOURSQUARE_ACCESS_TOKEN` environment variable or as an unquoted assignment in the ignored repository `.env` file. The environment takes precedence. Only this variable is read from the file. Keep the file owner-readable only. The sync does not need the application's client credentials.
+Provide an authorized user access token in the `FOURSQUARE_ACCESS_TOKEN` environment variable or as an unquoted assignment in the ignored repository `.env` file. The environment takes precedence. Only this variable is read from the file. Use a single assignment in a regular file owned by the current user with mode 600. Symlinks, multiple hard links and group or public permissions are refused. Set the environment variable directly on systems without POSIX file locking. The sync does not need the application's client credentials.
 
 For an existing JSON credentials file with a `token` field, run `crumbs import-foursquare-credentials private/4sq.creds` once, substituting the path to the original file. This offline command works from an editable checkout on Linux or macOS. It appends only the user token to the ignored `.env`, creates that file with mode 600 if needed and refuses to overwrite a different token. Repeating the import with the same value makes no change. You can then sync without the legacy file or service.
 

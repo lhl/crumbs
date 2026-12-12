@@ -86,6 +86,7 @@ class CheckinTests(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / ".env"
             env.write_text("FOURSQUARE_ACCESS_TOKEN=fixture\n")
+            env.chmod(0o600)
             self.assertEqual(fs.access_token(env), "synthetic")
             with patch.dict(os.environ, {}, clear=True):
                 self.assertEqual(fs.access_token(env), "fixture")
@@ -182,6 +183,30 @@ class LegacyImportTests(TestCase):
         self.assertTrue(fs.import_credentials(self.source))
         self.assertFalse(fs.import_credentials(self.source))
         self.assertEqual(self.env.read_bytes(), b"# example\r\nANOTHER=keep\nFOURSQUARE_ACCESS_TOKEN=synthetic\n")
+
+    def test_sync_uses_only_unambiguous_private_credentials(self):
+        self.env.write_text('export FOURSQUARE_ACCESS_TOKEN="fixture"\n')
+        self.env.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "owner-only"):
+            fs.access_token()
+        self.env.chmod(0o600)
+        self.assertEqual(fs.access_token(), "fixture")
+        self.env.write_text("FOURSQUARE_ACCESS_TOKEN=fixture\n" * 2)
+        with self.assertRaisesRegex(ValueError, "Expected one"):
+            fs.access_token()
+        self.env.write_text("FOURSQUARE_ACCESS_TOKEN=omit invalid\n")
+        with self.assertRaisesRegex(ValueError, "Invalid") as failure:
+            fs.access_token()
+        self.assertNotIn("omit", str(failure.exception))
+        self.env.unlink()
+        self.env.symlink_to(self.source)
+        with self.assertRaisesRegex(ValueError, "safely"):
+            fs.access_token()
+        self.env.unlink()
+        self.env.hardlink_to(self.source)
+        self.env.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "owner-only"):
+            fs.access_token()
 
     def test_refuse_overwrite_unsafe_destination_or_malformed_token(self):
         self.ignore.write_text("")

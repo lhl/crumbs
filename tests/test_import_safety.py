@@ -130,3 +130,23 @@ class TrackTests(TestCase):
             self.load(self.point(), self.point([6, 5]))
         for table in ("source_imports", "location_records"):
             self.assertEqual(self.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+
+
+@skipUnless(os.name == "posix", "POSIX mode bits")
+class StoreTests(TestCase):
+    def test_new_store_is_private_and_existing_permissions_are_preserved(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "new"
+        path = root / "store.db"
+        conn = db.connect(path)
+        try:
+            db.init_schema(conn)
+            self.assertEqual(root.stat().st_mode & 0o077, 0)
+            for store in root.iterdir():
+                self.assertEqual(store.stat().st_mode & 0o077, 0)
+        finally:
+            conn.close()
+        root.chmod(0o750)
+        path.chmod(0o640)
+        db.connect(path).close()
+        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(root.stat().st_mode & 0o777, 0o750)

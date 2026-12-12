@@ -11,6 +11,7 @@ numbered step in `migrations.py`, applied by `init_schema`. Read a table's
 current shape as baseline + migrations.
 """
 
+import os
 import sqlite3
 import threading
 from pathlib import Path
@@ -215,7 +216,16 @@ CREATE TABLE IF NOT EXISTS corrections (
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+    # SQLite inherits the process umask. Reserve new evidence files privately
+    # without changing the caller's umask or permissions on existing stores.
+    if str(db_path) != ":memory:":
+        db_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            fd = os.open(db_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")

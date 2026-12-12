@@ -1,5 +1,6 @@
 """Read only the signed-in owner's check-ins. Never log URLs or raw responses."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.client import HTTPException
 import json
@@ -21,36 +22,52 @@ PAGE_SIZE = 250
 TOKEN = "FOURSQUARE_ACCESS_TOKEN"
 
 
+def _valid_token(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", value):
+        raise ValueError("Invalid Foursquare user token")
+    return value
+
+
 def _tokens(lines):
     for line in lines:
         key, sep, val = line.partition("=")
         if sep and key.strip().removeprefix("export ").strip() == TOKEN:
-            yield val.strip().strip("\"'")
+            val = val.strip()
+            if len(val) >= 2 and val[0] in ("'", '"') and val[0] == val[-1]:
+                val = val[1:-1]
+            yield _valid_token(val)
+
+
+@contextmanager
+def _env_file(path, *, append=False):
+    """Check the open descriptor, never a pathname checked before opening."""
+    import fcntl
+
+    flags = os.O_NOFOLLOW | os.O_NONBLOCK
+    flags |= (os.O_CREAT | os.O_APPEND | os.O_RDWR) if append else os.O_RDONLY
+    with os.fdopen(os.open(path, flags, 0o600), "a+b" if append else "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+                or info.st_mode & 0o077):
+            raise ValueError("Expected a regular, owner-only .env file (mode 600)")
+        fcntl.flock(stream, fcntl.LOCK_EX if append else fcntl.LOCK_SH)
+        stream.seek(0)
+        yield stream
 
 
 def import_credentials(source: Path):
     """Append only the legacy owner token to the ignored, private checkout .env."""
-    import fcntl
-
     try:
-        value = json.loads(source.read_bytes())["token"]
-    except (ValueError, TypeError, KeyError):
+        value = json.loads(source.expanduser().read_bytes())["token"]
+    except (ValueError, TypeError, KeyError, RecursionError):
         raise ValueError("Expected a JSON object with a user token") from None
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._~-]+", value):
-        raise ValueError("Invalid Foursquare user token")
+    _valid_token(value)
     if os.environ.get(TOKEN) and os.environ[TOKEN] != value:
         raise ValueError(f"Another {TOKEN} is active in this environment")
     if subprocess.run(["git", "check-ignore", "-q", "--", ".env"], cwd=REPO_ROOT,
                       stderr=subprocess.DEVNULL).returncode:
         raise ValueError("Import requires a Crumbs checkout where .env is ignored")
-    flags = os.O_CREAT | os.O_APPEND | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(REPO_ROOT / ".env", flags, 0o600), "a+b") as stream:
-        info = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
-                or info.st_mode & 0o077):
-            raise ValueError("Expected a regular, owner-only .env file (mode 600)")
-        fcntl.flock(stream, fcntl.LOCK_EX)
-        stream.seek(0)
+    with _env_file(REPO_ROOT / ".env", append=True) as stream:
         content = stream.read()
         existing = list(_tokens(content.decode().splitlines()))
         if existing:
@@ -66,13 +83,20 @@ def import_credentials(source: Path):
 
 def access_token(env_file=None):
     value = os.environ.get(TOKEN)
-    if not value:
-        path = env_file or REPO_ROOT / ".env"
-        if path.is_file():
-            value = next(_tokens(path.read_text().splitlines()), None)
-    if not value:
+    if value:
+        return _valid_token(value)
+    try:
+        with _env_file(env_file or REPO_ROOT / ".env") as stream:
+            entries = list(_tokens(stream.read().decode().splitlines()))
+    except FileNotFoundError:
+        entries = []
+    except (OSError, ImportError, UnicodeError):
+        raise ValueError(f"Cannot safely read .env. Check permissions or set {TOKEN} in the environment") from None
+    if not entries:
         raise ValueError(f"Set {TOKEN} in the environment or ignored .env")
-    return value
+    if len(entries) != 1:
+        raise ValueError(f"Expected one {TOKEN} assignment in .env")
+    return entries[0]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

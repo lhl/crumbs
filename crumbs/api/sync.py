@@ -2,14 +2,14 @@
 
 from threading import Lock
 
-from .. import foursquare, home_review, pipeline
+from .. import foursquare, home_review, pipeline, trip_boundaries
 from .guard import error
 
 
 class ArchiveUpdates:
     def __init__(self):
         self._lock = Lock()
-        self._home_edit = False
+        self._editing = False
         self._states = {"checkin_sync": {"state": "idle"}, "rebuild": {"state": "idle"}}
 
     def progress(self):
@@ -17,22 +17,30 @@ class ArchiveUpdates:
             return {k: state.copy() for k, state in self._states.items()}
 
     def _busy(self):
-        return self._home_edit or any(job["state"] == "running" for job in self._states.values())
+        return self._editing or any(job["state"] == "running" for job in self._states.values())
 
     def review_home(self, conn, item):
+        return self._edit(conn, item, home_review.review, "home periods")
+
+    def edit_trip(self, conn, item):
+        return self._edit(conn, item, trip_boundaries.change, "trip boundaries")
+
+    def _edit(self, conn, item, action, label):
         with self._lock:
             if self._busy():
                 return error(409, "An archive update is already running.")
-            self._home_edit = True
+            self._editing = True
         try:
-            return home_review.review(conn, **item.model_dump())
+            return action(conn, **item.model_dump())
         except home_review.StalePeriod:
             return error(409, "The period or its evidence changed. Refresh home periods and check for pending stages.")
+        except trip_boundaries.StaleBoundary:
+            return error(409, "Trips changed. Reopen Trips and check for pending stages in Status.")
         except Exception:
-            return error(503, "Could not update home periods. Please try again.")
+            return error(503, f"Could not update {label}. Please try again.")
         finally:
             with self._lock:
-                self._home_edit = False
+                self._editing = False
 
     def _run(self, key, action, initial, failure, status):
         with self._lock:

@@ -42,6 +42,13 @@ class TripName(BaseModel):
     name: str | None = Field(max_length=160)
 
 
+class TripEdit(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    state: str = Field(pattern=r"^[0-9a-f]{64}$")
+    decision: Literal["split", "join", "clear"]
+
+
 class LodgingReview(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     key: str = Field(pattern=r"^[0-9a-f]{64}$")

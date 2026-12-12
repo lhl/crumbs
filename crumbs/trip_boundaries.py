@@ -7,6 +7,7 @@ clock sequence must not silently inherit the decision.
 
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 import hmac
 import json
 
@@ -158,8 +159,9 @@ def _review(conn, trip):
         raise StaleBoundary
     tid = selected[0]
     stops = list(conn.execute("""
-        SELECT b.position,b.boundary_key,t.trip_id,v.started_at,v.ended_at,v.photo_count,
-               v.started_utc,v.ended_utc,e.decision,v.id
+        SELECT b.boundary_key,t.trip_id,v.started_at,v.ended_at,v.photo_count,
+               v.started_utc,v.ended_utc,e.decision,v.id,v.center_lat,v.center_lon,
+               (SELECT min(vm.media_id) FROM visit_media vm WHERE vm.visit_id=v.id) AS cover
         FROM trip_basis b JOIN visits v ON v.id=b.visit_id JOIN trip_visits t ON t.visit_id=v.id
         JOIN trips s ON s.id=t.trip_id AND s.created_by LIKE 'group-%'
         LEFT JOIN current_trip_edits e ON b.boundary_key=e.boundary_key
@@ -170,13 +172,18 @@ def _review(conn, trip):
             continue
         active = following["decision"] in ("split", "join")
         same = prior["trip_id"] == following["trip_id"]
+        gap = datetime.fromisoformat(following["started_utc"]) - datetime.fromisoformat(prior["ended_utc"])
         items.append({"key": following["boundary_key"], "decision": following["decision"] if active else None,
                       "action": "clear" if active else "split" if same else "join",
                       "before": _stop(prior, "ended_at", titles), "after": _stop(following, "started_at", titles),
-                      "separate": not same})
+                      "separate": not same, "gap_seconds": int(gap.total_seconds())})
     return {"state": state, "items": items, "trip": titles[tid]["name"]}
 
 
 def _stop(row, field, titles):
+    from .geo import locate
+
+    near = locate(row["center_lat"], row["center_lon"]) if row["center_lat"] is not None else None
     return {"visit_id": row["id"], "local": row[field], "photos": row["photo_count"],
+            "cover": row["cover"], "near": near["city"] if near and near["distance_m"] <= 15_000 else None,
             "trip": titles[row["trip_id"]]["name"], "named": titles[row["trip_id"]]["source"] == "owner"}

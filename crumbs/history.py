@@ -85,7 +85,9 @@ def index(conn):
     result: dict = {name: sorted(items.values(), key=lambda g: g["last"] or "", reverse=True)
               for name, items in groups.items()}
     result["places"].sort(key=lambda g: -g["count"])
+    boundaries = dict(conn.execute("SELECT id,boundary_source FROM trips"))
     for trip in result["trips"]:
+        trip["boundary_source"] = boundaries[trip["key"]]
         if title := titles.get(trip["key"]):
             trip["name_source"] = title["source"]
             trip["suggested"] = title["suggested"]
@@ -208,6 +210,7 @@ def read(conn, params):
         if kind == "trip" and not offset:
             trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
             out["trip_name"] = titles.get(trip["id"])
+            out["boundary_source"] = trip["boundary_source"]
             out["plans"] = [event for event in itinerary.events(conn) if itinerary.overlaps(event, trip)]
             out["lodging"] = lodging.evidence(conn, trip["id"])
             out["segments"] = segments.outline(conn, trip["id"])

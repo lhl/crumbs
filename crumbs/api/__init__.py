@@ -308,6 +308,21 @@ def create_app(conn) -> FastAPI:
     def review_home(item: contract.HomeReview):
         return updates.review_home(conn, item)
 
+    @owner.get("/trip-boundaries")
+    def trip_boundaries(request: Request, trip: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None):
+        from ..trip_boundaries import StaleBoundary, review
+
+        if any(k != "trip" or len(v) != 1 for k, v in _params(request).items()):
+            return error(400, "Invalid trip parameters.")
+        try:
+            return review(conn, trip)
+        except StaleBoundary:
+            return error(409, "Reopen Trips and check for pending stages in Status.")
+
+    @owner.post("/trip-boundaries")
+    def edit_trip(item: contract.TripEdit):
+        return updates.edit_trip(conn, item)
+
     @owner.post("/trip-name")
     def rename_trip(item: contract.TripName):
         from ..trip_names import StaleTrip, rename

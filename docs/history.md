@@ -86,6 +86,14 @@ The first page of `GET /v1/history?trip=5` includes `trip_name` with `name`, `su
 
 Names follow the exact photo set across rebuilds. A split, merge or other membership change can leave a saved name unmatched. `GET /v1/history` lists these under `detached_trip_names`. To clear one, send its `key` and `revision` with `trip_id: null` and `name: null`. Changes append to local history. An active owner name protects its photos from import removal, even while unmatched.
 
+## Trip boundaries
+
+The owner-only `GET /v1/trip-boundaries?trip=KEY` uses the current `trip_name.key` to list possible edits. Each row shows the adjacent stops in camera local time, their approximate nearby towns when known and the gap in seconds measured in UTC. An edit never divides a stop. A split creates separate trip intervals. A join combines consecutive trips and can include intervening nights or plans. Visits previously outside those trips stay outside.
+
+To apply an option, send the response's `state`, the option's `key` and its `action` as `decision` to `POST /v1/trip-boundaries`. Actions are `split`, `join` and `clear`. A successful change rebuilds trips and legs in the same transaction. Trip IDs, names and map groupings can change. History returns `boundary_source` to distinguish edits from inferred groups. A pending rebuild affecting trips, a concurrent update or an old view can return 409.
+
+`GET /v1/trip-boundaries` without a trip lists current changes. An unmatched change remains visible as `detached` and accepts `clear`. [The original evidence](pipeline.md) determines when a rule can apply again. A restored photo group can recover an earlier owner title.
+
 ## Trip legs
 
 Open **History → Trips** and select a trip. Expand **Trip legs** to open an approximate area and see just its visits and overnight evidence. Longer outlines have a filter for area names and displayed dates. A GPS night means the location track covered 03:00. Confirmed stays have a separate count. A leg with no photos can still have a GPS night.

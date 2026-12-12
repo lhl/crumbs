@@ -9,7 +9,7 @@ import sys
 import tempfile
 from unittest import TestCase, skipUnless
 
-from crumbs import ask, checkins, config, db, history, images, lodging, pipeline, sources
+from crumbs import ask, checkins, config, db, events, history, images, lodging, pipeline, sources
 
 
 @skipUnless(shutil.which("exiftool") and shutil.which(images.MAGICK) and find_spec("osmium") and find_spec("duckdb"),
@@ -29,7 +29,12 @@ class FixtureTests(TestCase):
             counts = {src["key"]: src["records"] for src in sources.inventory(c)}
             video_count = int(bool(shutil.which("ffmpeg") and shutil.which("ffprobe")))
             self.assertEqual(counts, {"photos": 4, "videos": video_count, "sam": 3, "wanderings": 32, "device": 0, "places": 3,
-                                      "foursquare": 3, "tripit": 2, "flighty": 1, "calendar": 1, "msgvault": 0})
+                                      "foursquare": 3, "tripit": 2, "flighty": 1, "calendar": 1, "msgvault": 0,
+                                      "google-timeline": 2})
+            for day in ("2025-03-01", "2025-03-02"):
+                estimate, = events.on_day(c, day)["timeline"]
+                self.assertEqual(estimate["starts_at"][:10], day)
+                self.assertNotIn("place_key", estimate)
             self.assertEqual(pipeline.run(c, inference=False), {})
             self.assertEqual(pipeline.status(c)["pending"]["classify"], 4)
             check = checkins.timeline(c, {"directory": ["linked"]})

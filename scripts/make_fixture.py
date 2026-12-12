@@ -76,12 +76,21 @@ def _locations(root):
         point(_time(stamp), position)
         point(_time(stamp) + timedelta(minutes=35), position)
     (root / "track.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": features}))
-    checks = []
+    checks, segments = [], []
     for key, stamp, (lat, lon), name, kind in STOPS:
         if name:
             checks.append({"id": f"test-{key}", "createdAt": int(_time(stamp).timestamp()), "timeZoneOffset": 540,
                            "venue": {"id": f"venue-{key}", "name": name, "categories": [{"name": kind}],
                                      "location": {"lat": lat, "lng": lon}}})
+        if kind in ("Cafe", "Restaurant"):
+            segments.append({
+                "startTime": (_time(stamp) - timedelta(minutes=5)).isoformat(),
+                "endTime": (_time(stamp) + timedelta(minutes=40)).isoformat(),
+                "startTimeTimezoneUtcOffsetMinutes": 540, "endTimeTimezoneUtcOffsetMinutes": 540,
+                "visit": {"topCandidate": {"placeId": f"fiction-{key}", "probability": 0.8,
+                                           "placeLocation": {"latLng": f"{lat}°, {lon}°"}}},
+            })
+    (root / "timeline.json").write_text(json.dumps({"semanticSegments": segments}))
     (root / "checkins.json").write_text(json.dumps(checks))
     previous = checks[0] | {"venue": checks[0]["venue"] | {"name": "Harbor Tea Room"}}
     (root / "earlier.json").write_text(json.dumps([previous]))
@@ -161,7 +170,7 @@ def main():
         ("places.osm", "import-places"), ("places.parquet", "import-places"),
         ("checkins.json", "import-foursquare"), ("earlier.json", "import-foursquare --historical"),
         ("plans.ics", "import-tripit"), ("flights.csv", "import-flighty"), ("sam", "import-sam"),
-        ("calendar.ics", "import-calendar"),
+        ("calendar.ics", "import-calendar"), ("timeline.json", "import-timeline"),
     ]:
         if cli.main([*command.split(), str(root / name)]):
             raise SystemExit(f"Could not complete {command}")

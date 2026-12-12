@@ -40,7 +40,8 @@ class MigrationTests(unittest.TestCase):
         c.row_factory = sqlite3.Row
         c.executescript(db.SCHEMA)  # a store as it stood at the hackathon submission
         c.execute("INSERT INTO source_imports (id,kind,scope,source_ref) VALUES (1,'photos','s','s')")
-        for mid, ts in ((1, "2025-01-01 12:00:00"), (2, "2024-08-19 08:41:30+09:00"), (3, ""), (4, None)):
+        for mid, ts in ((1, "2025-01-01 12:00:00"), (2, "2024-08-19 08:41:30+09:00"), (3, ""), (4, None),
+                        (5, "2024-04-31 11:11:00+01:00")):
             c.execute("INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,captured_at_source,import_id) "
                       "VALUES (?,?,'s','s.jpg',?,?,1)", (mid, f"h{mid}", ts, "exif" if ts is not None else "none"))
         c.execute("INSERT INTO tz_estimates (media_id,offset_hours,track_distance_m,created_by) VALUES (1,9,12.5,'tz-v1(track-match,hourly)')")
@@ -55,6 +56,9 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(rows[2]["captured_at"], "2024-08-19 08:41:30+09:00")  # source value untouched
         self.assertEqual((rows[3]["captured_local"], rows[3]["captured_at_source"]), (None, "none"))
         self.assertEqual((rows[4]["gps_lat"], rows[4]["gps_null_island"]), (None, 1))
+        self.assertEqual(rows[5]["captured_at"], "2024-04-31 11:11:00+01:00")
+        self.assertIsNone(rows[5]["captured_local"])
+        self.assertIsNone(rows[5]["captured_offset_min"])
         old = c.execute("SELECT offset_min, method, created_by FROM tz_estimates").fetchone()
         self.assertEqual(tuple(old), (540, "track", "tz-v1(track-match,hourly)"))
         self.assertEqual(migrations.version(c), migrations.MIGRATIONS[-1][0])
@@ -73,6 +77,24 @@ class MigrationTests(unittest.TestCase):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_valid_clock_and_matching_offset_only(self):
+        row = {"DateTimeOriginal": "2023:02:29 11:34:56", "CreateDate": "2024:02:29 13:01:00",
+               "OffsetTimeOriginal": "+08:00", "OffsetTimeDigitized": "+05:45", "OffsetTime": "-02:00"}
+        t = capture.capture_fields("img.jpg", row)
+        self.assertEqual((t["captured_local"], t["captured_offset_min"]), ("2024-02-29 13:01:00", 345))
+        row.pop("OffsetTimeDigitized")
+        self.assertIsNone(capture.capture_fields("img.jpg", row)["captured_offset_min"])
+        row["DateTimeOriginal"] = "2024:02:29 14:00:12.111-0330"
+        for bad in ("+00:60", "bad+01:00", "+14:01", "-12:15", "+99:00"):
+            row["OffsetTimeOriginal"] = bad
+            self.assertEqual(capture.capture_fields("img.jpg", row)["captured_offset_min"], -210)
+        row["DateTimeOriginal"] = "2024-02-29T14:00:12.345Z"
+        self.assertEqual(capture.capture_fields("img.jpg", row)["captured_offset_min"], 0)
+        row["DateTimeOriginal"] = "2024:02:29 25:00:00"
+        row.pop("CreateDate")
+        self.assertIsNone(capture.capture_fields("img.jpg", row)["captured_local"])
+        self.assertEqual(capture.capture_fields("IMG_20241230_111213.jpg", row)["captured_at_source"], "filename")
+
     def test_gps_time_uses_explicit_offset_and_fractional_seconds(self):
         self.assertEqual(capture.gps_utc({"GPSDateTime": "2025:03:01 12:00:00.000123+05:30"}),
                          "2025-03-01 06:30:00")

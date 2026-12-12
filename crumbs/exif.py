@@ -5,12 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 
-TAGS = [
-    "-DateTimeOriginal", "-CreateDate", "-GPSLatitude", "-GPSLongitude",
-    "-Model", "-ImageWidth", "-ImageHeight", "-OffsetTimeOriginal", "-OffsetTime", "-GPSDateTime",
-    "-Apple:ContentIdentifier",
-]
-TIME_TAGS = ["-DateTimeOriginal", "-CreateDate", "-OffsetTimeOriginal", "-OffsetTime", "-GPSDateTime"]
+TIME_TAGS = ["-DateTimeOriginal", "-CreateDate", "-OffsetTimeOriginal", "-OffsetTimeDigitized", "-GPSDateTime"]
+TAGS = [*TIME_TAGS, "-GPSLatitude", "-GPSLongitude", "-Model", "-ImageWidth", "-ImageHeight", "-Apple:ContentIdentifier"]
 
 
 def read_exif(files: list[Path], tags: list[str] = TAGS) -> dict[str, dict]:

@@ -171,13 +171,14 @@ def backfill_time(conn, batch: int = 2000, reader=read_exif) -> dict:
                 stats["missing_original" if status == "missing" else "unverified_original"] += 1
             # File and folder dates refer to the first import even if it has moved.
             t = capture_fields(r["rel_path"], exif.get(str(path), {}) if path is not None else {})
-            if r["captured_local"] is None and t["captured_local"] is not None:
+            recovered = r["captured_local"] is None and t["captured_local"] is not None
+            if recovered:
                 conn.execute(
                     "UPDATE media_items SET captured_local=?, captured_precision=?, captured_at_source=? WHERE id=?",
                     (t["captured_local"], t["captured_precision"], t["captured_at_source"], r["id"]))
                 stats["dated"][t["captured_at_source"]] = stats["dated"].get(t["captured_at_source"], 0) + 1
-            elif (r["captured_offset_min"] is None and t["captured_offset_min"] is not None
-                  and r["captured_at_source"] == "exif" and t["captured_local"] == r["captured_local"]):
+            if (r["captured_offset_min"] is None and t["captured_offset_min"] is not None
+                    and (recovered or (r["captured_at_source"] == "exif" and t["captured_local"] == r["captured_local"]))):
                 conn.execute("UPDATE media_items SET captured_offset_min=? WHERE id=?", (t["captured_offset_min"], r["id"]))
                 stats["offset_filled"] += 1
             if r["gps_utc"] is None and t["gps_utc"] is not None:

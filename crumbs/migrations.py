@@ -18,6 +18,8 @@ Rules for a step:
 import re
 import sqlite3
 
+from .timeutil import camera_local
+
 
 def _columns(conn, table: str) -> set[str]:
     return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
@@ -53,21 +55,22 @@ def m2_runs(conn):
     """)
 
 
-_OFFSET = re.compile(r"([+-])(\d{2}):?(\d{2})$")
+_OFFSET = re.compile(r"([+-])([0-9]{2}):?([0-9]{2})")
 
 
 def parse_offset_min(text) -> int | None:
     """'+09:00' / '-0530' / 'Z' -> minutes ahead of UTC; None if absent or malformed."""
     if not text:
         return None
-    text = str(text).strip()
+    text = re.sub(r"^[.,][0-9]+", "", str(text).strip())
     if text == "Z":
         return 0
-    m = _OFFSET.search(text)
-    if not m:
+    m = _OFFSET.fullmatch(text)
+    if not m or int(m.group(3)) >= 60:
         return None
     sign = 1 if m.group(1) == "+" else -1
-    return sign * (int(m.group(2)) * 60 + int(m.group(3)))
+    minutes = sign * (int(m.group(2)) * 60 + int(m.group(3)))
+    return minutes if -12 * 60 <= minutes <= 14 * 60 else None
 
 
 def m3_media_time(conn):
@@ -90,7 +93,9 @@ def m3_media_time(conn):
     rows = conn.execute(
         "SELECT id, captured_at FROM media_items WHERE captured_at IS NOT NULL AND length(captured_at) >= 19").fetchall()
     for mid, ts in rows:
-        local = ts[:19].replace("T", " ")
+        local = camera_local(ts)
+        if not local:
+            continue
         conn.execute(
             "UPDATE media_items SET captured_local = ?, captured_offset_min = COALESCE(captured_offset_min, ?), "
             "captured_precision = 'second' WHERE id = ?",

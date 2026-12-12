@@ -51,6 +51,18 @@ class PhotoTests(TestCase):
         self.assertIn(b"'analysis_failed': 1", failed.stdout)
         self.assertNotIn(b"not-a-real-photo", failed.stdout + failed.stderr)
 
+    def test_import_pairs_create_date_with_digitized_offset(self):
+        subprocess.run(["exiftool", "-n", "-overwrite_original", "-CreateDate=2025:03:08 22:15:00",
+                        "-OffsetTimeOriginal=-04:00", "-OffsetTimeDigitized=+05:45", str(self.photo)],
+                       capture_output=True, check=True)
+        env = dict(os.environ, CRUMBS_DB=str(self.store), CRUMBS_DATA_DIR=str(self.output))
+        subprocess.run([sys.executable, "-m", "crumbs.cli", "import-photos", str(self.input)],
+                       capture_output=True, check=True, env=env)
+        c = db.connect(self.store)
+        self.addCleanup(c.close)
+        self.assertEqual(tuple(c.execute("SELECT local,offset_min,utc FROM current_media_time").fetchone()),
+                         ("2025-03-08 22:15:00", 345, "2025-03-08 16:30:00"))
+
     def test_partial_conversion_is_never_published(self):
         def broken(cmd, **opts):
             Path(cmd[-1]).write_bytes(b"\xff\xd8")

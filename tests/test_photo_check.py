@@ -89,7 +89,11 @@ class PhotoCheckTests(TestCase):
             return {str(moved): {"DateTimeOriginal": "2025:02:02 11:10:09", "OffsetTimeOriginal": "+03:00"}}
 
         with redirect_stdout(out):
-            self.assertEqual(importer.backfill_time(c, reader=reader)["dated"], {"exif": 1})
+            filled = importer.backfill_time(c, reader=reader)
+            self.assertEqual(filled["dated"], {"exif": 1})
+            self.assertEqual(filled["offset_filled"], 1)
+            self.assertEqual(importer.backfill_time(c, reader=reader)["offset_filled"], 0)
+        self.assertEqual(c.execute("SELECT captured_offset_min FROM media_items").fetchone()[0], 180)
         self.assertEqual(c.execute("SELECT captured_local FROM media_items").fetchone()[0], "2025-02-02 11:10:09")
         moved.write_bytes(b"replaced too")
         with redirect_stdout(out):

@@ -201,6 +201,8 @@ The first import path and capture facts stay intact. Verification, [region crops
 
 ### Camera clocks and GPS
 
+For new photos, Crumbs validates the date and time before using `DateTimeOriginal` or, when unavailable, `CreateDate`. Each uses its [corresponding EXIF offset](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/Exif.pm#L2273-L2296), `OffsetTimeOriginal` or `OffsetTimeDigitized`, then an offset in the timestamp itself. The modification offset `OffsetTime` is ignored. If neither clock is usable, a filename or dated folder can still supply evidence. Existing observed values remain as imported.
+
 Recorded camera offsets take priority. For photos with time of day and no recorded offset, the `tz` stage compares camera time with the GPS fix in UTC. It accepts the nearest 15-minute offset between UTC−12 and UTC+14 when the residual is at most five minutes. A stale fix near another valid offset can still mislead. Other estimates use offline time zones, track agreement, nearby timed photos or a camera default. A folder date alone never supplies a time of day. Run `crumbs run --no-inference` after upgrading the time estimator to refresh offsets and dependent stages.
 
 Known UTC track readings are converted into the time zone at each position before evaluating home nights. Stays use the zone at the dwell center. When the zone is unknown, the UTC window remains available and local times stay empty. The overnight rule uses a real local 03:00 in the UTC interval. A skipped 03:00 contributes no night, and a repeated one contributes at most one.

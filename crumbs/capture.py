@@ -4,8 +4,7 @@ Used by the importer and by `crumbs backfill-time`. Sources, strongest first,
 recorded in `captured_at_source`:
 
 - ``exif``: DateTimeOriginal (else CreateDate), wall-clock time; the UTC
-  offset comes from OffsetTimeOriginal (else OffsetTime, else an ISO
-  suffix) and is stored only when the camera recorded one.
+  offset comes from the corresponding tag or an ISO suffix.
 - ``filename``: a full date and time in the file name (IMG_20250213_123456,
   PXL_..., "2025-02-13 12.34.56"). Wall-clock, no offset.
 - ``path-date``: a YYYY/MM/DD folder (the iCloud export layout). Day
@@ -21,7 +20,7 @@ import re
 from datetime import datetime
 
 from .migrations import parse_offset_min
-from .timeutil import utc_naive
+from .timeutil import camera_local, utc_naive
 
 _FILENAME = re.compile(
     r"(?<!\d)(20\d{2}|19\d{2})[-_.]?(\d{2})[-_.]?(\d{2})[ _T-]{0,3}(?:at )?(\d{2})[-_.:]?(\d{2})[-_.:]?(\d{2})")
@@ -32,7 +31,8 @@ def _norm_exif(ts) -> str | None:
     """'2019:01:02 13:29:49+09:00' -> ('2019-01-02 13:29:49', '+09:00' suffix kept by caller)."""
     if not ts or not isinstance(ts, str) or len(ts) < 19 or ts.startswith("0000"):
         return None
-    return ts[:10].replace(":", "-") + ts[10:]
+    normalized = ts[:10].replace(":", "-") + ts[10:]
+    return normalized if camera_local(normalized) else None
 
 
 def _valid(y: str, mo: str, d: str, h: str = "0", mi: str = "0", s: str = "0") -> datetime | None:
@@ -69,11 +69,13 @@ def gps_utc(row: dict) -> str | None:
 
 def capture_fields(rel_path: str, row: dict) -> dict:
     """Column values for `media_items` from one exiftool row and the path."""
-    raw = _norm_exif(row.get("DateTimeOriginal")) or _norm_exif(row.get("CreateDate"))
+    original = _norm_exif(row.get("DateTimeOriginal"))
+    raw = original or _norm_exif(row.get("CreateDate"))
     out = {"captured_at": raw, "gps_utc": gps_utc(row), "captured_offset_min": None}
     if raw:
         out.update(captured_at_source="exif", captured_local=raw[:19].replace("T", " "), captured_precision="second")
-        for cand in (row.get("OffsetTimeOriginal"), row.get("OffsetTime"), raw[19:]):
+        tag = "OffsetTimeOriginal" if original else "OffsetTimeDigitized"
+        for cand in (row.get(tag), raw[19:]):
             off = parse_offset_min(cand)
             if off is not None:
                 out["captured_offset_min"] = off

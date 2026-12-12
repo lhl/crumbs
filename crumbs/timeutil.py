@@ -9,6 +9,19 @@ strings. Everything that compares times across sources does it in UTC
 """
 
 from datetime import datetime, timedelta, timezone
+import re
+
+
+def camera_local(ts: str) -> str | None:
+    """Validate the wall clock separately so a bad zone cannot discard a real date."""
+    local = ts[:19].replace("T", " ")
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}", local):
+        return None
+    try:
+        datetime.fromisoformat(local)
+    except ValueError:
+        return None
+    return local
 
 
 def utc_naive(ts: str) -> datetime:

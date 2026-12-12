@@ -22,6 +22,11 @@ def _photos(parser):
     parser.add_argument("--scope", default="")
 
 
+def _checkins(parser):
+    _file(parser)
+    parser.add_argument("--historical", action="store_true", help="backfill older observations without replacing current ones")
+
+
 def _sync(parser):
     parser.add_argument("--full", action="store_true", help="revisit older pages to capture edits")
 
@@ -70,7 +75,7 @@ SOURCES = (
     Source("device", "Owner device", "Positions posted to the local API",
            "location_records WHERE source='owner-device'", ("device",)),
     Source("foursquare", "Foursquare", "Check-ins, latest version per ID", "checkins", ("foursquare",), (
-        Reader("import-foursquare", "read local Foursquare check-in JSON", readers.checkins),
+        Reader("import-foursquare", "read local Foursquare check-in JSON", readers.checkins, _checkins),
         Reader("sync-foursquare", "read your own Foursquare check-ins", readers.sync, _sync, online=True),
     )),
     Source("tripit", "TripIt", "Active calendar plans", "itinerary_events", ("tripit",), (

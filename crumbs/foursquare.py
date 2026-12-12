@@ -168,12 +168,13 @@ def _record(item):
             _text(primary.get("name")), lat, lon)
 
 
-def _store(conn, rows, import_id, *, archive=False):
-    new = changed = 0
+def _store(conn, rows, import_id, *, archive=False, historical=False):
+    new = changed = recovered = 0
     for row in rows:
         prior = conn.execute(
             "SELECT checked_utc,offset_min,venue_id,venue_name,category,lat,lon FROM checkin_observations "
-            "WHERE provider='foursquare' AND external_id=? ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()
+            "WHERE provider='foursquare' AND external_id=? AND historical=0 "
+            "ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()
         if prior and tuple(prior) == row[1:]:
             continue
         if prior and archive and conn.execute(
@@ -181,14 +182,17 @@ def _store(conn, rows, import_id, *, archive=False):
                AND checked_utc IS ? AND offset_min IS ? AND venue_id IS ? AND venue_name IS ?
                AND category IS ? AND lat IS ? AND lon IS ? LIMIT 1""", row).fetchone():
             continue  # the same old version may also occur in an overlapping export
+        earlier = historical and prior is not None
         conn.execute("INSERT INTO checkin_observations(provider,external_id,checked_utc,offset_min,"
-                     "venue_id,venue_name,category,lat,lon,import_id) VALUES ('foursquare',?,?,?,?,?,?,?,?,?)",
-                     (*row, import_id))
-        if prior:
+                     "venue_id,venue_name,category,lat,lon,import_id,historical) VALUES ('foursquare',?,?,?,?,?,?,?,?,?,?)",
+                     (*row, import_id, earlier))
+        if earlier:
+            recovered += 1
+        elif prior:
             changed += 1
         else:
             new += 1
-    return new, changed
+    return new, changed, recovered
 
 
 def _start(conn, source):
@@ -196,13 +200,14 @@ def _start(conn, source):
                         (source,)).lastrowid
 
 
-def import_file(conn, path: Path):
+def import_file(conn, path: Path, *, historical=False):
     try:
         items, _ = _items(json.loads(path.read_bytes()))
     except (json.JSONDecodeError, UnicodeError, RecursionError):
         raise ValueError("Expected a Foursquare JSON export") from None
     # Ignore changes to omitted fields, ordering and whitespace. No provider
-    # revision clock exists, so a file replay must never undo newer live edits.
+    # revision clock exists. A backfill can only supply missing IDs or
+    # additional historical evidence, never replace a current observation.
     rows = {}
     for item in items:
         row = _record(item)
@@ -210,12 +215,18 @@ def import_file(conn, path: Path):
             raise ValueError("Conflicting versions of a check-in in one export")
     payload = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
     ref = "sha256:" + hashlib.sha256(payload).hexdigest()
+    stats = {"read": len(items), "new": 0, "changed": 0}
+    if historical:
+        ref = "historical:" + ref
+        stats["historical"] = 0
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         if conn.execute("SELECT 1 FROM source_imports WHERE kind='foursquare' AND source_ref=?", (ref,)).fetchone():
-            return {"read": len(items), "new": 0, "changed": 0}
-        new, changed = _store(conn, rows.values(), _start(conn, ref), archive=True)
-    return {"read": len(items), "new": new, "changed": changed}
+            return stats
+        new, changed, recovered = _store(conn, rows.values(), _start(conn, ref), archive=True, historical=historical)
+        if historical:
+            stats["historical"] = recovered
+    return {**stats, "new": new, "changed": changed}
 
 
 def _generation(conn):
@@ -282,7 +293,7 @@ def sync(conn, full=False, fetch=page, progress=None):
         with conn:
             _begin_page(conn, import_id or generation)
             import_id = import_id or _start(conn, "users/self/checkins")
-            new, changed = _store(conn, rows, import_id)
+            new, changed, _ = _store(conn, rows, import_id)
         stats["pages"] += 1
         stats["read"] += len(rows)
         stats["new"] += new

@@ -81,6 +81,37 @@ class CheckinTests(TestCase):
             fs.import_file(self.c, path)
         self.assertEqual(fs.sync(self.c, fetch=lambda *_: ([checkin(1)], 1))["changed"], 1)
 
+    def test_historical_import_keeps_current_ids_cursors_and_derived_links(self):
+        c = self.c
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "earlier.json"
+        now = checkin(1, "Current Inn")
+        old = checkin(1, "Former Inn")
+        fs.sync(c, fetch=lambda *_: ([now], 1))
+        current = tuple(c.execute("SELECT * FROM checkins").fetchone())
+        cursor = tuple(c.execute("SELECT * FROM sync_state").fetchone())
+
+        def revision():
+            return c.execute("SELECT revision FROM revisions WHERE dataset='checkin_observations'").fetchone()[0]
+
+        before = revision()
+        path.write_text(json.dumps([old]))
+        imported = fs.import_file(c, path, historical=True)
+        self.assertEqual(imported, {"read": 1, "new": 0, "changed": 0, "historical": 1})
+        self.assertEqual(fs.import_file(c, path, historical=True)["historical"], 0)
+        self.assertEqual(tuple(c.execute("SELECT * FROM checkins").fetchone()), current)
+        self.assertEqual(tuple(c.execute("SELECT * FROM sync_state").fetchone()), cursor)
+        self.assertEqual(revision(), before)
+        self.assertEqual(fs.sync(c, fetch=lambda *_: ([now], 1))["changed"], 0)
+        self.assertEqual(revision(), before)
+        path.write_text(json.dumps([old, checkin(2)]))
+        self.assertEqual(fs.import_file(c, path, historical=True),
+                         {"read": 2, "new": 1, "changed": 0, "historical": 0})
+        self.assertEqual(revision(), before + 1)
+        self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 2)
+        self.assertEqual(c.execute("SELECT count(*) FROM checkin_observations").fetchone()[0], 3)
+        self.assertEqual(fs.sync(c, fetch=lambda *_: ([old], 1))["changed"], 1)
+        self.assertEqual(c.execute("SELECT venue_name FROM checkins WHERE external_id='1'").fetchone()[0], "Former Inn")
+
     def test_late_writer_cannot_replace_the_newer_completion_marker(self):
         def interrupted(*_):
             fs.sync(self.c, fetch=lambda *_: ([checkin(3), checkin(2)], 2))

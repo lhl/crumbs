@@ -486,6 +486,23 @@ def m26_regions(conn):
     """)
 
 
+def m27_checkin_history(conn):
+    """A recovered earlier observation must never become the current version of a known check-in."""
+    _add_column(conn, "checkin_observations", "historical", "INTEGER NOT NULL DEFAULT 0 CHECK(historical IN (0,1))")
+    _script(conn, """
+    DROP VIEW checkins;
+    CREATE INDEX current_checkin_by_source ON checkin_observations(provider,external_id,id) WHERE historical=0;
+    CREATE VIEW checkins AS SELECT o.* FROM checkin_observations o WHERE o.historical=0 AND o.id=(
+        SELECT max(i.id) FROM checkin_observations i
+        WHERE i.provider=o.provider AND i.external_id=o.external_id AND i.historical=0);
+    DROP TRIGGER revision_checkin_observations_insert
+    """)
+    conn.execute("""CREATE TRIGGER revision_checkin_observations_insert AFTER INSERT ON checkin_observations
+                    WHEN new.historical=0 BEGIN
+                        UPDATE revisions SET revision=revision+1 WHERE dataset='checkin_observations';
+                    END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -512,6 +529,7 @@ MIGRATIONS = [
     (24, "latest sync total", m24_sync_latest),
     (25, "inferred links between venue providers", m25_place_links),
     (26, "saved segmentation prompts and verified region boxes", m26_regions),
+    (27, "non-displacing check-in history", m27_checkin_history),
 ]
 
 

@@ -35,7 +35,7 @@ def flighty(conn, args):
 def checkins(conn, args):
     from ..foursquare import import_file
 
-    return import_file(conn, args.path.expanduser())
+    return import_file(conn, args.path.expanduser(), historical=args.historical)
 
 
 def sync(conn, args):

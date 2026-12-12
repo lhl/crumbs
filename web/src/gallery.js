@@ -196,7 +196,7 @@ export function createGallery({ panel, viewer, describe, actions = [], neighbors
   viewer.querySelector('.v-prev').addEventListener('click', () => step(-1));
   viewer.querySelector('.v-next').addEventListener('click', () => step(1));
   document.addEventListener('keydown', (e) => {
-    if (viewer.hidden) return;
+    if (viewer.hidden || document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);

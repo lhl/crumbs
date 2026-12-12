@@ -41,6 +41,13 @@ def _ratio(a, b):
     return round(a / b, 3) if b else None
 
 
+def _methods(conn):
+    return dict(conn.execute(
+        """SELECT media_id,coalesce(method,'unrecorded') FROM labels WHERE id IN (
+           SELECT max(id) FROM labels WHERE source='user' AND field='category' GROUP BY media_id)"""
+    ))
+
+
 def _category(truth, predictions):
     """Report missing reads separately. Both unknowns and missing positives
     are false negatives for a router that only routes a positive decision."""
@@ -73,9 +80,25 @@ def score_all(conn) -> dict:
         )
         return report
 
-    report["category"] = _category(cat_labels, dict(conn.execute(
-        "SELECT media_id,json_extract(labels_json,'$.category') FROM current_classification "
-        "WHERE media_id IN (SELECT media_id FROM labels WHERE source='user')")))
+    methods = _methods(conn)
+    predicted, confidence = {}, {}
+    for mid, category, level in conn.execute(
+        "SELECT media_id,json_extract(labels_json,'$.category'),json_extract(labels_json,'$.confidence') "
+        "FROM current_classification WHERE media_id IN (SELECT media_id FROM labels WHERE source='user')"
+    ):
+        predicted[mid] = category
+        confidence[mid] = level if level in ("high", "medium", "low") else "unspecified"
+    report["category"] = _category(cat_labels, predicted)
+    report["by_method"] = {}
+    for method in sorted(set(methods.values())):
+        truth = {m: t for m, t in cat_labels.items() if methods[m] == method}
+        buckets = {}
+        for level in ("high", "medium", "low", "unspecified"):
+            group = [m for m in truth if confidence.get(m) == level and predicted[m] not in (None, "unknown")]
+            if group:
+                buckets[level] = {"decided": len(group), "accuracy": _ratio(
+                    sum(predicted[m] == truth[m] for m in group), len(group))}
+        report["by_method"][method] = {"labeled": len(truth), "confidence": buckets, **_category(truth, predicted)}
 
     ev_truth = {m: {x.lower() for x in v["evidence"]} for m, v in by_media.items() if "evidence" in v}
     if ev_truth:
@@ -172,13 +195,17 @@ def compare_models(conn, files=()):
             models[name, None] = _from_file(path, by_hash)
     common = set(truth).intersection(*models.values()) if models else set()
     shared = {m: truth[m] for m in common}
+    methods = _methods(conn)
+    sample = {m: truth[m] for m in truth if methods[m] == "sample"}
 
     def stats(target, output):
         values = _category(target, output)
         del values["confusion"]
         return values
 
-    runs = [{"model": name, "checkpoint": checkpoint, "all": stats(truth, output), "common": stats(shared, output)}
+    runs = [{"model": name, "checkpoint": checkpoint, "all": stats(truth, output), "common": stats(shared, output),
+             **({"sample": stats(sample, output)} if sample else {})}
             for (name, checkpoint), output in models.items()]
     return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
-            "common": len(common), "common_food": sum(t == "food" for t in shared.values()), "runs": runs}
+            "common": len(common), "common_food": sum(t == "food" for t in shared.values()),
+            "sample": len(sample), "sample_food": sum(t == "food" for t in sample.values()), "runs": runs}

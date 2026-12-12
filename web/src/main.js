@@ -7,6 +7,7 @@ import { API, apiFetch, apiSetting, setImg } from './api.js';
 import { createInbox } from './review.js';
 import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
+import { createLabeler } from './labels.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
@@ -206,6 +207,7 @@ function describe(p) {
     <div class="muted">${esc(p.title)} · ${esc(tripName(p.tripId))} · ${visit}${p.lat != null ? ` · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : ''}</div>`;
 }
 
+const labelPhoto = createLabeler();
 const gallery = createGallery({
   panel: $('gallery'),
   viewer: $('viewer'),
@@ -224,6 +226,7 @@ const gallery = createGallery({
       run: (p) => { backToMap(); showVisit(p.visitId); } },
     { label: 'Visit evidence', when: (p) => p.mediaId != null && p.visitId != null,
       run: (p) => { gallery.close(); archive.open(p.visitId); } },
+    { label: 'Label photo', when: (p) => p.mediaId != null, run: (p) => labelPhoto(p.mediaId) },
   ],
 });
 

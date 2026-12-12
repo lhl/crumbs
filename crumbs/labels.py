@@ -43,13 +43,36 @@ def _values(data: dict, key: str) -> list[str]:
     return list(dict.fromkeys(v.lower() if key == "evidence" else v for v in clean))
 
 
-def save(conn, mid: int, data: dict) -> dict:
+def form(conn, mid: int | None, after: int | None = None) -> dict:
+    """Present a photo without model fields. Sample by hash independently of predictions."""
+    if mid is None:
+        last = ""
+        if after is not None:
+            row = conn.execute("SELECT content_hash FROM media_items WHERE id=?", (after,)).fetchone()
+            if row is None:
+                raise LookupError("no such photo")
+            last = row[0]
+        row = conn.execute(
+            """SELECT m.id FROM media_items m WHERE m.content_hash>? AND NOT EXISTS
+               (SELECT 1 FROM labels l WHERE l.media_id=m.id AND l.source='user' AND l.field='category')
+               ORDER BY m.content_hash LIMIT 1""", (last,)
+        ).fetchone()
+        mid = row[0] if row else None
+    return {"item": read(conn, mid) if mid is not None else None, "categories": CATEGORIES, "evidence": EVIDENCE,
+            "labeled": conn.execute("SELECT COUNT(DISTINCT media_id) FROM labels "
+                                    "WHERE field='category' AND source='user'").fetchone()[0],
+            "total": conn.execute("SELECT COUNT(*) FROM media_items").fetchone()[0]}
+
+
+def save(conn, mid: int, data: dict, *, method: str = "assisted") -> dict:
     if type(mid) is not int or not 0 < mid < 2**63:
         raise ValueError("invalid photo id")
     if type(data.get("revision")) is not int or data["revision"] < 0:
         raise ValueError("missing or invalid label revision")
     if data.get("category") not in CATEGORIES:
         raise ValueError("choose a category")
+    if method not in ("sample", "viewer", "assisted") or (method == "sample" and data["revision"]):
+        raise ValueError("invalid collection method")
     fields = [("category", data["category"])]
     fields.extend(("evidence", v) for v in _values(data, "evidence"))
     fields.extend(("dish", v) for v in _values(data, "dishes"))
@@ -60,7 +83,7 @@ def save(conn, mid: int, data: dict) -> dict:
         if read(conn, mid)["revision"] != data["revision"]:
             raise StaleLabel
         conn.executemany(
-            "INSERT INTO labels (media_id, field, value, source) VALUES (?, ?, ?, 'user')",
-            [(mid, key, value) for key, value in fields],
+            "INSERT INTO labels (media_id, field, value, source, method) VALUES (?, ?, ?, 'user', ?)",
+            [(mid, key, value, method) for key, value in fields],
         )
         return read(conn, mid)

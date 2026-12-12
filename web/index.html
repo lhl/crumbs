@@ -42,6 +42,7 @@
       </section>
       <section id="inbox" aria-labelledby="inbox-title" hidden>
         <div class="inbox-bar"><h1 id="inbox-title">Review places</h1>
+          <button id="label-sample">Label photos</button>
           <button id="review-refresh">Refresh</button><button id="review-close">Back to map</button>
         </div>
         <div id="inbox-status" role="status"></div>
@@ -100,6 +101,12 @@
       </footer>
     </div>
     <div id="viewer" hidden></div>
+    <dialog id="labels" aria-labelledby="label-title">
+      <div class="inbox-bar"><h1 id="label-title">Label photo</h1><button id="label-close">Close</button></div>
+      <p id="label-summary"></p>
+      <div id="label-content"></div>
+      <div id="label-message" role="status"></div>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

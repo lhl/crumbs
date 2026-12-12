@@ -1,9 +1,8 @@
 """Local API — the Crumbs side of the Muse bridge (API-01 v1, PLAN
 section 8). Design rules from the bridge sketch:
 
-- Read-only over the evidence store, with one exception: the owner's
-  answers to review questions (POST /v1/review/<id>), which are appended
-  as user rows and never overwrite model output. Every record returned
+- Owner writes include reviews, photo labels and current location.
+  Answers and labels append user rows and preserve model output. Each record
   carries its stable local id and provenance so an external agent cites
   records, not inventions. Photos are served only as stripped previews
   (GET /v1/media/<id>/preview).
@@ -32,6 +31,7 @@ import json
 import math
 import os
 import re
+import sqlite3
 import sys
 import threading
 from datetime import datetime
@@ -225,6 +225,17 @@ def make_handler(conn):
                         return self._json({"error": str(e)}, 400)
                 if re.fullmatch(r"/v1/media/\d+/preview", path):
                     return self._preview(int(path.split("/")[3]), q.get("size", ["small"])[0])
+                if match := re.fullmatch(r"/v1/labels/(sample|[0-9]{1,18})", path):
+                    if self._role() != "owner":
+                        return self._json({"error": "owner only"}, 403)
+                    from .labels import form
+
+                    try:
+                        mid = None if match[1] == "sample" else int(match[1])
+                        after = _positive(q, "after", 0) if "after" in q else None
+                        return self._json(form(conn, mid, after))
+                    except LookupError:
+                        return self._json({"error": "no such photo"}, 404)
                 if path == "/v1/lodging":
                     if self._role() != "owner":
                         return self._json({"error": "owner only"}, 403)
@@ -328,6 +339,20 @@ def make_handler(conn):
                         return self._json({"error": "invalid location accuracy"}, 400)
                 at = current.record(conn, lat, lon, acc)
                 return self._json({"ok": True, "current_set": True, "as_of": at})
+            if match := re.fullmatch(r"/v1/labels/([0-9]{1,18})", path):
+                from .labels import StaleLabel, save
+
+                try:
+                    method = "sample" if data.get("sample") is True else "viewer"
+                    return self._json(save(conn, int(match[1]), data, method=method))
+                except LookupError:
+                    return self._json({"error": "no such photo"}, 404)
+                except StaleLabel:
+                    return self._json({"error": "Labels changed. Reopen the photo to see the new labels."}, 409)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+                except sqlite3.Error:
+                    return self._json({"error": "Could not save. Please try again."}, 503)
             if path.startswith("/v1/review/"):
                 try:
                     qid = int(path.removeprefix("/v1/review/"))

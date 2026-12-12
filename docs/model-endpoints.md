@@ -46,6 +46,12 @@ Each JSON line contains `file` (the analysis JPEG named by content hash) and `ca
 
 The report includes all labeled photos and the intersection with predictions from every compared system. Missing reads are distinct from explicit `unknown` abstentions. Both reduce food recall if the owner labeled the photo as food. Decided-only category accuracy excludes both. Metrics with no denominator are null. Treat suggested labels cautiously because they can favor the model that supplied the suggestions. The historical sample's food positives were individually reviewed. See [model measurements](../MODELS.md) for context.
 
+### Collect owner labels
+
+The [web app](../web/README.md) offers **Review places → Label photos**. This walks unlabeled images in content hash order, independent of model results, with no suggestions or preselected category. Skip advances until you reopen the queue. The initial label is recorded as `sample`. The photo viewer's **Label photo** action records a `viewer` pass. The keyboard-oriented `crumbs label` tool shows model suggestions and records an `assisted` pass. Older rows have an unrecorded method. Each save appends a full revision including optional evidence, dishes and place. Photo labels are separate from place confirmations.
+
+`crumbs score` breaks down category results by the latest pass on each image, including decided-only accuracy and counts for each reported confidence level. A missing confidence is unspecified. The buckets measure agreement and do not assign probabilities. `crumbs compare-models` includes a separate sample score per model when available. Skips, earlier viewing and excluding previously labeled photos can still bias the sample. A later viewer edit moves that example to the viewer group.
+
 ## Try the configured endpoints with synthetic inputs
 
 Use `crumbs check-models` for your current profile or `crumbs-shisa check-models` for the hosted profile. This command contacts the configured endpoints and can incur charges. It needs ImageMagick and the DejaVu Sans font. It generates a menu, receipt, sign and blank JPEG in a temporary directory. An isolated in-memory database supplies an invented stop and dish. The command never opens your archive.

@@ -389,6 +389,12 @@ def m20_flights(conn):
     """)
 
 
+def m21_label_collection(conn):
+    """Older labels did not record how they were collected."""
+    _add_column(conn, "labels", "method", "TEXT")
+    conn.execute("CREATE INDEX idx_labels_photo ON labels(media_id,source,field)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -409,6 +415,7 @@ MIGRATIONS = [
     (18, "versioned itinerary observations", m18_itineraries),
     (19, "last full source sync coverage", m19_sync_coverage),
     (20, "versioned flight observations", m20_flights),
+    (21, "owner label collection method", m21_label_collection),
 ]
 
 

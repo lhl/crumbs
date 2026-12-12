@@ -79,8 +79,11 @@ SOURCES = (
         Reader("import-foursquare", "read local Foursquare check-in JSON", readers.checkins, _checkins),
         Reader("sync-foursquare", "read your own Foursquare check-ins", readers.sync, _sync, online=True),
     )),
-    Source("tripit", "TripIt", "Active calendar plans", "itinerary_events", ("tripit",), (
+    Source("tripit", "TripIt", "Active travel plans", "itinerary_events WHERE provider='tripit'", ("tripit",), (
         Reader("import-tripit", "read a local TripIt iCalendar export", readers.tripit),
+    )),
+    Source("calendar", "Calendar", "Active calendar events", "itinerary_events WHERE provider='calendar'", ("calendar",), (
+        Reader("import-calendar", "read single events and private titles from a local iCalendar file", readers.calendar),
     )),
     Source("flighty", "Flighty", "Flight records, including cancellations", "flights", ("flighty",), (
         Reader("import-flighty", "read a local Flighty flight history CSV", readers.flighty),

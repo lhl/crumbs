@@ -3,7 +3,7 @@ import { localTime } from './checkins.js';
 import { drawPlans } from './itinerary.js';
 import { setImg } from './api.js';
 
-const label = { photos: 'Photos', checkins: 'Check-ins', travel: 'Travel records', gps: 'GPS (UTC)' };
+const label = { photos: 'Photos', checkins: 'Check-ins', travel: 'Plans and flights', gps: 'GPS (UTC)' };
 const keys = Object.keys(label);
 const dot = key => `<i class="day-${key}" aria-hidden="true"></i>`;
 

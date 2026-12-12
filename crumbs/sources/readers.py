@@ -32,6 +32,12 @@ def tripit(conn, args):
     return import_tripit(conn, args.path.expanduser())
 
 
+def calendar(conn, args):
+    from ..itinerary import import_calendar
+
+    return import_calendar(conn, args.path.expanduser())
+
+
 def flighty(conn, args):
     from ..flighty import import_flighty
 

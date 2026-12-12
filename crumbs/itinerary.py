@@ -1,8 +1,8 @@
-"""Offline TripIt calendar import. Schedules are observations of plans only.
+"""Offline iCalendar import. Schedules are observations of plans only.
 
 Keep the minimal normalized fields, never free-form descriptions, addresses,
-attendees, account links, raw UIDs or confirmation codes. Only a recognized
-lodging header is used as a name. Unknown summaries stay unnamed.
+attendees, account links or raw UIDs. Use different source keys and rules
+for TripIt schedules and ordinary calendar events.
 """
 
 from collections import Counter
@@ -11,10 +11,9 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
-
-
 _FLIGHT = re.compile(r"([A-Z0-9]{2,3}\s?\d{1,4}[A-Z]?) ([A-Z]{3}) TO ([A-Z]{3})")
 _LODGING = re.compile(r"check-(in|out):\s*(.+)", re.I)
+_RECURRENCE = ("RRULE", "RDATE", "EXDATE", "EXRULE", "RECURRENCE-ID")
 
 
 def _fields(summary):
@@ -52,16 +51,34 @@ def _time(event, field):
     raise ValueError("Unsupported calendar date")
 
 
-def _parse(event):
-    if event.errors or any(k in event for k in ("RRULE", "RDATE", "EXDATE", "RECURRENCE-ID", "DURATION")):
+def _title(event):
+    summary = str(event.get("SUMMARY", "")).strip()
+    if (not summary or len(summary) > 160 or not summary.isprintable()
+            or str(event.get("CLASS", "PUBLIC")).upper() != "PUBLIC"
+            or re.search(r"@|://|www\.|[0-9]{6}|\b(?:booking|confirmation|password|passcode|secret|pin)\b", summary, re.I)):
+        return None
+    return summary
+
+
+def _parse(event, tripit, method):
+    if event.errors or "DURATION" in event or any(k in event for k in _RECURRENCE):
         raise ValueError("Unsupported calendar component")
     for field in ("UID", "DTSTART", "DTEND", "DTSTAMP", "SUMMARY", "GEO", "SEQUENCE", "STATUS", "LAST-MODIFIED"):
         if isinstance(event.get(field), list):
             raise ValueError("Multiple calendar fields")
     uid = str(event["UID"]).strip()
-    if not uid or "@tripit." not in uid.lower():
-        raise ValueError("Expected TripIt event UID")
-    start, start_utc, mode = _time(event, "DTSTART")
+    if not uid or ("@tripit." in uid.lower()) != tripit:
+        raise ValueError("Unexpected event UID")
+    status = str(event.get("STATUS", "scheduled")).casefold()
+    if status not in ("confirmed", "cancelled", "tentative", "scheduled"):
+        raise ValueError("Unknown event status")
+    if method == "CANCEL":
+        status = "cancelled"
+    if status == "cancelled" and "DTSTART" not in event and "DTEND" not in event:
+        # A cancellation can identify its event by UID alone. No clock is invented.
+        start, start_utc, mode = "", None, "unknown"
+    else:
+        start, start_utc, mode = _time(event, "DTSTART")
     end = end_utc = None
     if "DTEND" in event:
         end, end_utc, end_mode = _time(event, "DTEND")
@@ -72,22 +89,30 @@ def _parse(event):
     if revised is None or seq < 0:
         raise ValueError("Missing version timestamp")
     lat = lon = None
-    if "GEO" in event:
+    if tripit and "GEO" in event:
         point = event["GEO"]
         lat, lon = float(point.latitude), float(point.longitude)
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise ValueError("Invalid calendar point")
         if lat == lon == 0:
             lat = lon = None
-    kind, label, flight, origin, destination = _fields(str(event.get("SUMMARY", "")).strip())
-    status = str(event.get("STATUS", "scheduled")).casefold()
-    if status not in ("confirmed", "cancelled", "tentative", "scheduled"):
-        raise ValueError("Unknown event status")
+    if tripit:
+        kind, label, flight, origin, destination = _fields(str(event.get("SUMMARY", "")).strip())
+    else:
+        kind, label, flight, origin, destination = "event", _title(event), None, None, None
     return (sha256(uid.encode()).hexdigest(), seq, revised, kind, status, start, end, mode, start_utc,
             end_utc, label, flight, origin, destination, lat, lon)
 
 
 def import_tripit(conn, path):
+    return _import(conn, path, "tripit", "TripIt")
+
+
+def import_calendar(conn, path):
+    return _import(conn, path, "calendar", "iCalendar")
+
+
+def _import(conn, path, provider, title):
     """One transaction per local calendar. Replaying an older file cannot undo an edit."""
     from icalendar import Calendar
 
@@ -98,34 +123,43 @@ def import_tripit(conn, path):
         if calendar.name != "VCALENDAR" or calendar.errors:
             raise ValueError
         items = calendar.walk("VEVENT")
-        if not items:
+        method = str(calendar.get("METHOD", "")).upper()
+        if not items or method not in ("", "PUBLISH", "REQUEST", "CANCEL"):
             raise ValueError
     except Exception:
-        raise ValueError("Expected a TripIt calendar containing events") from None
+        raise ValueError(f"Expected an event calendar for {title}") from None
+    # Never import a detached exception as a new event. Recurring series need
+    # occurrence-level identity and expansion, including time zone transitions.
+    series = {str(e.get("UID", "")).strip() for e in items if any(k in e for k in _RECURRENCE)}
     rows = []
     for i, item in enumerate(items, 1):
         try:
-            rows.append(_parse(item))
+            uid = str(item.get("UID", "")).strip()
+            if provider == "calendar" and uid in series and uid and "@tripit." not in uid.lower():
+                continue
+            rows.append(_parse(item, provider == "tripit", method))
         except Exception:
             # Parser errors can include complete fields, URLs or reservation details.
-            raise ValueError(f"Invalid or unsupported TripIt event {i}. Check UID, times and recurrence.") from None
+            raise ValueError(f"Invalid or unsupported {title} event {i}. Check source, UID, times and recurrence.") from None
+    if not rows:
+        raise ValueError("No single events to import. Recurring series are unsupported.")
     added = changed = older = 0
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        source = conn.execute("SELECT id FROM source_imports WHERE kind='tripit' AND source_ref=?", (digest,)).fetchone()
+        source = conn.execute("SELECT id FROM source_imports WHERE kind=? AND source_ref=?", (provider, digest)).fetchone()
         source_id = source[0] if source else conn.execute(
-            "INSERT INTO source_imports(kind,scope,source_ref) VALUES ('tripit','TripIt calendar',?)", (digest,)).lastrowid
+            "INSERT INTO source_imports(kind,scope,source_ref) VALUES (?,?,?)", (provider, title, digest)).lastrowid
         for row in rows:
             previous = conn.execute(
                 """SELECT event_key,sequence,revised_utc,kind,status,starts_at,ends_at,time_kind,starts_utc,ends_utc,
                           name,flight_number,origin,destination,lat,lon
-                   FROM itinerary_latest WHERE provider='tripit' AND event_key=?""", (row[0],)).fetchone()
+                   FROM itinerary_latest WHERE provider=? AND event_key=?""", (provider, row[0])).fetchone()
             if previous:
                 previous = tuple(previous)
                 if row == previous:
                     continue
                 if row[1:3] == previous[1:3]:
-                    raise ValueError("TripIt supplied conflicting data with the same event version")
+                    raise ValueError(f"{title} supplied conflicting data with the same event version")
                 if row[1:3] < previous[1:3]:
                     older += 1
                     continue
@@ -135,9 +169,12 @@ def import_tripit(conn, path):
             conn.execute(
                 """INSERT INTO itinerary_observations(provider,event_key,sequence,revised_utc,kind,status,
                        starts_at,ends_at,time_kind,starts_utc,ends_utc,name,flight_number,origin,destination,lat,lon,import_id)
-                   VALUES ('tripit',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (*row, source_id))
-    return {"events": len(rows), "added": added, "revised": changed, "older": older,
-            "kinds": dict(Counter(r[3] for r in rows)), "date_only": sum(r[7] == "date" for r in rows)}
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (provider, *row, source_id))
+    result = {"events": len(rows), "added": added, "revised": changed, "older": older,
+              "kinds": dict(Counter(r[3] for r in rows)), "date_only": sum(r[7] == "date" for r in rows)}
+    if provider == "calendar":
+        result["skipped_recurring"] = len(items) - len(rows)
+    return result
 
 
 def events(conn):

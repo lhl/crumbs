@@ -17,7 +17,9 @@ from asgi_server import live_api
 from crumbs.images import MAGICK
 from crumbs.timeutil import utc_ms
 from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
-from crumbs import documents
+from crumbs import documents, itinerary
+from test_calendars import meeting
+from test_itinerary import calendar
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
@@ -70,6 +72,9 @@ def main(root):
                                                    "Gate Departure (Actual)": "2025-11-24T01:05",
                                                    "Gate Arrival (Actual)": "2025-11-24T14:15"}))
     flighty.import_flighty(conn, flights)
+    schedule = root / "calendar.ics"
+    schedule.write_text(calendar(meeting("craft", "Paper <kite> workshop")))
+    itinerary.import_calendar(conn, schedule)
     add_checkin(conn, key="before", name="Former Lodge", venue="old-id", when="2012-01-01 02:00:00")
     add_checkin(conn, key="before", name="Prior Inn", when="2012-01-01 02:00:00")
     for i in range(40):
@@ -211,7 +216,10 @@ def main(root):
         expect(page.locator(".stay-review summary")).to_contain_text("You confirmed · Fictional Cottage")
         expect(page.locator(".leg-list button")).to_contain_text("1 confirmed")
         page.locator("[data-section=plans]").click()
-        expect(page.locator("#history .plan")).to_have_count(4)
+        expect(page.locator("#history .plan")).to_have_count(5)
+        expect(page.locator("#history-content")).to_contain_text("Calendar event · Paper <kite> workshop")
+        expect(page.locator("#history-content")).to_contain_text("Plan · iCalendar")
+        expect(page.locator("#history-content kite")).to_have_count(0)
         expect(page.locator("#history-content")).to_contain_text("AAA → BBB")
         expect(page.locator("#history-content")).to_contain_text("JFK → LHR")
         expect(page.locator("#history-content")).to_contain_text("Scheduled · JFK 2025-11-24 01:00")

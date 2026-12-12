@@ -47,9 +47,10 @@ export function drawPlans(container, entries, esc) {
     const label = item.kind === 'flight'
       ? `${item.flight_number} · ${item.origin} → ${item.destination}` : (item.name || '');
     const timing = { timed: 'with UTC offset', floating: 'time zone unknown', date: 'all day · end date excluded' };
+    const provider = item.provider === 'calendar' ? 'iCalendar' : item.provider;
     row.innerHTML = `<b>${esc(labels[item.kind] || item.kind)}${label ? ' · ' + esc(label) : ''}</b>
         <div>${esc(item.starts_at)}${item.ends_at ? ' → ' + esc(item.ends_at) : ''}</div>
-        <small>Plan · ${esc(item.provider)} · ${esc(item.status)} · ${esc(timing[item.time_kind])}</small>`;
+        <small>Plan · ${esc(provider)} · ${esc(item.status)} · ${esc(timing[item.time_kind])}</small>`;
     container.append(row);
   }
 }

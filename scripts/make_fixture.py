@@ -111,6 +111,11 @@ def _plans(root):
                       f"SUMMARY:{title}: North Wind Inn", f"GEO:{INN[0]};{INN[1]}", "END:VEVENT"])
     plans.append("END:VCALENDAR")
     (root / "plans.ics").write_bytes(("\r\n".join(plans) + "\r\n").encode())
+    (root / "calendar.ics").write_bytes(("\r\n".join([
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Generated//EN", "BEGIN:VEVENT",
+        "UID:fictional-workshop", "DTSTAMP:20250201T000000Z", "DTSTART;TZID=Asia/Tokyo:20250301T140000",
+        "DTEND;TZID=Asia/Tokyo:20250301T150000", "SUMMARY:Kite workshop", "END:VEVENT", "END:VCALENDAR", "",
+    ])).encode())
     (root / "flights.csv").write_text(
         "Date,Airline,Flight,From,To,Canceled,Gate Departure (Scheduled),Gate Arrival (Scheduled)\n"
         "2025-03-01,ZZ,123,HND,ITM,false,2025-03-01T08:00,2025-03-01T09:05\n")
@@ -143,6 +148,7 @@ def main():
         ("places.osm", "import-places"), ("places.parquet", "import-places"),
         ("checkins.json", "import-foursquare"), ("earlier.json", "import-foursquare --historical"),
         ("plans.ics", "import-tripit"), ("flights.csv", "import-flighty"), ("sam", "import-sam"),
+        ("calendar.ics", "import-calendar"),
     ]:
         if cli.main([*command.split(), str(root / name)]):
             raise SystemExit(f"Could not complete {command}")

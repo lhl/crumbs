@@ -50,7 +50,7 @@ The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` an
 
 ## Remove an import
 
-Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, Flighty, saved SAM scans, photo imports, relocated paths, Wanderings, device locations and offline place files.
+Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, saved SAM scans, photo imports, relocated paths, Wanderings, device locations and offline place files.
 
 **Applying a preview removes data from the selected database.** Check your private backup and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
 

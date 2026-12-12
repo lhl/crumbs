@@ -41,6 +41,7 @@ crumbs import-locations exports/wanderings.json
 crumbs import-places data/places/region.osm.pbf
 crumbs import-places data/places/region.parquet
 crumbs import-tripit exports/travel.ics
+crumbs import-calendar exports/calendar.ics
 crumbs import-flighty exports/flights.csv
 crumbs sync-foursquare
 crumbs run --no-inference

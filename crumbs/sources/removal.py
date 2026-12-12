@@ -9,6 +9,7 @@ OWNERS = {
     "foursquare": {"checkin_versions"},
     "flighty": {"flight_versions"},
     "tripit": {"plan_versions"},
+    "calendar": {"plan_versions"},
     "sam": {"scans", "boxes"},
     "photo-locations": {"alternate_paths"},
     "wanderings": {"gps_points"},
@@ -112,7 +113,7 @@ def _replacement_versions(conn, kind, batch_id):
             AND EXISTS (SELECT 1 FROM region_scans b JOIN regions r ON b.id=r.scan_id
                         WHERE a.media_id=b.media_id AND a.model=b.model AND r.prompt=x.prompt
                         AND a.import_id!=b.import_id)""", batch_id)
-    if kind == "tripit":
+    if kind in ("tripit", "calendar"):
         return _count(conn, """itinerary_latest a WHERE a.import_id=? AND EXISTS (
             SELECT 1 FROM itinerary_observations b WHERE b.event_key=a.event_key AND b.provider=a.provider
             AND b.import_id!=a.import_id)""", batch_id)
@@ -139,7 +140,7 @@ def _plan(conn, batch_id):
         _photos(conn, batch, effects, blockers)
     elif kind in ("osm-extract", "overture"):
         directory_removal.preview(conn, kind, batch, effects, blockers)
-    elif kind in ("tripit", "flighty", "sam"):
+    elif kind in ("tripit", "calendar", "flighty", "sam"):
         effects["current_replacements"] = _replacement_versions(conn, kind, batch_id)
     report = {"batch": batch, "effects": effects, "blocked": blockers}
     if not blockers:

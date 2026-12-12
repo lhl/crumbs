@@ -28,7 +28,7 @@ class FixtureTests(TestCase):
             db.init_schema(c)
             counts = {src["key"]: src["records"] for src in sources.inventory(c)}
             self.assertEqual(counts, {"photos": 4, "sam": 3, "wanderings": 32, "device": 0, "places": 3,
-                                      "foursquare": 3, "tripit": 2, "flighty": 1})
+                                      "foursquare": 3, "tripit": 2, "flighty": 1, "calendar": 1})
             self.assertEqual(pipeline.run(c, inference=False), {})
             self.assertEqual(pipeline.status(c)["pending"]["classify"], 4)
             check = checkins.timeline(c, {"directory": ["linked"]})
@@ -38,6 +38,7 @@ class FixtureTests(TestCase):
             self.assertEqual(answer["status"], "answered")
             self.assertIn("Violet Harbor Cafe", answer["answer"])
             index = history.read(c, {})
+            self.assertIn("Kite workshop", [p.get("name") for p in index["plans"] if p["provider"] == "calendar"])
             self.assertEqual((len(index["days"]), len(index["trips"])), (2, 1))
             stay, = lodging.evidence(c)["nights"]
             self.assertEqual(stay["plans"][0]["name"], "North Wind Inn")

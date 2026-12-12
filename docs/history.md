@@ -52,7 +52,7 @@ The calendar preserves the clock each source provides. Dates can differ across s
 | Photos | Camera, filename or folder date. A folder date has no time of day. |
 | Foursquare | Provider offset applied to UTC when known. Otherwise UTC, labeled accordingly. |
 | Wanderings and owner device | UTC. Separate counts and time spans for each source. No coordinates in the day response. |
-| TripIt | Start date as recorded in the active plan. Floating clocks stay unresolved. |
+| TripIt and [other iCalendar events](itineraries.md#other-icalendar-events) | Start date as recorded in the active plan. Floating clocks stay unresolved. |
 | Flighty | Exported departure day. The detail separates scheduled and actual airport clocks. |
 
 The `source_events` view links each current fact to its source record and import. It excludes superseded check-in versions and canceled travel records. Travel records alone cannot establish attendance. Days with GPS observations alone can be browsed.

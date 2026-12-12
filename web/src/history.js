@@ -153,8 +153,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (section === 'photos') return showSearch(restore);
     if (section === 'plans') {
       status.textContent = index.plans.length
-        ? `${count(index.plans.length, 'event')} · Travel plans and flight records. Attendance is unverified.`
-        : 'No plans yet. Import a TripIt calendar or Flighty CSV.';
+        ? `${count(index.plans.length, 'event')} · Calendar plans and flight records. Attendance is unverified.`
+        : 'No plans yet. Import an iCalendar file, TripIt calendar or Flighty CSV.';
       documentBrowser(content, showPhoto);
       drawPlans(content, [...index.plans].reverse(), esc);
       return;

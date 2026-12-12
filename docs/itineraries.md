@@ -16,6 +16,23 @@ The import prints counts only. `itinerary` prints personal schedule details as J
 - Newer sequence numbers and revision timestamps take precedence. Cancellations remain in the observation history and disappear from the active itinerary. Replaying an export never duplicates identical events. Omission from an export never deletes an old plan.
 - Conflicting versions, unknown time zones, recurrence, duration-based spans and malformed records stop the import. No partial set of events is committed.
 
+## Other iCalendar events
+
+Choose an export containing events you want in Crumbs. Store it under an ignored directory. The reader takes a local file and makes no network or model requests.
+
+```sh
+crumbs import-calendar exports/calendar.ics
+crumbs imports calendar
+crumbs itinerary
+```
+
+Single events appear in **History → Plans**, on their start date in **Calendar** and alongside trips with overlapping intervals. The import reports counts. The itinerary command and owner views can show private titles. Calendar titles never count as a hotel or flight match, change trip boundaries, or enter Ask.
+
+- Use `import-tripit` for a TripIt export. The two readers have separate source identities. General events retain start and end, clock precision, status, a hash of the UID, version fields and an optional short title. They drop the location and coordinates, descriptions, organizer, attendees and attachment fields. Titles marked private or confidential and some link-like or sensitive titles stay blank. Short titles can still contain private information.
+- The reader accepts ordinary event files, published calendars, invitations and [cancellations](https://www.rfc-editor.org/rfc/rfc5546.html#section-3.2.5). Scheduled status refers to the calendar only. A cancellation can remove an earlier plan by UID even without a start time. Absence from a later export leaves an earlier record in place.
+- Recurring series, including their exceptions, are skipped and counted. If nothing else remains the import stops. Duration-based spans, unsupported methods, missing versions, unrecognized time zones and conflicting versions stop the whole import. Day-only and floating events retain their local values without a UTC conversion.
+- Use [import removal](pipeline.md#remove-an-import) to preview and withdraw a batch. Removing an update can restore an earlier version.
+
 ## Flighty CSV files
 
 Save a Flighty export under ignored `exports/` or `data/`. Run the import on local storage.

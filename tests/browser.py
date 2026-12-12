@@ -39,6 +39,77 @@ from test_stop_boundaries import sample as stop_sample
 from test_venue_preferences import record as venue_record
 
 
+def map_privacy(browser, web, errors):
+    page = browser.new_page()
+    page.set_default_timeout(8000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    requests = []
+
+    def intercept(route):
+        req = route.request
+        if req.url.startswith(web + "/"):
+            if req.url.endswith(".pmtiles"):
+                route.fulfill(status=200, content_type="text/html", body="<html>fallback</html>")
+            else:
+                route.continue_()
+        elif req.url.startswith(("blob:", "data:")):
+            route.continue_()
+        else:
+            requests.append(req.url)
+            assert "authorization" not in req.headers
+            # Stand in for a hosted style. Never call the actual service.
+            route.fulfill(json={"version": 8, "sources": {}, "layers": [],
+                                "glyphs": web + "/fonts/{fontstack}/{range}.pbf"},
+                          headers={"Access-Control-Allow-Origin": "*"})
+
+    page.route("**/*", intercept)
+    page.goto(web + "/?sample=1")
+    select = page.locator("#style-select")
+    warning = page.locator("#map-warning")
+    status = page.locator("#tile-status")
+    notice = page.locator("#online-map")
+    expect(status).to_contain_text("Local globe and regional tiles unavailable")
+    expect(notice).to_be_hidden()
+    for key in ("protomaps-stream", "openfreemap-liberty", "openfreemap-positron", "carto-voyager", "osm-raster"):
+        select.select_option(key)
+        expect(warning).to_be_visible()
+        expect(warning.get_by_text("Cancel")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(select).to_have_value("protomaps-local")
+    assert not requests
+    page.locator("#btn-flat").click()
+    page.locator("#btn-heat").click()
+    select.select_option("openfreemap-liberty")
+    with page.expect_request("https://tiles.openfreemap.org/styles/liberty"):
+        warning.get_by_text("Use online map").click()
+    expect(notice).to_contain_text("Online · OpenFreeMap Liberty")
+    expect(status).to_be_hidden()
+    page.wait_for_function("!window.__spikeMap.getSource('protomaps-globe') && !!window.__spikeMap.getLayer('photo-points')")
+    select.select_option("carto-voyager")
+    warning.get_by_text("Cancel").click()
+    expect(select).to_have_value("openfreemap-liberty")
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(notice).to_be_visible()
+    notice.get_by_text("Use local map").click()
+    expect(notice).to_be_hidden()
+    page.wait_for_function("!!window.__spikeMap.getSource('protomaps-globe') && !!window.__spikeMap.getLayer('photo-points')")
+    assert page.evaluate("window.__spikeMap.getProjection().type") == "mercator"
+    assert page.evaluate("window.__spikeMap.getLayoutProperty('photo-heat','visibility')") == "visible"
+    page.set_viewport_size({"width": 1280, "height": 800})
+    expect(status).to_be_visible()
+    expect(select).to_have_value("protomaps-local")
+    assert requests == ["https://tiles.openfreemap.org/styles/liberty"]
+    select.select_option("openfreemap-liberty")
+    with page.expect_request("https://tiles.openfreemap.org/styles/liberty"):
+        warning.get_by_text("Use online map").click()
+    page.reload()
+    expect(status).to_contain_text("tiles unavailable")
+    expect(select).to_have_value("protomaps-local")
+    expect(notice).to_be_hidden()
+    assert len(requests) == 2
+    page.close()
+
+
 def map_clocks(browser, web, url, errors):
     page = browser.new_page(timezone_id="America/New_York")
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -1202,6 +1273,7 @@ def main(root):
         expect(page.locator("#ask-box")).to_be_hidden()
         assert not any("/v1/" in u for u in requests)
         map_clocks(browser, web, url, errors)
+        map_privacy(browser, web, errors)
         photo_offsets(browser, root, web, errors)
         venue_choices(browser, root, web, errors)
         route_db = root / "route.db"

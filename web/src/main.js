@@ -1,7 +1,6 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Protocol } from 'pmtiles';
-import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
+import { LOCAL_STYLE, setupBasemap } from './basemap.js';
 import { generatePhotos, loadRealData, photoOrder, photoThumb, TRIPS, updateTripName } from './data.js';
 import { apiFetch, setImg } from './api.js';
 import { createStatus } from './status.js';
@@ -14,66 +13,6 @@ import { earlierNames, localTime, venueSummary } from './checkins.js';
 import { drawPlans } from './itinerary.js';
 import { drawStayPlan } from './stay-plans.js';
 import { clockEvidence, utcOffset } from './photo-clock.js';
-
-// Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
-// Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
-maplibregl.addProtocol('pmtiles', new Protocol().tile);
-const ATTRIBUTION = '© OpenStreetMap contributors';
-function localStyle() {
-  // Two local archives: a z0-5 whole-planet globe backdrop, and z0-15 regional detail.
-  // Zoom-gated layer sets hand off around z6-7 (the regional low zooms also exist, so
-  // there is deliberate overlap rather than a coverage gap). Same glyphs/sprites for both.
-  const low = protomapsLayers('protomaps-globe', namedFlavor('light'), { lang: 'en' })
-    .map((l) => ({ ...l, id: `${l.id}-globe`, maxzoom: Math.min(l.maxzoom ?? 24, 7) }));
-  const detail = protomapsLayers('protomaps', namedFlavor('light'), { lang: 'en' })
-    .map((l) => ({ ...l, minzoom: Math.max(l.minzoom ?? 0, 6) }));
-  return {
-    version: 8,
-    glyphs: `${location.origin}/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${location.origin}/sprites/v4/light`,
-    sources: {
-      'protomaps-globe': { type: 'vector', url: `pmtiles://${location.origin}/tiles/protomaps-globe.pmtiles`, attribution: ATTRIBUTION },
-      protomaps: { type: 'vector', url: `pmtiles://${location.origin}/tiles/protomaps-demo.pmtiles`, attribution: ATTRIBUTION },
-    },
-    layers: [...low, ...detail],
-  };
-}
-// Streaming variant: no download at all — the pmtiles protocol issues HTTP range requests
-// straight against the remote planet archive, so only viewed tiles are ever transferred.
-// Online and not private (the archive host sees which tiles you view); shown for contrast.
-const STREAM_STYLE = {
-  version: 8,
-  glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
-  sprite: 'https://protomaps.github.io/basemaps-assets/sprites/v4/light',
-  sources: {
-    // NOTE: build.protomaps.com sends no CORS headers, so browsers cannot stream from it
-    // directly; the Source Cooperative mirror of the same basemap does (ACAO:*).
-    protomaps: { type: 'vector', url: 'pmtiles://https://data.source.coop/protomaps/openstreetmap/v4.pmtiles', attribution: ATTRIBUTION },
-  },
-  layers: protomapsLayers('protomaps', namedFlavor('light'), { lang: 'en' }),
-};
-const LOCAL_STYLE = localStyle();
-
-const STYLES = {
-  'protomaps-local': LOCAL_STYLE,
-  'protomaps-stream': STREAM_STYLE,
-  'openfreemap-liberty': 'https://tiles.openfreemap.org/styles/liberty',
-  'openfreemap-positron': 'https://tiles.openfreemap.org/styles/positron',
-  'carto-voyager': 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
-  // Raster fallback (OSM tile usage policy: fine for a low-volume spike/demo, NOT a product default).
-  'osm-raster': {
-    version: 8,
-    sources: {
-      osm: {
-        type: 'raster',
-        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-        tileSize: 256,
-        attribution: '© OpenStreetMap contributors',
-      },
-    },
-    layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
-  },
-};
 
 const sample = new URLSearchParams(location.search).get('sample') === '1';
 let photos = sample ? generatePhotos() : [];
@@ -116,9 +55,10 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 if (DEMO) document.body.classList.add('demo');
 let heatOn = DEMO;
 
+const basemap = setupBasemap(maplibregl);
 const map = new maplibregl.Map({
   container: 'map',
-  style: STYLES['protomaps-local'],
+  style: LOCAL_STYLE,
   center: [124, 30],
   zoom: 2.2,
   attributionControl: { compact: true },
@@ -148,6 +88,10 @@ function trailFor(tripId, upToTime = Infinity) {
 
 function refreshSources() {
   const list = visiblePhotos();
+  if (!layersReady) {
+    updateStats(list);
+    return;
+  }
   map.getSource('photos')?.setData(toGeoJSON(list));
   map.getSource('heat')?.setData(toGeoJSON(photos));
   for (const trip of TRIPS) {
@@ -284,10 +228,14 @@ function selectPhoto(id, { fly }) {
   updateScrub();
 }
 
+let projection = 'globe';
 function setProjection(kind) {
   // MapLibre GL JS v5 native projections: 'globe' | 'mercator'. Same sources/layers keep working.
-  map.setProjection({ type: kind === 'globe' ? 'globe' : 'mercator' });
-  if (kind === 'globe') map.setSky({ 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0] });
+  projection = kind;
+  if (layersReady) {
+    map.setProjection({ type: kind === 'globe' ? 'globe' : 'mercator' });
+    if (kind === 'globe') map.setSky({ 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0] });
+  }
   $('btn-globe').classList.toggle('on', kind === 'globe');
   $('btn-flat').classList.toggle('on', kind !== 'globe');
 }
@@ -318,18 +266,22 @@ function addLayers() {
   map.addSource('trail-progress', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
   map.addLayer({ id: 'trail-progress', type: 'line', source: 'trail-progress',
     layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 4, 'line-opacity': 0.85 } });
+}
 
+function bindPhotoEvents() {
   // A cluster opens its photos in the gallery and zooms toward it.
   map.on('click', 'clusters', async (e) => {
     const f = map.queryRenderedFeatures(e.point, { layers: ['clusters'] })[0];
     const src = map.getSource('photos');
+    if (!f || !src) return;
     const id = f.properties.cluster_id;
     const n = f.properties.point_count;
     const leaves = await src.getClusterLeaves(id, Math.min(n, 5000), 0);
+    if (src !== map.getSource('photos')) return;
     const list = leaves.map((l) => photoById.get(l.properties.id)).filter(Boolean).sort(photoOrder);
     gallery.show('Photos here', list, n > list.length ? `first ${list.length.toLocaleString()} of ${n.toLocaleString()}` : '');
     const zoom = await src.getClusterExpansionZoom(id);
-    map.easeTo({ center: f.geometry.coordinates, zoom });
+    if (src === map.getSource('photos')) map.easeTo({ center: f.geometry.coordinates, zoom });
   });
   map.on('click', 'photo-points', (e) => {
     const p = photoById.get(e.features[0].properties.id);
@@ -345,16 +297,17 @@ function addLayers() {
 
 window.__spikeMap = map; // spike debugging handle
 let layersReady = false;
+bindPhotoEvents();
 map.on('load', () => {
-  if (!layersReady) { addLayers(); layersReady = true; }
-  setProjection('globe');
-  refreshSources();
   const first = visiblePhotos()[0];
   if (first) selectPhoto(first.id, { fly: false });
 });
 
 map.on('style.load', () => {
-  if (!map.getSource('photos')) { addLayers(); layersReady = true; refreshSources(); }
+  if (!map.getSource('photos')) addLayers();
+  layersReady = true;
+  setProjection(projection);
+  refreshSources();
 });
 
 // Controls
@@ -367,7 +320,10 @@ function setHeat(on) {
 $('btn-heat').addEventListener('click', () => setHeat(!heatOn));
 setHeat(heatOn);
 $('btn-flat').addEventListener('click', () => setProjection('flat'));
-$('style-select').addEventListener('change', (e) => map.setStyle(STYLES[e.target.value]));
+basemap(style => {
+  layersReady = false;
+  map.setStyle(style, { diff: false });
+});
 const tripSelect = $('trip-select');
 function fillTripOptions() {
   tripSelect.innerHTML = '<option value="all">All trips</option>';
@@ -671,11 +627,6 @@ async function runAsk() {
 }
 $('ask-btn').addEventListener('click', runAsk);
 $('ask-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') runAsk(); });
-
-// Local-tile presence check: the local style renders nothing outside the fetched extracts if this fails.
-fetch('/tiles/protomaps-demo.pmtiles', { headers: { Range: 'bytes=0-126' } })
-  .then((r) => { $('tile-status').textContent = (r.status === 200 || r.status === 206) ? '· local tiles ✓ (same-origin only)' : '· local tiles MISSING — run tools/fetch-tiles.sh'; })
-  .catch(() => { $('tile-status').textContent = '· local tiles MISSING — run tools/fetch-tiles.sh'; });
 
 // FPS meter (1s window) — the spike's built-in perf check.
 let frames = 0, last = performance.now();

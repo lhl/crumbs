@@ -21,6 +21,10 @@
         <a id="map-mode" href="?sample=1" hidden>Try sample photos</a>
         <span id="fps" class="muted"></span>
         <span id="tile-status" class="muted"></span>
+        <div id="online-map" hidden>
+          <span></span> · Map providers can see the area in view
+          <button>Use local map</button>
+        </div>
       </header>
       <section id="history" aria-labelledby="history-title" hidden>
         <div class="inbox-bar">
@@ -71,12 +75,12 @@
         <div class="group">
           <label>Basemap
             <select id="style-select">
-              <option value="protomaps-local" selected>Protomaps PMTiles (fully local: globe cache + regions)</option>
-              <option value="protomaps-stream">Protomaps planet (streamed range requests, online)</option>
-              <option value="openfreemap-liberty">OpenFreeMap Liberty (vector, no key)</option>
-              <option value="openfreemap-positron">OpenFreeMap Positron (vector, no key)</option>
-              <option value="carto-voyager">CARTO Voyager (vector style)</option>
-              <option value="osm-raster">OSM raster (fallback demo only)</option>
+              <option value="protomaps-local" selected>Local · Protomaps globe and regions</option>
+              <option value="protomaps-stream">Online · Protomaps planet</option>
+              <option value="openfreemap-liberty">Online · OpenFreeMap Liberty</option>
+              <option value="openfreemap-positron">Online · OpenFreeMap Positron</option>
+              <option value="carto-voyager">Online · CARTO Voyager</option>
+              <option value="osm-raster">Online · OSM raster demo</option>
             </select>
           </label>
         </div>
@@ -109,6 +113,15 @@
       </footer>
     </div>
     <div id="viewer" hidden></div>
+    <dialog id="map-warning" aria-labelledby="map-warning-title" aria-describedby="map-disclosure">
+      <h1 id="map-warning-title">Use an online map?</h1>
+      <strong></strong>
+      <p id="map-disclosure">Map providers can see the areas you view, including when a trip or photo moves the map. This choice lasts until you switch back to the local map or reload.</p>
+      <form method="dialog">
+        <button value="cancel" autofocus>Cancel</button>
+        <button value="connect">Use online map</button>
+      </form>
+    </dialog>
     <dialog id="photo-offset" aria-labelledby="offset-title">
       <div class="archive-bar">
         <h1 id="offset-title">Photo time</h1>

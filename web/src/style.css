@@ -3,6 +3,15 @@ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
 #app { display: flex; flex-direction: column; height: 100vh; }
 header { display: flex; gap: 12px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid #ddd; flex-wrap: wrap; }
 .muted { color: #667; font-size: 12px; }
+#online-map { color: #7d3a0f; background: #fff1d9; border-radius: 10px; padding: 5px 9px; font-size: 14px; }
+#online-map button { border-color: #ae754e; margin: 3px; }
+#map-warning { width: min(420px, 94vw); padding: 22px; border: 0; border-radius: 16px; color: #192925; line-height: 1.45; }
+#map-warning h1 { font-size: 20px; margin: 0 0 14px; }
+#map-warning strong { color: #7d3a0f; }
+#map-warning::backdrop { background: #10221e77; }
+#map-warning form { display: flex; flex-wrap: wrap; gap: 10px; }
+#map-warning button { font-size: 14px; padding: 8px 14px; }
+#map-warning button:first-child { color: white; background: #14523f; border-color: #14523f; }
 #controls { display: flex; gap: 16px; padding: 8px 12px; border-bottom: 1px solid #ddd; flex-wrap: wrap; align-items: center; }
 #controls .group { display: flex; gap: 6px; align-items: center; }
 button, select { font: inherit; padding: 4px 10px; border-radius: 999px; border: 1px solid #bbb; background: #fff; cursor: pointer; }

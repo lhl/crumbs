@@ -24,7 +24,9 @@ Only the owner API supplies personal photos and map records. If access fails, th
 
 `tools/fetch-tiles.sh` downloads a global Protomaps PMTiles archive through zoom 5 and detail through zoom 15 for the demo regions in `tools/demo-regions.geojson`. It also downloads fonts and sprites. The first fetch needs internet access. The browser reads these files using same-origin requests, including HTTP byte ranges. Street detail outside the selected regions is unavailable offline. Use `PROTOMAPS_BUILD` to select a published daily build. The script uses an installed pmtiles CLI or downloads the pinned Linux x86-64 executable. The map uses © OpenStreetMap contributors data and Protomaps styles.
 
-Selecting a hosted map style discloses the viewed map area to that provider. The default local style stays offline even if assets are missing.
+Crumbs starts with the local map on each page load. The header checks that the map reader can read the globe and regional archives. A missing file, an HTML fallback or a server without range support can prevent loading. The app stays on the local style when files are unavailable.
+
+The desktop **Basemap** menu marks each hosted map as online. Choosing **Use online map** in the dialog lets the selected service and its map providers see the areas you view, including automatic map movements to photos or trips. **Cancel** keeps the previous style. While online, choose **Use local map** in the header to stop using that service. This control also remains visible when resizing to a phone screen.
 
 The [trip mini-map](../docs/history.md#trip-legs) uses a fixed same-origin copy of [Natural Earth land](https://www.naturalearthdata.com/about/terms-of-use/) from [world-atlas](https://github.com/topojson/world-atlas), decoded with [topojson-client](https://github.com/topojson/topojson-client). These npm packages use the ISC license. The credits below the map include both license notices. The outline and markers work without the coastline or any tile download.
 

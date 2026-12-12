@@ -109,3 +109,52 @@ class IdentityTests(TestCase):
             self.assertEqual(self.result(), [])
         add(self.c, lat=35.0123)
         self.assertEqual(self.result(), [])
+
+
+class DirectoryTests(TestCase):
+    def setUp(self):
+        self.c = fixture()
+        self.addCleanup(self.c.close)
+        add(self.c, "two", venue="private-ref", name="Synthetic Lantern", when="2025-11-25 03:30:00")
+        attribute(self.c, source("private-ref"))
+        place_links.build(self.c)
+        checkins.link(self.c)
+        self.c.commit()
+
+    def test_history_groups_only_linked_ids_and_respects_owner(self):
+        from crumbs import history, review
+
+        item, = history.read(self.c, {})["places"]
+        self.assertEqual(item["count"], 2)
+        self.assertEqual(item["basis"], "shared venue ID")
+        self.assertEqual(item["aliases"], ["Synthetic Lantern"])
+        self.assertEqual(item["confirmed"], 0)
+        self.assertNotIn("private-ref", str(item))
+        review.answer_question(self.c, 11, "name", "My answer")
+        self.assertEqual(len(history.read(self.c, {})["places"]), 2)
+
+    def test_matching_name_alone_keeps_registry_and_venue_separate(self):
+        from crumbs import history
+
+        attribute(self.c)
+        add(self.c, "two", name="Synthetic BBQ", when="2025-11-25 03:30:00")
+        self.c.execute("INSERT INTO visit_place_candidates(visit_id,place_id,distance_m,evidence,score,created_by) "
+                       "VALUES(2,1,10,'gps',15,'test')")
+        checkins.link(self.c)
+        self.c.commit()
+        place_links.build(self.c)
+        self.assertEqual(self.c.execute("SELECT place_id FROM visit_checkins").fetchone()[0], 1)
+        self.assertEqual(len(history.read(self.c, {})["places"]), 2)
+
+    def test_filtered_checkins_include_reason_without_ids_or_coordinates(self):
+        page = checkins.timeline(self.c, {"directory": ["linked"]})
+        entry, = page["items"][0]["directory"]
+        self.assertEqual(entry, {"name": "Synthetic Grill", "source": "overture", "state": "linked",
+                                 "names_agree": 0, "distance_m": 0, "basis": "provider-id", "total": 1})
+        self.assertNotIn("private-ref", str(page))
+        self.assertNotIn("35.0116", str(page))
+        self.assertEqual(checkins.timeline(self.c, {"directory": ["conflict"]})["total"], 0)
+        with self.assertRaises(ValueError):
+            checkins.timeline(self.c, {"directory": ["nope"]})
+        attribute(self.c)
+        self.assertEqual(checkins.timeline(self.c, {})["items"][0]["directory"], [])

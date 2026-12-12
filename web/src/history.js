@@ -92,7 +92,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
 
   function results(initial = 24) {
     const isPlace = section === 'places';
-    const items = index[section].filter((item) => [item.title, item.first, item.last].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    const items = index[section].filter((item) => [item.title, ...(item.aliases || []), item.first, item.last]
+      .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
     status.textContent = isPlace
       ? `${count(items.length, 'place')} · ${count(index.unknown_places, 'stop')} still unnamed. Suggestions need your review.`
       : `${count(items.length, 'trip')} · inferred from visits away from home`;
@@ -104,6 +105,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         b.className = 'history-tile';
         const state = item.confirmed === item.count ? 'confirmed' : item.confirmed ? `${item.confirmed} confirmed` : 'suggested';
         b.innerHTML = `${item.cover ? '<img alt="">' : ''}<span><b>${esc(item.title)}</b>
+          ${item.aliases ? `<small>Also listed as ${esc(item.aliases.join(' · '))}</small>` : ''}
           <small>${esc(dateRange(item.first, item.last))}</small>
           <small>${count(item.count, 'visit')} · ${count(item.photos, 'photo')}</small>
           ${isPlace ? `<small class="origin">${esc(item.basis)} · ${state}</small>` : ''}</span>`;

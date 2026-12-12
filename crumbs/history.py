@@ -16,25 +16,29 @@ PAGE_SIZE = 16
 def _identity(place, row):
     if not place["name"]:
         return None, None
-    if place["place_id"] is not None:
-        return f"p{place['place_id']}", "registry"
     if row["venue_id"] and (place["status"] == "candidate-checkin" or
                             row["confirmed_checkin"] == row["checkin_id"]):
+        if row["linked_place"] is not None and place["place_id"] in (None, row["linked_place"]):
+            return f"p{row['linked_place']}", "shared venue ID"
         identity = f"{row['provider']}:{row['venue_id']}"
         return "v" + sha256(identity.encode()).hexdigest()[:24], "check-in venue"
+    if place["place_id"] is not None:
+        return f"p{place['place_id']}", "registry"
     return "n" + sha256(place["name"].casefold().encode()).hexdigest()[:24], "same label"
 
 
 def _stops(conn, kind="", value=None):
     where = {"trip": "t.id", "visit": "v.id", "day": "COALESCE(v.local_date,substr(v.started_at,1,10))"}.get(kind)
     sql = """SELECT v.id,v.started_at,v.ended_at,v.photo_count,v.local_date,t.id AS trip_id,t.name AS trip,
-                    c.provider,c.venue_id,c.id AS checkin_id,
+                    c.provider,c.venue_id,c.id AS checkin_id,pl.place_id AS linked_place,p.name AS linked_name,
                     CASE WHEN json_extract(u.reasons_json,'$.confirmed_checkin')
                          THEN json_extract(u.reasons_json,'$.checkin_id') END AS confirmed_checkin,
                     (SELECT min(media_id) FROM visit_media WHERE visit_id=v.id) AS cover
              FROM visits v LEFT JOIN trip_visits tv ON tv.visit_id=v.id
              LEFT JOIN trips t ON t.id=tv.trip_id
              LEFT JOIN visit_checkins l ON l.visit_id=v.id LEFT JOIN checkins c ON c.id=l.checkin_id
+             LEFT JOIN current_place_links pl ON pl.provider=c.provider AND pl.venue_id=c.venue_id AND pl.state='linked'
+             LEFT JOIN places p ON p.id=pl.place_id
              LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'"""
     if where:
         sql += f" WHERE {where}=?"
@@ -47,6 +51,7 @@ def _stops(conn, kind="", value=None):
         yield {"visit_id": row["id"], "start": row["started_at"], "end": row["ended_at"],
                "date": row["local_date"] or (row["started_at"] or "")[:10] or None,
                "trip_id": row["trip_id"], "trip": row["trip"], "place_key": key, "basis": basis,
+               "directory_name": row["linked_name"] if basis == "shared venue ID" else None,
                "place": place, "photos": row["photo_count"], "cover": row["cover"]}
 
 
@@ -64,7 +69,11 @@ def index(conn):
             group = groups[section].setdefault(key, {"key": key, "title": name, "count": 0, "photos": 0,
                                                      "confirmed": 0, "first": stop["date"], "cover": stop["cover"]})
             if section == "places":
-                group["basis"] = stop["basis"]
+                if group.get("basis") != "shared venue ID":
+                    group["basis"] = stop["basis"]
+                for alias in (name, stop["directory_name"]):
+                    if alias and alias != group["title"] and alias not in group.setdefault("aliases", []):
+                        group["aliases"].append(alias)
             group["last"] = stop["date"]
             group["count"] += 1
             group["photos"] += stop["photos"]

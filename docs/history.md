@@ -2,7 +2,7 @@
 
 Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**. This view needs the local API and owner access. It works with stored results while the model server is offline.
 
-- **Places** groups visits by registry record, check-in venue, or the same owner-entered label. Repeated labels can refer to different branches. Groups can include suggested visits, with owner confirmations counted separately. Visits without a name remain on the calendar.
+- **Places** groups visits by registry record, check-in venue, or the same owner-entered label. Inferred registry matches and check-ins can share a group when a [shared venue ID](foursquare.md#link-venues-across-sources) and location connect the two records. The title retains the first name, and alternate names for the group are searchable. A name hint alone keeps the two sources separate. Repeated labels can refer to different branches. Groups can include suggested visits, with owner confirmations counted separately. Visits without a name remain on the calendar.
 - **Calendar** shows stop counts on the local date recorded for each visit. The month controls move between months with visits. Photos without usable times remain outside the stop timeline.
 - **Trips** shows the inferred away-from-home runs. Local outings can appear only on the calendar and place pages. Stop order uses the UTC instant when available. Dates and clock times are local.
 - **See evidence** shows the ranking and reasons, linked dwell stays, and individual photos grouped into moments. Photos without GPS can still appear here. Readings include the model and checkpoint. Dish labels distinguish what looks visible from names read on a menu or receipt. They do not prove an order.
@@ -40,9 +40,11 @@ Run `crumbs lodging` for aggregate counts. The owner's `GET /v1/lodging` shows t
 
 **Check-ins** shows the most recent version of every imported Foursquare observation, including those with no photos or known venue. Search by venue, category or date, filter by year, and use **Older** or **Newer** for the next page. A repeat count opens all visits to that same Foursquare venue across all dates, even if its displayed name changed. Identically named branches with different provider IDs remain separate.
 
+Use **All directory evidence** to filter on shared IDs, possible or ambiguous matches, conflicts and missing coordinates. Each row shows up to three local map entries and the distance between the venue positions. A match explains why the same place may appear under another name. It cannot establish that a photo was taken there.
+
 Times use the check-in's recorded offset. When it is missing, the page explicitly marks UTC and filters on that date. **Related photo stop** opens the evidence from a match in time and distance. Rejecting a link leaves the original check-in in this view. The header shows the last successful sync and any difference between the reported total and the last full scan.
 
-The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `area`, `year`, `month` (01 through 12), `offset` and optionally `venue_at` (a local observation ID) to filter. An area filter requires a known venue position. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response. [Check-in questions](foursquare.md#use-check-ins-in-ask) in Ask can open the same filters.
+The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `area`, `year`, `month` (01 through 12), `offset` and optionally `venue_at` (a local observation ID) to filter. The optional `directory` values are `linked`, `suggested`, `ambiguous`, `conflict` and `unlocated`. A venue can have more than one kind of evidence. An area filter requires a known venue position. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response. [Check-in questions](foursquare.md#use-check-ins-in-ask) in Ask can open the same filters.
 
 ## Ask about an area
 

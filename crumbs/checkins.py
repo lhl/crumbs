@@ -143,6 +143,19 @@ def evidence(conn, visit_id):
 
 
 PAGE_SIZE = 40
+DIRECTORY_STATES = {"linked", "suggested", "ambiguous", "conflict", "unlocated"}
+
+
+def _directory(conn, venue):
+    """Owner detail only. Keep source IDs, raw coordinates and attribution local."""
+    if not venue:
+        return []
+    return [dict(r) for r in conn.execute(
+        """SELECT p.name,p.source,l.state,l.basis,round(l.distance_m) AS distance_m,
+                  l.names_agree,count(*) OVER () AS total
+           FROM current_place_links l JOIN places p ON p.id=l.place_id
+           WHERE l.provider='foursquare' AND l.venue_id=?
+           ORDER BY l.state='conflict' DESC,l.distance_m,p.id LIMIT 3""", (venue,))]
 
 
 def timeline(conn, params, *, first=False):
@@ -162,7 +175,7 @@ def _timeline(conn, params, first):
     """
     from .foursquare import coverage
 
-    if any(key not in ("offset", "year", "q", "venue_at", "area", "month") or len(values) != 1
+    if any(key not in ("offset", "year", "q", "venue_at", "area", "month", "directory") or len(values) != 1
            for key, values in params.items()):
         raise ValueError("Invalid check-in filter")
     query = params.get("q", [""])[0].strip().casefold()
@@ -177,6 +190,11 @@ def _timeline(conn, params, first):
         raise ValueError("Invalid area")
     scope = areas.resolve(conn, area, checkins=True) if area else None
     allowed = scope["checkin_ids"] if scope else set()
+    state = params.get("directory", [""])[0]
+    if state and state not in DIRECTORY_STATES:
+        raise ValueError("Invalid directory filter")
+    matches = {r[0] for r in conn.execute(
+        "SELECT venue_id FROM current_place_links WHERE provider='foursquare' AND state=?", (state,))} if state else set()
     offset = int(params.get("offset", ["0"])[0])
     if not 0 <= offset < 2**63:
         raise ValueError("Invalid offset")
@@ -206,6 +224,8 @@ def _timeline(conn, params, first):
             continue
         if area and r["id"] not in allowed:
             continue
+        if state and r["venue_id"] not in matches:
+            continue
         if query and not any(query in (field or "").casefold() for field in (r["venue_name"], r["category"], stamp)):
             continue
         if offset <= total < offset + PAGE_SIZE:
@@ -222,7 +242,8 @@ def _timeline(conn, params, first):
         results.append({"id": r["id"], "name": r["venue_name"], "category": r["category"],
                         "time": r["displayed"] or r["checked_utc"],
                         "offset_min": r["offset_min"] if r["displayed"] else None,
-                        "at_venue": venues.get(r["venue_id"]), "visit_id": visit})
+                        "at_venue": venues.get(r["venue_id"]), "visit_id": visit,
+                        "directory": _directory(conn, r["venue_id"])})
     return {"sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
             "next": offset + PAGE_SIZE if offset + PAGE_SIZE < total else None,
             "previous": max(0, offset - PAGE_SIZE) if offset else None}

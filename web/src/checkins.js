@@ -7,6 +7,30 @@ export function localTime(item) {
   return `${item.time.slice(0, 16)} · UTC${m < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(m) / 60))}:${pad(Math.abs(m) % 60)}`;
 }
 
+const states = {
+  linked: 'Shared venue ID', suggested: 'Possible match', ambiguous: 'Ambiguous match',
+  conflict: 'Conflicting evidence', unlocated: 'Missing coordinates',
+};
+
+function directory(row, entries) {
+  if (!entries?.length) return;
+  for (const e of entries) {
+    const line = document.createElement('small');
+    const reason = e.basis === 'provider-id'
+      ? e.state === 'conflict' ? 'shared ID, distant location' : e.names_agree === 0 ? 'name differs' : ''
+      : e.state === 'conflict' ? 'different ID' : e.basis === 'compact' ? 'similar spelling' : 'same name';
+    line.textContent = [states[e.state], e.name, e.source, reason,
+      e.distance_m == null ? '' : `${e.distance_m.toLocaleString()} m`].filter(Boolean).join(' · ');
+    if (e.state === 'linked') line.className = 'origin';
+    row.append(line);
+  }
+  if (entries[0].total > entries.length) {
+    const note = document.createElement('small');
+    note.textContent = `${entries[0].total - entries.length} more directory entries`;
+    row.append(note);
+  }
+}
+
 export function checkinBrowser({ tools, content, panel, status, read, push, esc }) {
   let filter = {}, offset = 0;
 
@@ -23,16 +47,20 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
       <select aria-label="Check-in month"><option value="">All months</option>
         ${Array.from({ length: 12 }, (_, i) => `<option value="${String(i + 1).padStart(2, '0')}">${new Date(2020, i, 1).toLocaleString('en', { month: 'short' })}</option>`).join('')}
       </select>
+      <select aria-label="Directory evidence"><option value="">All directory evidence</option>
+        ${Object.entries(states).map(([state, label]) => `<option value="${state}">${label}</option>`).join('')}
+      </select>
       <button>Search</button>
       <button type="button" class="clear-filters">All check-ins</button>
     </form>`;
     const form = tools.querySelector('form');
     const [input, area] = form.querySelectorAll('input');
-    const [year, month] = form.querySelectorAll('select');
+    const [year, month, evidence] = form.querySelectorAll('select');
     input.value = filter.q || '';
     area.value = filter.area || '';
     year.value = filter.year || '';
     month.value = filter.month || '';
+    evidence.value = filter.directory || '';
     form.querySelector('.clear-filters').hidden = !Object.keys(filter).length;
     form.querySelector('.clear-filters').onclick = () => start();
     function apply() {
@@ -41,11 +69,13 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
       if (area.value.trim()) next.area = area.value.trim();
       if (year.value) next.year = year.value;
       if (month.value) next.month = month.value;
+      if (evidence.value) next.directory = evidence.value;
       return start(next);
     }
     form.onsubmit = (e) => { e.preventDefault(); apply(); };
     year.onchange = apply;
     month.onchange = apply;
+    evidence.onchange = apply;
     input.onsearch = () => { if (!input.value && filter.q) apply(); };
     area.onsearch = () => { if (!area.value && filter.area) apply(); };
     const full = page.sync?.last_full;
@@ -65,6 +95,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
       row.className = 'checkin-row';
       row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong>
         <small>${esc([item.category, localTime(item)].filter(Boolean).join(' · '))}</small></div>`;
+      directory(row.firstElementChild, item.directory);
       if (item.at_venue > 1 && !filter.venue_at) {
         const repeats = document.createElement('button');
         repeats.textContent = `${item.at_venue.toLocaleString()} here`;

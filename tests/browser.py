@@ -14,12 +14,13 @@ from playwright.sync_api import sync_playwright, expect
 
 from asgi_server import live_api
 from crumbs.images import MAGICK
-from crumbs import api, config, db, flighty, label_server
+from crumbs import api, config, db, flighty, label_server, place_links
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
 from test_history import add_trip
 from test_lodging import add_night
+from test_place_links import attribute, source
 from test_similarity import add_vectors
 
 
@@ -63,6 +64,8 @@ def main(root):
     with conn:
         conn.execute("""INSERT INTO sync_state(provider,newest_id,full_at,full_readable,full_reported,latest_reported)
                         VALUES ('foursquare','omit-check-in-id',datetime('now'),42,44,45)""")
+    attribute(conn, source(), pid=2)
+    place_links.build(conn)
     conn.close()
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
@@ -139,6 +142,11 @@ def main(root):
         expect(page.locator(".checkin-row")).to_have_count(2)
         page.get_by_text("Newer", exact=True).click()
         expect(page.locator(".checkin-row")).to_have_count(40)
+        page.get_by_label("Directory evidence").select_option("linked")
+        expect(page.locator(".checkin-row")).to_have_count(2)
+        expect(page.locator(".checkin-row").first).to_contain_text("Shared venue ID · Map Inn")
+        expect(page.locator(".checkin-row").first).to_contain_text("name differs")
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
         page.get_by_label("Check-in year").select_option("2012")
         expect(page.locator(".checkin-row")).to_have_count(1)
         expect(page.locator(".checkin-row")).to_contain_text("Prior Inn")

@@ -1,0 +1,161 @@
+"""Private, portable snapshots of Crumbs evidence. Never modify or migrate the source."""
+
+from contextlib import closing
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import tempfile
+
+from . import config, migrations
+
+MANIFEST = "crumbs-snapshot.json"
+
+
+def _reader(path: Path, *, immutable=False):
+    # Read a live store with WAL support. Only completed, journal-free
+    # snapshots can use immutable mode, which avoids creating sidecars.
+    if immutable and (path.is_symlink() or any(path.with_name(path.name + suffix).exists()
+                                               for suffix in ("-wal", "-shm", "-journal"))):
+        raise ValueError("Expected a standalone database.")
+    uri = path.resolve(strict=True).as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri + ("&immutable=1" if immutable else ""), uri=True)
+    conn.execute("PRAGMA trusted_schema=OFF")
+    return closing(conn)
+
+
+def _create_file(path):
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
+    return os.fdopen(fd, "wb")
+
+
+def _sync_directory(path):
+    if os.name == "posix":
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _digest(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular snapshot file.")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _copy(source, target):
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Expected a regular file.")
+    digest = hashlib.sha256()
+    with source.open("rb") as src, _create_file(target) as dst:
+        while data := src.read(1024 * 1024):
+            dst.write(data)
+            digest.update(data)
+        dst.flush()
+        os.fsync(dst.fileno())
+    return digest.digest()
+
+
+def _images(conn, directory, source=None):
+    """Copy only referenced analysis JPEGs. Keep filenames out of the manifest."""
+    from .images import jpeg_stream_status
+
+    if source is not None:
+        directory.mkdir(mode=0o700)
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Missing analysis directory.")
+    digest = hashlib.sha256()
+    size = metadata = 0
+    for (key,) in conn.execute("SELECT content_hash FROM media_items ORDER BY content_hash"):
+        if not isinstance(key, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,128}", key):
+            raise ValueError("Invalid analysis image name.")
+        target = directory / f"{key}.jpg"
+        expected = _copy(source / target.name, target) if source is not None else None
+        if target.is_symlink() or not target.is_file():
+            raise ValueError("Expected a regular analysis image.")
+        with target.open("rb") as stream:
+            status = jpeg_stream_status(stream, 1024)
+            if status not in ("ok", "metadata"):
+                raise ValueError("Invalid analysis image.")
+            metadata += status == "metadata"
+            size += os.fstat(stream.fileno()).st_size
+            stream.seek(0)
+            actual = hashlib.file_digest(stream, "sha256").digest()
+            if expected is not None and expected != actual:
+                raise ValueError("Image verification failed.")
+            digest.update(key.encode() + b"\0" + actual)
+    if source is not None:
+        _sync_directory(directory)
+    return {"bytes": size, "with_metadata": metadata, "sha256": digest.hexdigest()}
+
+
+def _inspect(folder, with_analysis, source=None):
+    db_path = folder / "crumbs.db"
+    checksum = _digest(db_path)
+    with _reader(db_path, immutable=True) as conn:
+        if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise ValueError("Database integrity check failed.")
+        if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise ValueError("Database reference check failed.")
+        schema = migrations.version(conn)
+        if not isinstance(schema, int) or schema <= 0:
+            raise ValueError("Uninitialized archive.")
+        photos = conn.execute("SELECT count(*) FROM media_items").fetchone()[0]
+        analysis = _images(conn, folder / "analysis", source) if with_analysis else None
+        return {"format": 1, "schema": schema, "photos": photos, "database_bytes": db_path.stat().st_size,
+                "database_sha256": checksum, "analysis": analysis}
+
+
+def _summary(folder, report):
+    return {"snapshot": folder.name, "verified": True, "schema": report["schema"], "photos": report["photos"],
+            "database_bytes": report["database_bytes"], "analysis_included": report["analysis"] is not None,
+            "analysis_bytes": (report["analysis"] or {}).get("bytes", 0),
+            "images_with_metadata": (report["analysis"] or {}).get("with_metadata", 0)}
+
+
+def create(parent: Path, with_analysis=False):
+    parent = parent.expanduser()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=f"crumbs-{stamp}-", dir=parent))
+    try:
+        db_path = folder / "crumbs.db"
+        with _create_file(db_path):
+            pass
+        with _reader(config.DB_PATH) as live:
+            live.execute("VACUUM main INTO ?", (str(db_path.resolve()),))
+        with db_path.open("rb") as store:
+            os.fsync(store.fileno())
+        report = _inspect(folder, with_analysis, config.ANALYSIS_DIR)
+        # The manifest is the completion marker. A crash before publication
+        # leaves an incomplete folder which verify() will reject.
+        with _create_file(folder / MANIFEST) as out:
+            out.write((json.dumps(report, indent=2) + "\n").encode())
+            out.flush()
+            os.fsync(out.fileno())
+        _sync_directory(folder)
+        _sync_directory(parent)
+        return _summary(folder, report)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
+def verify(folder: Path):
+    folder = folder.expanduser()
+    manifest = folder / MANIFEST
+    if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 4096:
+        raise ValueError("Missing or invalid manifest.")
+    report = json.loads(manifest.read_bytes())
+    if not isinstance(report, dict) or report.get("format") != 1:
+        raise ValueError("Unsupported backup.")
+    actual = _inspect(folder, report.get("analysis") is not None)
+    if actual != report:
+        raise ValueError("Backup does not match its manifest.")
+    return _summary(folder, actual)

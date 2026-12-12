@@ -94,7 +94,7 @@ Full numbers, engines and caveats are in [MODELS.md](MODELS.md).
 - Photos, metadata, location history and the SQLite store stay on your machine by default. File preview and save in Status each send the full export to the configured Crumbs API. Check the destination before previewing. A remote inference endpoint can receive image pixels, questions, text and evidence. Crumbs strips image metadata for remote calls. People, signs and addresses can still be visible.
 - `sync-foursquare` and **Sync Foursquare** in Status contact Foursquare with the owner's token. `places-fetch` sends uncached search areas to Overpass. Local place imports and reconstruction work offline. Map setup downloads tiles and fonts. Selecting a hosted basemap reveals the area viewed.
 - New store directories and database files are created with owner-only permissions on POSIX. Existing permissions are left unchanged. The API binds to loopback by default. Keep remote access on a trusted private network. An optional [read-only agent token](docs/muse/SETUP.md) permits private evidence, approximate locations and stripped previews. Owner history, exact map data, labels and corrections require owner access.
-- Keep real inputs and exports in ignored storage. Protect backups, terminal output and browser access. Never publish your store or a build containing personal data.
+- Keep real inputs and exports in ignored storage. Use [`crumbs backup`](docs/pipeline.md#back-up-the-archive) for a checked private database snapshot. Protect backups, terminal output and browser access. Never publish your store or a build containing personal data.
 
 ## Docs
 

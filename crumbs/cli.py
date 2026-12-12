@@ -26,6 +26,11 @@ def main(argv=None) -> int:
     p_run.add_argument("--no-inference", action="store_true", help="rebuild from stored evidence without calling models")
     p_run.add_argument("--workers", type=int, default=4)
     sub.add_parser("init-db", help="create the SQLite schema")
+    backup = sub.add_parser("backup", help="create a private, checked database snapshot in a new directory")
+    backup.add_argument("directory", nargs="?", type=Path, default=config.DATA_DIR / "backups")
+    backup.add_argument("--with-analysis", action="store_true", help="include referenced private analysis JPEGs")
+    verify = sub.add_parser("verify-backup", help="recheck a snapshot without opening the active archive")
+    verify.add_argument("directory", type=Path)
     sources.register(sub)
     sub.add_parser("stats", help="row counts per table")
     sub.add_parser("embed", help="DINOv3-embed all imported photos (EMB-01)")
@@ -106,6 +111,20 @@ def main(argv=None) -> int:
     sub.add_parser("correlate", help="cross-correlate photo visits with location stays")
 
     args = ap.parse_args(argv)
+    if args.cmd in ("backup", "verify-backup"):
+        import json
+        import sqlite3
+        from . import backup as snapshots
+
+        try:
+            report = (snapshots.verify(args.directory) if args.cmd == "verify-backup"
+                      else snapshots.create(args.directory, args.with_analysis))
+        except (OSError, ValueError, OverflowError, sqlite3.Error, RecursionError):
+            if args.cmd == "verify-backup":
+                ap.error("Backup verification failed. Keep the original store and check the snapshot files.")
+            ap.error("Backup failed. Check the existing database, destination space and any selected analysis files.")
+        print(json.dumps(report, indent=2))
+        return 0
     if args.cmd == "compare-crops":
         import json
         from contextlib import closing

@@ -46,6 +46,8 @@ id_ed25519*
 *.sqlite-*
 *.sqlite3
 *.sqlite3-*
+crumbs-????????T??????Z-*/
+crumbs-snapshot.json
 
 # --- Demo video working files (raw voiceover, footage, transcripts) ---
 /demo/video/

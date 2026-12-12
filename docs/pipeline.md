@@ -93,11 +93,23 @@ Open **Status → Sources → Inspect import batches**. Choose a source or brows
 
 The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` and pass `next_before` as `before` for older batches. The terminal command returns all matching batches.
 
+## Back up the archive
+
+Run `crumbs backup` before a migration or a batch removal. It opens the configured database read-only and makes a private snapshot in a new directory under `CRUMBS_DATA_DIR/backups/`. Use `crumbs backup DIRECTORY` for another destination, such as a private external drive. Keep an independent copy on a separate device. The command prints the new folder name, sizes and counts. It never opens the active database for a schema migration.
+
+- The default snapshot contains a compact SQLite database and a checksum manifest. The database includes your observations, location history, stored model results, video keyframes, corrections, private keys used to link records and original file paths. Keep it private. It is unencrypted.
+- `crumbs backup DIRECTORY --with-analysis` also copies the referenced analysis JPEGs. It checks each image and reports how many contain older metadata. The command fails if a referenced copy is missing or unusable. Allow space for the database and all those images. Avoid rescanning photos while copying them.
+- Neither mode includes original media, source exports, downloaded model weights, the separate msgvault database, environment files or cached web previews. Preserve original inputs separately. A database alone cannot recreate missing photos.
+
+Run `crumbs verify-backup SNAPSHOT_DIRECTORY` after copying or moving a snapshot. It checks SHA-256 digests, SQLite integrity, foreign keys and any included image copies. The checks detect accidental damage. Only use snapshots you trust, since someone who can replace the files could also replace the manifest. Never open a backup as your working archive. Make a separate private working copy first. A folder missing `crumbs-snapshot.json` is incomplete.
+
+The command uses SQLite [VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuum_with_an_into_clause) for a consistent snapshot of committed records, including changes in the write-ahead log. On POSIX, new snapshot directories are private to their owner and files are created with mode 600. Store snapshots under ignored `data/` or outside the checkout. Keep their contents out of public Git history.
+
 ## Remove an import
 
 Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, [booking email](msgvault.md), saved SAM scans, video and photo imports, relocated paths, Wanderings, device locations and offline place files.
 
-**Applying a preview removes data from the selected database.** Check your private backup and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
+**Applying a preview removes data from the selected database.** Check your [private backup](#back-up-the-archive) and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
 
 - Only rows attributed to that batch are removed, including superseded versions. Original files and credentials remain on disk. Removing a relocated path detaches it from the photo. A saved scan removal also deletes that scan’s region boxes.
 - [Offline place files](offline-places.md#withdraw-a-file) can share listings and coverage. The preview distinguishes listings that will disappear from ones that revert to a prior snapshot. Saved decisions can block changes to either.

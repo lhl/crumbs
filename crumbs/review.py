@@ -15,18 +15,21 @@ and answered questions alone. Each question accepts one answer. A fresh question
 import json
 
 from . import corrections
-from .ask import visit_card
+from .ask import _latest_extractions, visit_card
 
 ANSWERS = ("confirm", "reject", "name", "skip")
 
 
 def open_questions(conn, limit=20):
     rows = conn.execute(
-        """SELECT q.id, q.visit_id, q.question, q.kind, q.subject FROM review_questions q
+        """SELECT q.id, q.visit_id, q.question, q.kind, q.subject, q.media_id FROM review_questions q
            JOIN visits v ON v.id = q.visit_id
-           WHERE q.status = 'open' ORDER BY COALESCE(q.priority, 0) DESC, v.started_at DESC LIMIT ?""", (limit,)).fetchall()
+           WHERE q.status = 'open' ORDER BY COALESCE(q.priority, 0) DESC, v.started_at DESC, q.id LIMIT ?""",
+        (max(0, min(100, limit)),)).fetchall()
+    ex = _latest_extractions(conn, [r["visit_id"] for r in rows])
     return [{"question_id": r["id"], "question": r["question"], "kind": r["kind"], "subject": r["subject"],
-             "visit": visit_card(conn, r["visit_id"])} for r in rows]
+             "visit": visit_card(conn, r["visit_id"], ex, [r["media_id"]] if r["media_id"] else [])}
+            for r in rows]
 
 
 def answer_question(conn, question_id: int, answer: str, name: str | None = None) -> dict:

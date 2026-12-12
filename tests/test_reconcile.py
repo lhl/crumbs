@@ -71,6 +71,19 @@ class QueueTests(unittest.TestCase):
         self.assertEqual([x["question_id"] for x in open_questions(c, 10)][:1],
                          [c.execute("SELECT id FROM review_questions WHERE visit_id=1").fetchone()[0]])
 
+    def test_bounded_review_batch_reads_only_its_photos_once(self):
+        c = self.build()
+        reconcile.reconcile_all(c, budget=10)
+        queries = []
+        c.set_trace_callback(queries.append)
+        self.assertEqual(open_questions(c, -1), [])
+        cards = open_questions(c, 10)
+        reads = [q for q in queries if "FROM current_extraction" in q]
+        self.assertEqual(len(reads), 1)
+        self.assertIn("WHERE visit_id IN", reads[0])
+        sign = next(q for q in cards if q["kind"] == "sign")
+        self.assertEqual(sign["visit"]["media"][0], 400)
+
     def test_sign_question_confirm_names_the_place_and_is_not_asked_again(self):
         c = self.build()
         reconcile.reconcile_all(c, budget=10)

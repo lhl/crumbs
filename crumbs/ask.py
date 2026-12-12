@@ -109,11 +109,16 @@ def _terms(q: str, drop=()):
 
 # -- record access -----------------------------------------------------------
 
-def _latest_extractions(conn):
+def _latest_extractions(conn, visit_ids=None):
     """media_id -> parsed extraction (latest row per photo)."""
     out = {}
-    for mid, data_json in conn.execute(
-            "SELECT media_id, data_json FROM current_extraction"):
+    sql = "SELECT media_id, data_json FROM current_extraction"
+    if visit_ids is not None:
+        if not visit_ids:
+            return out
+        params = ",".join("?" for _ in visit_ids)
+        sql += f" WHERE media_id IN (SELECT media_id FROM visit_media WHERE visit_id IN ({params}))"
+    for mid, data_json in conn.execute(sql, visit_ids or ()):
         try:
             out[mid] = json.loads(data_json)
         except (TypeError, ValueError):
@@ -135,7 +140,7 @@ def _food_media(conn, visit_id):
 
 
 def _visit_dishes(conn, visit_id, ex=None):
-    ex = ex if ex is not None else _latest_extractions(conn)
+    ex = ex if ex is not None else _latest_extractions(conn, [visit_id])
     dishes, seen = [], set()
     for mid in _visit_media(conn, visit_id):
         for d in (ex.get(mid) or {}).get("dish_candidates", []) or []:
@@ -195,7 +200,7 @@ def visit_place(conn, visit_id):
 
 
 def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
-    ex = ex if ex is not None else _latest_extractions(conn)
+    ex = ex if ex is not None else _latest_extractions(conn, [visit_id])
     dishes = _visit_dishes(conn, visit_id, ex)
     if match:
         # Dishes that matched the question first, so the card shows why it is here.

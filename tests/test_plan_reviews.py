@@ -68,6 +68,7 @@ class PlanReviewTests(TestCase):
         self.assertTrue(removal.remove(c, 1)["blocked"])
         booking(c, revision=1, checkout=26)
         self.assertIsNone(self.current()["decision"])
+        self.assertEqual(ask.ask(c, "Where did I stay?")["lodging"], [])
         self.assertNotEqual(accepted["key"], self.current()["key"])
         with self.assertRaises(plan_reviews.StalePlan):
             self.save(accepted, "dismiss")
@@ -84,6 +85,26 @@ class PlanReviewTests(TestCase):
         removal.remove(c, 1, now["confirmation"])
         self.assertIsNone(self.current()["decision"])
         self.assertFalse(c.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_confirmed_interval_answers_night_questions_without_tracks(self):
+        c = self.conn
+        booking(c, revision=1, checkout=27)
+        self.assertEqual(ask.ask(c, "Where did I stay?")["status"], "unknown")
+        saved = self.save(self.current(), "stay")
+        for query in ("My last confirmed stay in Kyoto", "When did I stay at Lantern Inn?",
+                      "Where did I stay in Japan in November 2025?"):
+            out = ask.ask(c, query)
+            self.assertEqual(out["status"], "answered")
+            self.assertEqual(out["lodging"][0]["night"], "2025-11-26")
+            self.assertEqual(len(out["evidence"]["plans"]), 2)
+            self.assertEqual(out["evidence"]["nights"], [])
+            self.assertNotIn("lat", out["lodging"][0])
+            self.assertIn("3 confirmed · 0 possible", out["answer"])
+        self.assertEqual(ask.ask(c, "My first stay")["lodging"][0]["night"], "2025-11-24")
+        self.assertEqual(len(ask.ask(c, "My stays on 2025-11-25")["lodging"]), 1)
+        self.assertEqual(ask.ask(c, "My stays on 2025-11-27")["lodging"], [])
+        self.save(saved, "dismiss")
+        self.assertEqual(ask.ask(c, "Where did I stay?")["lodging"], [])
 
     def test_cancellation_then_exact_replacement_restores_only_the_original_version(self):
         c = self.conn

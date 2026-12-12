@@ -1,5 +1,6 @@
 """Explicit owner-only history questions. Dispatch before any model call."""
 
+from datetime import date, timedelta
 import re
 
 from . import areas, checkins, flighty, itinerary, lodging, names, trip_questions
@@ -169,25 +170,30 @@ def _stay_query(tail):
     return params, when, name
 
 
-def _planned_stays(conn, prefix, tail, *, trip_id=None):
-    """Filter planned night dates. A match answers only a question about plans."""
+def _stay_window(conn, when, trip_id):
     from .ask import calendar_window
 
+    try:
+        start, end = calendar_window(when) if when else ("0001-01-01", "9999-12-31")
+    except ValueError:
+        raise ValueError("Use a valid calendar date for the night.") from None
+    if trip_id is not None:
+        trip = conn.execute("SELECT started_at,ended_at FROM trips WHERE id=?", (trip_id,)).fetchone()
+        if not trip or not all(trip):
+            raise ValueError("The trip has no complete date range.")
+        start, end = max(start, trip[0][:10]), min(end, trip[1][:10])
+    return start, end
+
+
+def _planned_stays(conn, prefix, tail, *, trip_id=None):
+    """Filter planned night dates. A match answers only a question about plans."""
     evidence = {"visits": [], "places": [], "media": [], "plans": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "scheduled": []}
     params, when, name = _stay_query(tail)
     try:
-        start, end = calendar_window(when) if when else ("0001-01-01", "9999-12-31")
-    except ValueError:
-        return {**out, "answer": "Use a valid calendar date for the planned night."}
-    if trip_id is not None:
-        trip = conn.execute("SELECT started_at,ended_at FROM trips WHERE id=?", (trip_id,)).fetchone()
-        if not trip or not all(trip):
-            return {**out, "answer": "The trip has no complete date range."}
-        start, end = max(start, trip[0][:10]), min(end, trip[1][:10])
-    try:
+        start, end = _stay_window(conn, when, trip_id)
         report = lodging.overview(conn, plan_area=params.get("area"))
-    except areas.AmbiguousArea as err:
+    except (ValueError, areas.AmbiguousArea) as err:
         return {**out, "answer": str(err)}
     rows = [p for p in report["scheduled"] if start <= end and p["arrival"] <= end and start < p["departure"]
             and (not name or name in names.normalize(p["name"]))]
@@ -214,18 +220,35 @@ def _planned_stays(conn, prefix, tail, *, trip_id=None):
     return {**out, "status": "answered", "answer": "\n".join([header, *lines]), "scheduled": shown}
 
 
+def _confirmed_dates(plans, name, window):
+    start, end = window
+    for plan in plans:
+        if name and name not in names.normalize(plan["name"]):
+            continue
+        night = date.fromisoformat(plan["arrival"])
+        while start <= end and night.isoformat() < plan["departure"] and night.isoformat() <= end:
+            if start <= night.isoformat():
+                label = "TripIt" if plan["provider"] == "tripit" else "booking email"
+                yield {"night": night.isoformat(), "confirmed": True, "name": plan["name"],
+                       "key": plan["review"]["key"], "revision": plan["review"]["revision"],
+                       "events": plan["events"], "provider": plan["provider"],
+                       "summary": f"You confirmed · {plan['name']} · {label} plan"}
+            night += timedelta(days=1)
+
+
 def _stays(conn, prefix, tail, *, trip_id=None):
     evidence = {"visits": [], "places": [], "media": [], "nights": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "lodging": []}
     params, when, name = _stay_query(tail)
     try:
-        report = lodging.evidence(conn, trip_id, area=params.get("area"))
-    except areas.AmbiguousArea as err:
+        report, confirmed = lodging.for_question(conn, trip_id, params.get("area"))
+        plans = list(_confirmed_dates(confirmed, name, _stay_window(conn, when, trip_id))) if confirmed else []
+    except (areas.AmbiguousArea, ValueError) as err:
         return {**out, "answer": str(err)}
-    if not report["has_home"]:
+    if not report["has_home"] and not plans:
         return {**out, "answer": "I need a home baseline from location history to identify nights away."}
     only_confirmed = re.search(r"\bconfirmed\b", prefix, re.I)
-    rows = [n for n in report["nights"] if n["night"].startswith(when)
+    rows = plans + [_item(n) for n in report["nights"] if n["night"].startswith(when)
             and n["review"]["decision"] != "dismiss"
             and (not only_confirmed or n["review"]["decision"] == "stay")
             and (not name or name in names.normalize(n["review"]["name"]))]
@@ -234,17 +257,25 @@ def _stays(conn, prefix, tail, *, trip_id=None):
                 if name else "No matching overnight stops in location history."}
     first = re.search(r"\b(first|earliest|oldest)\b", prefix, re.I)
     last = re.search(r"\b(last|latest|most recent)\b", prefix, re.I)
+    # Count each evening once, retaining conflicting names and all sources.
+    days = {n["night"] for n in rows}
+    n_confirmed = len({n["night"] for n in rows if n["confirmed"]})
     rows.sort(key=lambda n: n["night"], reverse=not first)
-    n_confirmed = sum(n["review"]["decision"] == "stay" for n in rows)
-    if not first and not last:
-        rows.sort(key=lambda n: n["review"]["decision"] != "stay")
-    items = [_item(n) for n in rows[:1 if first or last else 6]]
-    evidence["nights"] = [item["key"] for item in items]
-    header = f"Nights away · {n_confirmed:,} confirmed · {len(rows) - n_confirmed:,} possible"
+    if first or last:
+        rows = [n for n in rows if n["night"] == rows[0]["night"]]
+    rows.sort(key=lambda n: not n["confirmed"])
+    items = rows[:6]
+    evidence["nights"] = [item["key"] for item in items if "events" not in item]
+    if plans:
+        references = dict.fromkeys((item["provider"], e) for item in items for e in item.get("events", ()))
+        evidence["plans"] = [{"provider": source, "id": event} for source, event in references]
+    header = ("Night dates" if plans else "Nights away") + f" · {n_confirmed:,} confirmed · {len(days) - n_confirmed:,} possible"
     if params.get("area"):
         header += " · approximate area"
-    if first or last or len(rows) > len(items):
-        header += " · " + ("earliest" if first else "latest" if last else "showing six")
+    if first or last:
+        header += " · " + ("earliest" if first else "latest")
+    if len(rows) > len(items):
+        header += " · showing six records"
     lines = [f"- {item['night']} · {item['summary']}" for item in items]
     return {**out, "status": "answered" if any(i["confirmed"] for i in items) else "unknown",
             "answer": "\n".join([header, *lines]), "lodging": items}

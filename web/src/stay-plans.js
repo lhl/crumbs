@@ -38,6 +38,8 @@ function edit(row, item, label, detached) {
   }
   function update() {
     label.textContent = answer(item);
+    row.dataset.plan = item.review.key;
+    row.dataset.revision = String(item.review.revision);
     summary.textContent = detached ? 'Review old answer' : item.review.decision ? 'Change answer' : 'Review this plan';
     buttons.get('clear').hidden = !item.review.decision;
   }

@@ -615,7 +615,13 @@ async function runAsk() {
     if (d.scheduled) {
       box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
         <div class="muted">Local lodging plans · Checkout date excluded</div>`;
-      for (const item of d.scheduled) drawStayPlan(box, item);
+      for (const item of d.scheduled) {
+        const row = drawStayPlan(box, item);
+        const show = document.createElement('button');
+        show.textContent = 'See plan';
+        show.onclick = () => archive.openPlan(item.review);
+        row.append(show);
+      }
       return;
     }
     if (d.lodging) {
@@ -624,8 +630,8 @@ async function runAsk() {
       for (const item of d.lodging) {
         const row = document.createElement('div');
         row.className = 'ask-night';
-        row.innerHTML = `<b>${esc(item.night)}</b> · ${esc(item.summary)} <button>See night</button>`;
-        row.querySelector('button').onclick = () => archive.openNight(item.key);
+        row.innerHTML = `<b>${esc(item.night)}</b> · ${esc(item.summary)} <button>${item.events ? 'See plan' : 'See night'}</button>`;
+        row.querySelector('button').onclick = () => item.events ? archive.openPlan(item) : archive.openNight(item.key);
         box.append(row);
       }
       return;

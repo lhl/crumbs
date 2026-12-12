@@ -245,3 +245,23 @@ class LodgingTests(TestCase):
         self.assertIn("1 confirmed · 1 possible", answer["answer"])
         c.execute("DELETE FROM home_periods")
         self.assertIn("home baseline", ask.ask(c, "Where did I stay?")["answer"])
+
+    def test_one_date_with_distinct_confirmations_and_a_rejected_plan_clue(self):
+        from crumbs import plan_reviews
+
+        c = self.c
+        report = lodging.overview(c)
+        plan = report["scheduled"][0]["review"]
+        dismissed = plan_reviews.review(c, **(plan | {"decision": "dismiss"}))
+        possible = ask.ask(c, "Where did I stay?")
+        self.assertIn("Check-in Inn", possible["answer"])
+        self.assertNotIn("Planned Inn", possible["answer"])
+        plan_reviews.review(c, **(dismissed | {"decision": "stay"}))
+        night = report["nights"][0]["review"]
+        lodging.review(c, night["key"], night["revision"], "stay", "Cloud House")
+        for question in ("Where did I stay?", "My last confirmed stay", "My stays on trip #5"):
+            result = ask.ask(c, question)
+            self.assertEqual({r["name"] for r in result["lodging"]}, {"Cloud House", "Planned Inn"})
+            self.assertIn("1 confirmed · 0 possible", result["answer"])
+            self.assertEqual(result["evidence"]["nights"], [night["key"]])
+            self.assertEqual(len(result["evidence"]["plans"]), 2)

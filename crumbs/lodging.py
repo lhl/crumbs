@@ -192,6 +192,27 @@ def overview(conn, *, plan_area=None):
         conn.execute("RELEASE lodging_overview")
 
 
+def for_question(conn, trip_id, area):
+    """Keep reviewed plans separate from possible clues in overnight answers."""
+    conn.execute("SAVEPOINT stay_question")
+    try:
+        if not conn.execute("SELECT 1 FROM current_plan_stay_reviews WHERE decision!='clear' LIMIT 1").fetchone():
+            return _evidence(conn, trip_id, area, None), []
+        plans, _ = plan_reviews.project(conn, itinerary.lodging_spans(conn) + itinerary.lodging_reservations(conn))
+        pending = [p for p in plans if p["review"]["decision"] is None]
+        confirmed = [p for p in plans if p["review"]["decision"] == "stay"]
+        if area and confirmed:
+            matches = areas.match_centers(((p["events"][0], p["lat"], p["lon"]) for p in confirmed
+                                           if p["provider"] == "tripit"), area)
+            confirmed = [p for p in confirmed if p["provider"] == "tripit" and p["events"][0] in matches]
+        report = _evidence(conn, trip_id, area, None,
+                           scheduled=[p for p in pending if p["provider"] == "tripit"],
+                           reservations=[p for p in pending if p["provider"] == "msgvault"])
+        return report, confirmed
+    finally:
+        conn.execute("RELEASE stay_question")
+
+
 def _evidence(conn, trip_id, area, night_date, *, scheduled=None, reservations=None):
     """Owner-only read. Require a home baseline and keep alternatives separate.
 

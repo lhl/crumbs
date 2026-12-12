@@ -181,7 +181,16 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         : report.scheduled?.length ? 'Showing plans only. GPS nights away require a home baseline from location history.'
         : 'No home baseline yet. Import location history and run crumbs run to find overnight stops.';
       drawLodging(content, report, { esc, push, showPhoto });
-      if (restore?.night) {
+      if (restore?.plan) {
+        const { key, revision } = restore.plan;
+        const row = [...content.querySelectorAll('.stay-plans:not(.old-plans) .stay-plan')]
+          .find(r => r.dataset.plan === key && r.dataset.revision === String(revision));
+        if (row) {
+          row.closest('.stay-plans').open = true;
+          row.querySelector('.plan-review summary').focus({ preventScroll: true });
+          row.scrollIntoView({ block: 'center' });
+        } else status.textContent = 'The plan or answer changed. Ask again to refresh the result.';
+      } else if (restore?.night) {
         const row = [...content.querySelectorAll('.overnight')].find(r => r.dataset.night === restore.night);
         if (row) {
           row.querySelector('.stay-review summary').focus({ preventScroll: true });
@@ -489,6 +498,11 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     open(null, { night });
   }
 
+  function openPlan({ key, revision }) {
+    section = 'stays';
+    open(null, { plan: { key, revision } });
+  }
+
   function openTrip(trip) {
     section = 'trips';
     query = '';
@@ -507,5 +521,5 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   };
   toggle.onclick = () => panel.hidden ? open() : close();
   get('history-close').onclick = close;
-  return { open, close, refresh, openCheckins, openNight, openTrip };
+  return { open, close, refresh, openCheckins, openNight, openPlan, openTrip };
 }

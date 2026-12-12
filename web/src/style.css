@@ -265,6 +265,14 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .trip-flights button b { display: block; font-size: 14px; }
 .trip-legs p { line-height: 1.5; }
 .trip-legs input { max-width: 100%; margin-bottom: 8px; }
+.trip-map { margin: 0 0 12px; }
+.trip-map .route { position: relative; background: #d1e5eb; height: clamp(180px, 30vh, 272px); border-radius: 12px; overflow: hidden; }
+.trip-map canvas { width: 100%; height: 100%; display: block; }
+#history .route button { position: absolute; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 50%; background: #14523f; color: white; font-weight: 650; font-size: 13px; padding: 0; width: 38px; height: 38px; box-shadow: 0 1px 5px #1235; }
+#history .route button:is(:hover,:focus-visible) { background: #883b0a; }
+.trip-map figcaption { margin: 6px 0; display: flex; gap: 6px; flex-wrap: wrap; justify-content: space-between; font-size: 12px; color: #42665d; }
+.trip-map pre { white-space: pre-wrap; }
+.reset-marker { margin: 0 0 8px 6px; }
 .leg-list { display: grid; gap: 6px; max-height: 46vh; overflow: auto; }
 #history .leg-list button { border-radius: 12px; display: grid; gap: 4px; text-align: left; overflow-wrap: anywhere; }
 .leg-list small { font-size: 12px; color: #42665d; }

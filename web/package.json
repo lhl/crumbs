@@ -5,14 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
-    "test": "node --test privacy.test.js",
+    "test": "node --test *.test.js",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173"
   },
   "dependencies": {
     "@protomaps/basemaps": "5.7.2",
     "maplibre-gl": "^5.7.1",
-    "pmtiles": "4.5.0"
+    "pmtiles": "4.5.0",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2"
   },
   "devDependencies": {
     "vite": "^6.0.7"

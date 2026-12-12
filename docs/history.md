@@ -109,6 +109,10 @@ To apply an option, send the response's `state`, the option's `key` and its `act
 
 Open **History → Trips** and select a trip. Expand **Trip legs** to open an approximate area and see just its visits and overnight evidence. Longer outlines have a filter for area names and displayed dates. A GPS night means the location track covered 03:00. Confirmed stays have a separate count. A leg with no photos can still have a GPS night.
 
+The mini-map numbers the legs in time order. Select a number to open that leg. A **+** groups nearby markers at the current screen size. Select it to narrow the list, then choose **Show all** to restore the full outline. Dashed lines indicate consecutive mapped legs. They break at unknown or unmapped legs and can omit a connection at the edge of the projection. They cannot tell you how you traveled.
+
+Each mapped leg has a known area and a timed photo stop. The owner response includes a `point` in longitude, latitude order, rounded to a tenth of a degree from the first stop. This is approximate and remains private. Legs supported only by GPS nights have no marker. The [coastline](https://github.com/topojson/world-atlas) ships with the app and works independently of the main map tiles.
+
 `crumbs run --no-inference` builds the outline locally. Within a trip, the stage orders timed stops and overnight points by UTC. A leg follows the first point within 25 km, in the same estimated country and time zone. A gap over 36 hours, an unknown area or a change in these bounds breaks the grouping. Untimed visits stay in the full trip. Dates span camera days and the evening labels of overnight points.
 
 The label uses the most frequent area at overnight points, or at stops if there are no such nights. Crumbs uses the offline GeoNames town within 15 km or its region within 40 km. Otherwise the area stays unknown. The radius, time gap and approximate names are heuristics. The outline cannot establish a route or an exact municipal boundary.

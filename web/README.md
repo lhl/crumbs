@@ -24,6 +24,8 @@ Only the owner API supplies personal photos and map records. If access fails, th
 
 Selecting a hosted map style discloses the viewed map area to that provider. The default local style stays offline even if assets are missing.
 
+The [trip mini-map](../docs/history.md#trip-legs) uses a fixed same-origin copy of [Natural Earth land](https://www.naturalearthdata.com/about/terms-of-use/) from [world-atlas](https://github.com/topojson/world-atlas), decoded with [topojson-client](https://github.com/topojson/topojson-client). These npm packages use the ISC license. The credits below the map include both license notices. The outline and markers work without the coastline or any tile download.
+
 Vite serves and packages only the map assets under ignored `basemap/` alongside the app code. Do not put personal exports, photos or credentials under the web root. Keep any private GeoJSON exports under ignored `data/` in the repository root. Earlier builds under `spike/map-globe/` could contain personal snapshots or thumbnails. Do not serve or publish those builds. Check the contents of any old copies before sharing them.
 
 ## Verification

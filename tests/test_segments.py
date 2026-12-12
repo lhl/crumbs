@@ -26,6 +26,8 @@ class SegmentTests(TestCase):
         self.assertEqual((leg["area"], leg["zone"], leg["basis"]), ("Kyoto", "Asia/Tokyo", "overnight"))
         self.assertEqual((leg["nights"], leg["confirmed"], leg["visits"]), (1, 0, 2))
         self.assertNotIn("lat", json.dumps(leg))
+        self.assertEqual(leg["point"], [135.8, 35.0])
+        self.assertNotIn("135.7681", json.dumps(leg))
         page = history.read(c, {"segment": [str(leg["id"])]})
         self.assertEqual(page["total"], 2)
         self.assertNotIn("plans", page)
@@ -53,6 +55,7 @@ class SegmentTests(TestCase):
         with self.assertRaises(LookupError):
             history.read(c, {"segment": [str(last["id"])]})
         self.assertEqual(segments.outline(c, 5)[1]["confidence"], "unknown")
+        self.assertIsNone(segments.outline(c, 5)[1]["point"])
         with c:
             c.execute("""UPDATE visits SET center_lat=35.0116,center_lon=135.7681,
                          started_utc='2025-11-29 01:00:00',ended_utc='2025-11-29 02:00:00' WHERE id=2""")
@@ -72,6 +75,7 @@ class SegmentTests(TestCase):
         self.assertEqual(segments.build(c)["untimed"], 2)
         leg, = segments.outline(c, 5)
         self.assertEqual(leg["visits"], 0)
+        self.assertIsNone(leg["point"])
         page = history.read(c, {"segment": [str(leg["id"])]})
         self.assertEqual(page["total"], 0)
         self.assertEqual(page["lodging"]["nights"][0]["night"], "2025-11-24")
@@ -100,3 +104,4 @@ class SegmentTests(TestCase):
         with patch("crumbs.geo.locate", return_value={"city": "Distant", "distance_m": 40001}):
             self.assertEqual(segments.build(self.c)["unknown"], 1)
         self.assertIsNone(segments.outline(self.c, 5)[0]["area"])
+        self.assertIsNone(segments.outline(self.c, 5)[0]["point"])

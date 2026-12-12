@@ -104,11 +104,23 @@ def build(conn):
 
 
 def outline(conn, trip_id):
-    """Owner summary. Count dwell nights and confirmed stays separately."""
-    return [dict(row) for row in conn.execute("""
-        SELECT id,position,first_day,last_day,zone,area,level,country,basis,confidence,created_by,
+    """Owner summary. Map only named legs with a timed photo stop, never a dwell position."""
+    rows = conn.execute("""
+        SELECT s.id,position,first_day,last_day,zone,area,level,country,basis,s.confidence,s.created_by,
+          round(v.center_lon,1) AS x, round(v.center_lat,1) AS y,
           (SELECT count(*) FROM segment_visits WHERE segment_id=s.id) AS visits,
           (SELECT count(*) FROM segment_nights WHERE segment_id=s.id) AS nights,
           (SELECT count(*) FROM segment_nights n JOIN current_lodging_reviews r ON r.night_key=n.night_key
              WHERE n.segment_id=s.id AND r.decision='stay') AS confirmed
-        FROM current_trip_segments s WHERE trip_id=? ORDER BY position""", (trip_id,))]
+        FROM current_trip_segments s LEFT JOIN visits v ON v.id=(
+            SELECT p.id FROM segment_visits m JOIN visits p ON p.id=m.visit_id
+            WHERE m.segment_id=s.id AND s.area IS NOT NULL
+            ORDER BY p.started_utc,p.id LIMIT 1)
+        WHERE s.trip_id=? ORDER BY position""", (trip_id,))
+    legs = []
+    for row in rows:
+        leg = dict(row)
+        x, y = leg.pop("x"), leg.pop("y")
+        leg["point"] = [x, y] if x is not None and y is not None else None
+        legs.append(leg)
+    return legs

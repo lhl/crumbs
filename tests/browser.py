@@ -701,17 +701,45 @@ def main(root):
             db.init_schema(route)
             build_store(route)
             airport_stops(route)
+            with route:
+                route.execute("""UPDATE visits SET center_lat=40.641,center_lon=-73.78,local_date='2025-06-04',
+                                 started_at='2025-06-04 15:00:00',ended_at='2025-06-04 16:00:00',
+                                 started_utc='2025-06-04 19:00:00',ended_utc='2025-06-04 20:00:00' WHERE id=3""")
+                route.execute("INSERT INTO trip_visits VALUES(5,3)")
+                route.execute("""UPDATE trips SET ended_utc='2025-06-04 20:00:00',
+                                 ended_at='2025-06-04 16:00:00' WHERE id=5""")
+            segments.build(route)
             write_csv(flights, flight())
             flighty.import_flighty(route, flights)
         with live_api(api.create_app(db.ThreadLocalConnection(route_db))) as base:
             route_page = browser.new_page(viewport={"width": 390, "height": 844})
             route_page.on("pageerror", lambda e: errors.append(str(e)))
+            route_requests = []
+            route_page.on("request", lambda r: route_requests.append(r.url))
             route_page.add_init_script(f"localStorage.crumbsApi = '{base}'")
             route_page.goto(web)
             expect(route_page.locator("#stats")).to_contain_text("No mapped photos")
             route_page.locator("#btn-history").click()
             route_page.locator("[data-section=trips]").click()
             route_page.locator(".history-tile").click()
+            pins = route_page.locator(".trip-map .route button")
+            expect(pins).to_have_count(2)
+            expect(pins.first).to_have_text("1+")
+            route_page.wait_for_function("""() => {
+                const c = document.querySelector('.trip-map canvas');
+                const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                return pixels.some((v, i) => i % 4 === 0 && v === 231 && pixels[i+1] === 238);
+            }""", timeout=8000)
+            assert any(u.startswith(web + "/assets/land-50m-") for u in route_requests)
+            assert not any(u.startswith("http") and not u.startswith((web, base)) for u in route_requests)
+            pins.first.click()
+            expect(route_page.locator(".leg-list button")).to_have_count(2)
+            route_page.locator(".reset-marker").click()
+            expect(route_page.locator(".leg-list button")).to_have_count(3)
+            pins.last.press("Enter")
+            expect(route_page.locator("#history-title")).to_contain_text("2025-06-02")
+            route_page.locator("#history-back").click()
+            expect(route_page.locator(".leg-list button").nth(1)).to_be_focused()
             links = route_page.locator(".trip-flights")
             expect(links).to_contain_text("JFK → LHR")
             expect(links).to_contain_text("scheduled airport times · boarding unverified")

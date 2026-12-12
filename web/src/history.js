@@ -10,6 +10,7 @@ import { homeReview } from './home-review.js';
 import { documentBrowser } from './documents.js';
 import { boundaryReview } from './trip-boundaries.js';
 import { videoBrowser } from './videos.js';
+import { tripMap } from './trip-map.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -27,10 +28,12 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   const back = get('history-back');
   const tabs = panel.querySelectorAll('[data-section]');
   let index, request = 0, stack = [], section = 'places', query = '', month = '';
+  let releaseMap;
 
   function close() {
     if (panel.hidden) return;
     request++;
+    releaseMap?.();
     panel.hidden = true;
     content.querySelector('.document-browser')?.remove();
     for (const clip of content.querySelectorAll('.video-clip, .keyframes')) clip.remove();
@@ -40,6 +43,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   }
 
   function reset(heading) {
+    releaseMap?.();
+    releaseMap = null;
     more.hidden = true;
     more.disabled = false;
     back.hidden = !stack.length;
@@ -273,13 +278,34 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     filter.placeholder = 'Find an area or date';
     filter.setAttribute('aria-label', 'Filter trip legs');
     if (legs.length > 6) list.before(filter);
+    let selected;
+    const clear = document.createElement('button');
+    clear.className = 'reset-marker';
+    clear.hidden = true;
+    list.before(clear);
+    const name = leg => leg.area ? `Near ${leg.area} · ${leg.country}` : 'Area unknown';
+    const datesOf = leg => dateRange(leg.first_day || 'Unknown date', leg.last_day || 'Unknown date');
+    function openLeg(leg) {
+      parent.leg = leg.id;
+      push('segment', leg.id, `${name(leg)} · ${datesOf(leg)}`);
+    }
+    function selectLegs(group) {
+      selected = group;
+      filter.value = '';
+      clear.hidden = !group;
+      if (group) clear.textContent = `Showing ${group.length} nearby legs · Show all`;
+      draw();
+      list.querySelector('button')?.focus();
+    }
+    clear.onclick = () => selectLegs(null);
+    releaseMap = tripMap(details, legs, openLeg, selectLegs);
 
     function draw(restoreFocus = false) {
       const text = filter.value.trim().toLowerCase();
       list.replaceChildren();
-      for (const leg of legs) {
-        const area = leg.area ? `Near ${leg.area} · ${leg.country}` : 'Area unknown';
-        const dates = dateRange(leg.first_day || 'Unknown date', leg.last_day || 'Unknown date');
+      for (const leg of selected || legs) {
+        const area = name(leg);
+        const dates = datesOf(leg);
         if (!`${area} ${dates}`.toLowerCase().includes(text)) continue;
         const btn = document.createElement('button');
         const source = { overnight: 'overnight GPS', stops: 'photo stops', unknown: 'no reliable area' };
@@ -287,10 +313,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
           <small>${esc(dates)} · ${source[leg.basis]}</small>
           <span>${count(leg.visits, 'visit')} · ${count(leg.nights, 'GPS night')}
           ${leg.confirmed ? ' · ' + leg.confirmed + ' confirmed' : ''}</span>`;
-        btn.onclick = () => {
-          parent.leg = leg.id;
-          push('segment', leg.id, `${area} · ${dates}`);
-        };
+        btn.onclick = () => openLeg(leg);
         list.append(btn);
         if (restoreFocus && parent.leg === leg.id && !text) {
           btn.focus({ preventScroll: true });
@@ -299,7 +322,11 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       }
       if (!list.childElementCount) list.textContent = 'No matching legs.';
     }
-    filter.oninput = () => draw();
+    filter.oninput = () => {
+      selected = null;
+      clear.hidden = true;
+      draw();
+    };
     draw(true);
     return (id, change) => {
       const leg = legs.find(l => l.id === id);

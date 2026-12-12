@@ -9,12 +9,15 @@ nothing is inferred beyond grouping by time.
 """
 
 from datetime import datetime, timedelta
+import json
 import re
 from typing import NamedTuple
 
 from .ask import _food_media, _in_scope, dish_basis
+from . import runs
 
 MOMENT_GAP_MIN = 20
+ALGO = f"moments-v1({MOMENT_GAP_MIN}min,local-day,offset)"
 _NORM = re.compile(r"[\s\-‐'’`·.,:/()]+")
 
 
@@ -55,6 +58,46 @@ def split(conn, visit_id=None):
         yield group
 
 
+def build(conn):
+    """Publish complete membership and the revision used to read it in one transaction."""
+    with runs.run(conn, "moments", ALGO, {"gap_min": MOMENT_GAP_MIN}) as run, conn:
+        conn.execute("DELETE FROM moment_media")
+        conn.execute("DELETE FROM moments")
+        previous, position, count, photos = None, 0, 0, 0
+        for group in split(conn):
+            start, end = group[0], group[-1]
+            position = position + 1 if start.visit == previous else 1
+            previous = start.visit
+            moment = conn.execute("""INSERT INTO moments(
+                visit_id,position,local_date,offset_min,started_local,ended_local,started_utc,ended_utc,run_id,created_by)
+                VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (start.visit, position, start.local[:10], start.offset, start.local, end.local,
+                 start.utc, end.utc, run.id, ALGO)).lastrowid
+            conn.executemany("INSERT INTO moment_media(moment_id,media_id,position) VALUES (?,?,?)",
+                             [(moment, shot.photo, i) for i, shot in enumerate(group, 1)])
+            count += 1
+            photos += len(group)
+        conn.execute("INSERT OR REPLACE INTO moment_snapshot SELECT 1,?,rev FROM moment_revision", (run.id,))
+        run.stats = {"moments": count, "photos": photos}
+    return run.stats
+
+
+def windows(conn, visit_id):
+    """Use the stored partition when current. Keep standalone grouping and old stores readable."""
+    rows = conn.execute("""
+        SELECT m.started_local,m.ended_local,m.offset_min,
+               (SELECT json_group_array(media_id) FROM (
+                  SELECT media_id FROM moment_media WHERE moment_id=m.id ORDER BY position))
+        FROM current_moments m WHERE m.visit_id=? AND m.created_by=? ORDER BY m.position""",
+        (visit_id, ALGO)).fetchall()
+    if rows:
+        for start, end, offset, media in rows:
+            yield start, end, offset, json.loads(media)
+    else:
+        for group in split(conn, visit_id):
+            yield group[0].local, group[-1].local, group[0].offset, [shot.photo for shot in group]
+
+
 def _photo_text(data: dict) -> tuple[list[str], str, list[dict]]:
     names = [p.get("name") for p in data.get("place_name_candidates") or [] if p.get("name")]
     text = (data.get("visible_text") or "").strip()
@@ -66,15 +109,14 @@ def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
     """Split a visit's photos into moments by time gaps."""
     food = _food_media(conn, visit_id)
     moments = []
-    for group in split(conn, visit_id):
-        first, end = group[0], group[-1]
-        cur = {"visit_id": visit_id, "date": first.local[:10], "start": first.local[11:16], "end": end.local[11:16],
-               "offset_min": first.offset, "media": [shot.photo for shot in group],
-               "food": [shot.photo for shot in group if shot.photo in food], "names": [], "texts": [], "dishes": []}
+    for start, end, offset, media in windows(conn, visit_id):
+        cur = {"visit_id": visit_id, "date": start[:10], "start": start[11:16], "end": end[11:16],
+               "offset_min": offset, "media": media, "food": [mid for mid in media if mid in food],
+               "names": [], "texts": [], "dishes": []}
         moments.append(cur)
         found = set()
-        for shot in group:
-            names, text, dishes = _photo_text(ex.get(shot.photo, {}))
+        for mid in media:
+            names, text, dishes = _photo_text(ex.get(mid, {}))
             for n in names:
                 if n not in cur["names"]:
                     cur["names"].append(n)
@@ -85,7 +127,7 @@ def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
                 key = (d["name"].strip().casefold(), dish_basis(d))
                 if key not in found:
                     found.add(key)
-                    cur["dishes"].append({"name": d["name"].strip(), "basis": key[1], "media_id": shot.photo})
+                    cur["dishes"].append({"name": d["name"].strip(), "basis": key[1], "media_id": mid})
     for m in moments:
         dish_photos = [d["media_id"] for d in sorted(m["dishes"], key=lambda d: d["basis"] != "seen")
                        if d["media_id"] in m["food"]]

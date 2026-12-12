@@ -1,5 +1,6 @@
 """Exact time gaps, local calendar changes and the basis of every dish."""
 from unittest import TestCase
+from unittest.mock import patch
 
 from crumbs import ask, group, history, moments
 from test_group import Store
@@ -35,6 +36,42 @@ class MomentTests(TestCase):
         self.assertEqual(ask._visit_media(self.c, 1), [1, 2, 3])
         self.assertEqual([(p["offset_min"], p["media"]) for p in detail["moments"]],
                          [(-240, [1]), (-300, [2, 3])])
+
+    def test_snapshot_agrees_with_direct_partition_and_invalidates_on_edits(self):
+        for clock in ("12:00:00", "12:19:00", "12:43:00"):
+            self.s.photo("2025-05-01 " + clock)
+        group.group_all(self.c)
+        expected = moments.visit_moments(self.c, 1, {})
+        self.assertEqual(moments.build(self.c), {"moments": 2, "photos": 3})
+        with patch.object(moments, "split", side_effect=AssertionError("unexpected recomputation")):
+            self.assertEqual(moments.visit_moments(self.c, 1, {}), expected)
+        self.c.execute("DELETE FROM moment_media WHERE media_id=1")
+        self.assertFalse(self.c.execute("SELECT 1 FROM current_moments").fetchone())
+        self.assertEqual(moments.visit_moments(self.c, 1, {}), expected)
+        moments.build(self.c)
+        self.c.execute("UPDATE media_items SET captured_local='2025-05-01 12:28:00' WHERE id=3")
+        self.assertFalse(self.c.execute("SELECT 1 FROM current_moments").fetchone())
+        self.assertEqual(moments.visit_moments(self.c, 1, {})[0]["media"], [1, 2, 3])
+        self.assertEqual(moments.build(self.c)["moments"], 1)
+        group.group_all(self.c)
+        self.assertFalse(self.c.execute("SELECT 1 FROM current_moments").fetchone())
+
+    def test_interrupted_rebuild_keeps_the_last_complete_snapshot(self):
+        self.s.photo("2025-11-02 10:12:00")
+        self.s.photo("2025-11-02 10:36:00")
+        group.group_all(self.c)
+        moments.build(self.c)
+        current = list(self.c.execute("SELECT * FROM current_moments"))
+        first = next(moments.split(self.c))
+
+        def partial(conn):
+            yield first
+            raise RuntimeError("interrupted")
+
+        with patch.object(moments, "split", partial), self.assertRaises(RuntimeError):
+            moments.build(self.c)
+        self.assertEqual(list(self.c.execute("SELECT * FROM current_moments")), current)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM moment_media").fetchone()[0], 2)
 
     def test_menu_receipt_and_seen_are_distinct_even_for_one_dish(self):
         self.s.photo("2025-06-02 12:00:00")

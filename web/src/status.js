@@ -86,7 +86,7 @@ function report(body, data, reload) {
   }
   body.replaceChildren(summary, element('h2', 'Processing'));
   if (stale.length) {
-    const names = { tz: 'photo times', group: 'stops and trips', stays: 'GPS stays', segments: 'trip legs', correlate: 'stay links',
+    const names = { tz: 'photo times', group: 'stops and trips', moments: 'moments', stays: 'GPS stays', segments: 'trip legs', correlate: 'stay links',
       'place-links': 'venue identities', candidates: 'place candidates', reconcile: 'place matches' };
     const line = element('p', `Refresh needed for ${stale.map((name) => names[name] || name).join(', ')}.`, 'archive-warning');
     line.append(element('code', 'crumbs run --no-inference'));
@@ -98,6 +98,7 @@ function report(body, data, reload) {
     body.append(metric(title, amount(total), pending[key] ? `${amount(pending[key])} pending` : 'No pending work'));
   }
   body.append(metric('Photo descriptions', amount(counts.descriptions), `${amount(counts.captions)} with captions · optional`));
+  body.append(metric('Stored moments', amount(counts.current_moments), 'Timed photo groups within stops'));
   body.append(element('h2', 'Models and privacy'));
   for (const [key, label] of Object.entries(roles)) {
     const batch = data.batch?.[key];

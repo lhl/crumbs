@@ -637,6 +637,36 @@ def m35_description_revision(conn):
     _track_revisions(conn, "photo_descriptions")
 
 
+def m36_moments(conn):
+    """A time partition independent of classifications, extraction models and rankings."""
+    _script(conn, """
+    CREATE TABLE moments (
+        id INTEGER PRIMARY KEY,
+        visit_id INTEGER NOT NULL REFERENCES visits(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL, local_date TEXT NOT NULL, offset_min INTEGER,
+        started_local TEXT NOT NULL, ended_local TEXT NOT NULL, started_utc TEXT, ended_utc TEXT,
+        run_id INTEGER NOT NULL REFERENCES runs(id), created_by TEXT NOT NULL,
+        provenance TEXT NOT NULL DEFAULT 'inferred', UNIQUE (visit_id,position)
+    );
+    CREATE INDEX moment_by_day ON moments(local_date,started_utc);
+    CREATE TABLE moment_media (
+        moment_id INTEGER NOT NULL REFERENCES moments(id) ON DELETE CASCADE,
+        media_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL, PRIMARY KEY(moment_id,position), UNIQUE(moment_id,media_id)
+    );
+    CREATE INDEX moment_by_photo ON moment_media(media_id);
+    CREATE TABLE moment_snapshot (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        run_id INTEGER NOT NULL REFERENCES runs(id), revision INTEGER NOT NULL
+    );
+    CREATE VIEW moment_revision AS SELECT sum(revision) AS rev FROM revisions WHERE dataset IN (
+         'media_items','tz_estimates','visits','visit_media','moments','moment_media');
+    CREATE VIEW current_moments AS SELECT * FROM moments WHERE run_id=(
+         SELECT run_id FROM moment_snapshot WHERE revision=(SELECT rev FROM moment_revision))
+    """)
+    _track_revisions(conn, "moments", "moment_media", "moment_snapshot")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -672,6 +702,7 @@ MIGRATIONS = [
     (33, "invalidate cached sign matches on place sector changes", m33_sector_changes),
     (34, "versioned photo descriptions and multi-label inferences", m34_descriptions),
     (35, "photo description revisions for owner search", m35_description_revision),
+    (36, "time-based moments within visits", m36_moments),
 ]
 
 

@@ -14,7 +14,9 @@ from unittest.mock import patch
 from PIL import Image
 
 from crumbs import backup, cli, config, db
+from crumbs.sources import files
 from test_ask_review import build_store
+from test_foursquare import checkin
 
 
 class BackupTests(TestCase):
@@ -178,3 +180,19 @@ class BackupTests(TestCase):
         dest = self.root / "recovered"
         self.assertEqual(backup.restore(snap, dest)["photos"], 0)
         self.assertFalse(list((dest / "analysis").iterdir()))
+
+    def test_import_approval_does_not_travel_with_snapshot(self):
+        data = json.dumps([checkin(9)]).encode()
+        original = files.import_file(self.live, "foursquare", data)["confirm"]
+        snap = self.snapshots / self.invoke("backup")["snapshot"]
+        recovered = self.root / "recovered"
+        backup.restore(snap, recovered)
+        with closing(db.connect(recovered / "crumbs.db")) as other:
+            db.init_schema(other)
+            with self.assertRaises(files.StalePreview):
+                files.import_file(other, "foursquare", data, original)
+            self.assertEqual(other.execute("SELECT count(*) FROM checkins").fetchone()[0], 0)
+            fresh = files.import_file(other, "foursquare", data)
+            self.assertNotIn(str(recovered), json.dumps(fresh))
+            self.assertNotEqual(original, fresh["confirm"])
+            self.assertEqual(files.import_file(other, "foursquare", data, fresh["confirm"])["writes"], 1)

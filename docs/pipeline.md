@@ -139,7 +139,7 @@ env -u CRUMBS_DB CRUMBS_DATA_DIR=data/recovered crumbs serve
 
 Use `crumbs-shisa` in place of `crumbs` for a Shisa archive. The explicit data directory selects the restored copy. An existing `CRUMBS_DB` would override the database selection. Opening the working copy may migrate its schema. To use both copies at once, choose a different API port.
 
-The database retains its original source paths. If the originals moved, [relink photos](#verify-the-photo-archive) in the restored copy. A database-only snapshot needs a matching `analysis/` directory or a rescan of available originals for photo previews. Restore does not switch profiles, update environment settings or place a credential file in the new directory.
+The database retains its original source paths. If the originals moved, [relink photos](#verify-the-photo-archive) in the restored copy. A database-only snapshot needs a matching `analysis/` directory or a rescan of available originals for photo previews. Restore does not switch profiles, update environment settings or place a credential file in the new directory. Preview proposed file imports and removals again in the new copy. Approval codes are specific to the database path.
 
 ## Remove an import
 

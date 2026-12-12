@@ -57,6 +57,9 @@ def import_file(conn, source: Format, data: bytes, confirm: str | None = None):
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+        # Restored working copies inherit the archive key for durable evidence
+        # links. A preview, like a removal approval, is local to one copy.
+        path = next(r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main")
         prior = conn.execute(f"SELECT coalesce(max(id),0) FROM {table}").fetchone()[0]
         # A withdrawal need not affect the highest surviving row ID.
         batches = [r[0] for r in conn.execute("SELECT id FROM source_imports WHERE kind=? ORDER BY id", (kind,))]
@@ -66,7 +69,7 @@ def import_file(conn, source: Format, data: bytes, confirm: str | None = None):
             FROM (SELECT date(substr({clock},1,10)) d FROM {table} WHERE id>?)""", (prior,)).fetchone()
         result = {"source": source, "bytes": len(data), "stats": stats, "writes": count,
                   "first_day": first, "last_day": last, "undated": count - dated, "basis": basis}
-        signed = json.dumps([digest, batches, prior, result], sort_keys=True).encode()
+        signed = json.dumps([path, digest, batches, prior, result], sort_keys=True).encode()
         code = hmac.digest(secret, b"structured-import:" + signed, "sha256").hex()
         if confirm is None:
             conn.rollback()

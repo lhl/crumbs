@@ -33,7 +33,7 @@ crumbs run ~/Pictures/export --no-inference
 crumbs status
 ```
 
-This creates or migrates the ignored store under `data/crumbs/`, imports still photos, builds analysis images and groups the available evidence. Add any relevant sources before running again.
+This creates or migrates the ignored store under `data/crumbs/`, imports still photos, builds analysis images and groups the available evidence. Use [`crumbs verify-photos`](docs/pipeline.md#verify-the-photo-archive) to check copies and available originals offline. Add any relevant sources before running again.
 
 ```sh
 crumbs sources

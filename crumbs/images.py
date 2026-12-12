@@ -5,7 +5,10 @@ import re
 import shutil
 import tempfile
 import subprocess
+import struct
 from pathlib import Path
+
+from PIL import Image
 
 from . import config
 
@@ -41,6 +44,30 @@ PREVIEW_SIZES = {
 }
 
 
+def jpeg_status(path: Path, edge: int) -> str:
+    """Decode the bounded first frame and identify ancillary JPEG metadata."""
+    try:
+        if path.is_symlink():
+            return "symlink"
+        if not path.is_file():
+            return "missing"
+        with path.open("rb") as source:
+            if source.read(2) != b"\xff\xd8":
+                return "invalid"
+            source.seek(-2, 2)
+            if source.read() != b"\xff\xd9":
+                return "invalid"
+            source.seek(0)
+            with Image.open(source, formats=["JPEG"]) as image:
+                if max(image.size) > edge:
+                    return "oversized"
+                metadata = any(marker in ("APP1", "APP13", "COM") for marker, _ in getattr(image, "applist", ()))
+                image.load()
+                return "metadata" if metadata else "ok"
+    except (OSError, ValueError, SyntaxError, struct.error, IndexError, Image.DecompressionBombError):
+        return "invalid"
+
+
 def ensure_preview(content_hash: str, size: str = "small") -> Path | None:
     """Share only complete, metadata-stripped previews. Never serve a source file."""
     if not re.fullmatch("[a-zA-Z0-9_-]{1,128}", content_hash):
@@ -50,7 +77,7 @@ def ensure_preview(content_hash: str, size: str = "small") -> Path | None:
     dest = config.DATA_DIR / directory / src.name
     if dest.is_symlink() or src.is_symlink():
         return None
-    if dest.is_file():
+    if jpeg_status(dest, edge) == "ok":
         return dest
     try:
         dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -60,6 +87,8 @@ def ensure_preview(content_hash: str, size: str = "small") -> Path | None:
                 [MAGICK, f"jpeg:{src}[0]", "-resize", f"{edge}x{edge}>", "-strip", "-quality", str(quality), str(tmp)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True,
             )
+            if jpeg_status(tmp, edge) != "ok":
+                return None
             tmp.chmod(0o600)
             tmp.replace(dest)
         return dest

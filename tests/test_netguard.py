@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
 from asgi_server import LiveServer
 from crumbs import api, db, label_server, netguard, status
 
@@ -218,7 +220,10 @@ class LabelerGuardTests(unittest.TestCase):
                 self.assertNotIn(b"do not serve", raw)
             (root / "previews/hash1.jpg").write_bytes(b"stripped")
             r, raw = srv.request("GET", "/img/1.jpg")
-            self.assertEqual(raw, b"stripped")
+            self.assertEqual(r.status, 404)
+            Image.new("RGB", (4, 4)).save(root / "previews/hash1.jpg")
+            r, raw = srv.request("GET", "/img/1.jpg")
+            self.assertEqual(raw, (root / "previews/hash1.jpg").read_bytes())
             self.assertIn("no-store", r.getheader("Cache-Control"))
         with self.assertRaises(ValueError):
             label_server.serve("0.0.0.0", token=" ")

@@ -26,6 +26,14 @@ The `segments` stage uses grouped stops, trips, home periods and overnight GPS d
 
 Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its start and end markers. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Duplicate content can repair a missing or truncated analysis image. A marker check alone cannot detect corruption inside a JPEG.
 
+## Verify the photo archive
+
+Run `crumbs verify-photos` for an offline, read-only inventory. It decodes every analysis JPEG and cached preview for the archive, checks their size limits and hashes reachable originals against the SHA-256 recorded at import. It prints counts only. Reading all the available originals can take time.
+
+- `matched` means the source bytes still match. A missing original can be on disconnected storage. It is reported separately and does not fail the check. A mismatch means the path now contains different bytes.
+- Analysis copies from older imports may contain EXIF, XMP, IPTC or comment markers. They count as `metadata` and must stay private. Crumbs strips images before non-loopback model requests and regenerates invalid or tagged web previews before serving them. Missing preview caches are normal.
+- `issues` counts file checks that failed. A positive count causes exit status 1. An analysis JPEG can decode successfully even if its pixels have changed. Without a separate trusted file digest, decoding alone cannot verify its original contents.
+
 Known UTC track readings are converted into the time zone at each position before evaluating home nights. Stays use the zone at the dwell center. When the zone is unknown, the UTC window remains available and local times stay empty. The overnight rule uses a real local 03:00 in the UTC interval. A skipped 03:00 contributes no night, and a repeated one contributes at most one. Camera-clock offset estimation is a separate step.
 
 `crumbs import-locations track.geojson` reads a Wanderings GeoJSON FeatureCollection with longitude and latitude in each Point, integer epoch milliseconds in `properties.ts` and optional accuracy in meters in `properties.acc`. The whole file must validate. Repeating a file reuses its content hash. An identical owner-device report keeps its own provenance and counts only once when deriving stays and home nights.

@@ -16,3 +16,11 @@ crumbs import-foursquare data/exports/checkins.json
 - The offline command reads a local array of check-in objects or the API's `response.checkins.items` structure. Keep exports under ignored local storage.
 - A check-in records the provider ID, UTC instant, supplied offset in minutes, and available venue identity, category and coordinates. Venue coordinates describe the venue. They are not a device GPS fix. Missing data stays unknown. A changed observation appends a new version. Missing upstream entries do not delete local history.
 - The sync requests only the owner's check-in endpoint. It sends the OAuth token to Foursquare over HTTPS, disables redirects and does not print request URLs. It discards unrelated response fields, including comments and photos. Use one account per database.
+
+## Compare place guesses
+
+Run `crumbs evaluate-places` after `crumbs candidates` and `crumbs reconcile`. The report uses check-ins as an independent proxy. A venue must be within 150 m of a stop and its check-in within 30 minutes of the stop's UTC window. Multiple venues at one stop or a check-in that could fit multiple stops exclude those visits from scoring. Repeat check-ins to the same venue count once per stop.
+
+A candidate agrees if a normalized primary or alternate name matches exactly and the two venue coordinates are within 100 m. Name changes, different writing systems, moved venues and noisy locations can lower agreement even for a correct resolution. A check-in can also refer to a different nearby business. These numbers measure agreement with the proxy, not verified accuracy.
+
+The report separates all linked stops from those with food photos. Candidate recall and top-1 agreement use every reference, including abstentions. Answered and strong agreement use only the corresponding algorithmic decisions. Missing denominators yield null. Owner answers and check-in suggestions are excluded from the score.

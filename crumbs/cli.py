@@ -45,6 +45,7 @@ def main(argv=None) -> int:
     p_nb.add_argument("--kind", default=None)
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
+    sub.add_parser("evaluate-places", help="compare offline place guesses against independent check-ins")
     p_check = sub.add_parser("import-foursquare", help="read local Foursquare check-in JSON")
     p_check.add_argument("path", type=Path)
     p_sync = sub.add_parser("sync-foursquare", help="ONLINE: read your own Foursquare check-ins")
@@ -179,6 +180,12 @@ def main(argv=None) -> int:
 
         for p in search_name(conn, args.text):
             print(f"{p['kind'] or '?':10} {p['name']}  ({p['lat']:.5f}, {p['lon']:.5f}) [{p['source']}]")
+    elif args.cmd == "evaluate-places":
+        import json
+
+        from .checkins import evaluate
+
+        print(json.dumps(evaluate(conn), indent=2))
     elif args.cmd in ("import-foursquare", "sync-foursquare"):
         from . import foursquare, runs
 

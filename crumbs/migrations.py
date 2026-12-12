@@ -721,6 +721,38 @@ def m41_photo_ids(conn):
                     BEGIN UPDATE media_sequence SET last_id=max(last_id,NEW.id); END""")
 
 
+def m42_directory_versions(conn):
+    """Remember displaced listing fields and which files vouch for each complete cell."""
+    _add_column(conn, "place_fetch_cells", "batches_json",
+                "TEXT CHECK(batches_json IS NULL OR json_valid(batches_json))")
+    # Attribution changes invalidate removal previews, but do not alter the
+    # area available for candidate search.
+    conn.execute("DROP TRIGGER revision_place_fetch_cells_update")
+    conn.execute("""CREATE TRIGGER revision_place_fetch_cells_update AFTER UPDATE ON place_fetch_cells
+                    WHEN OLD.cell IS NOT NEW.cell OR OLD.source IS NOT NEW.source
+                         OR OLD.places_found IS NOT NEW.places_found BEGIN
+                        UPDATE revisions SET revision=revision+1 WHERE dataset='place_fetch_cells';
+                    END""")
+    conn.execute("INSERT INTO revisions VALUES ('coverage_attribution',0)")
+    conn.execute("""CREATE TRIGGER coverage_credit AFTER UPDATE OF batches_json ON place_fetch_cells
+                    WHEN OLD.batches_json IS NOT NEW.batches_json BEGIN
+                        UPDATE revisions SET revision=revision+1 WHERE dataset='coverage_attribution';
+                    END""")
+    _script(conn, """
+        CREATE TABLE place_snapshots (
+            place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
+            batch_id INTEGER NOT NULL CHECK(batch_id>=0),
+            name TEXT NOT NULL, kind TEXT, cuisine TEXT, lat REAL NOT NULL, lon REAL NOT NULL,
+            names_json TEXT, sector TEXT NOT NULL, source TEXT NOT NULL,
+            PRIMARY KEY(place_id,batch_id)
+        )
+    """)
+    conn.execute("""CREATE TRIGGER clear_snapshot AFTER DELETE ON place_sources BEGIN
+                    DELETE FROM place_snapshots WHERE place_id=OLD.place_id AND batch_id=OLD.import_id;
+                    END""")
+    _track_revisions(conn, "place_snapshots")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -762,6 +794,7 @@ MIGRATIONS = [
     (39, "archive-specific import previews and check-in generation", m39_import_control),
     (40, "guard removed batches and preserve history-only sync revisions", m40_batch_guards),
     (41, "preserve photo IDs after source withdrawal", m41_photo_ids),
+    (42, "prior directory listings and complete cell attribution", m42_directory_versions),
 ]
 
 

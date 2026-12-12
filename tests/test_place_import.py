@@ -1,5 +1,6 @@
 """Generated point data only. Optional readers run with the places extra."""
 from importlib.util import find_spec
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -44,15 +45,54 @@ class PlaceImportTests(TestCase):
         place_import.import_places(self.c, [first])
         read.return_value = [record("one", "Synthetic Brew"), record("two", "Synthetic Garden")]
         self.assertEqual(place_import.import_places(self.c, [later])["updated"], 1)
+        previous = self.c.execute("SELECT name,source FROM place_snapshots").fetchone()
+        self.assertEqual(tuple(previous), ("Synthetic Cafe", "overture"))
+        self.c.execute("DELETE FROM place_snapshots")  # pre-snapshot archive
         read.return_value = [original, record("two", "Synthetic Green"), record("three", "Synthetic Tree")]
         stats = place_import.import_places(self.c, [first])
         self.assertEqual((stats["new"], stats["updated"]), (1, 0))
         self.assertEqual([r[0] for r in self.c.execute("SELECT name FROM places ORDER BY id")],
                          ["Synthetic Brew", "Synthetic Garden", "Synthetic Tree"])
         self.assertEqual(self.c.execute("SELECT count(*) FROM place_sources").fetchone()[0], 5)
+        self.assertEqual([r[0] for r in self.c.execute("SELECT name FROM place_snapshots ORDER BY place_id")],
+                         ["Synthetic Cafe", "Synthetic Green"])
         before = self.c.total_changes
         place_import.import_places(self.c, [first])
         self.assertEqual(self.c.total_changes, before)
+
+    @patch("crumbs.place_import.osm_rows")
+    def test_preserve_prior_uncredited_listing_and_bind_manifest_to_batches(self, read):
+        self.c.execute("""INSERT INTO places(external_id,name,kind,lat,lon,source,names_json)
+            VALUES('osm:node/1','Old','cafe',35,135,'osm-overpass','["Alias"]')""")
+        files = [self.root / name for name in ("one.osm", "two.osm")]
+        for f in files:
+            f.write_text(f.name)
+        manifest = self.root / "cells.csv"
+        manifest.write_text("i,j\n1,2\n")
+        read.side_effect = lambda f: ([("osm:node/1", "New", "cafe", None, 35, 135, ["Offline"], "food", {})]
+                                      if f.name == "one.osm" else [])
+        place_import.import_places(self.c, files, manifest)
+        row, = self.c.execute("SELECT name,source,batch_id,names_json FROM place_snapshots")
+        self.assertEqual(tuple(row), ("Old", "osm-overpass", 0, '["Alias"]'))
+        cell, = self.c.execute("SELECT batches_json,places_found FROM place_fetch_cells")
+        self.assertEqual((json.loads(cell[0]), cell[1]), ([2, 3], 0))
+        changes = self.c.total_changes
+        place_import.import_places(self.c, files[::-1], manifest)
+        self.assertEqual(self.c.total_changes, changes)
+        before = dict(self.c.execute("SELECT * FROM revisions"))
+        place_import.import_places(self.c, files[:1], manifest)
+        self.assertEqual(self.c.execute("SELECT batches_json FROM place_fetch_cells").fetchone()[0], "[2]")
+        after = dict(self.c.execute("SELECT * FROM revisions"))
+        self.assertEqual(after["place_fetch_cells"], before["place_fetch_cells"])
+        self.assertEqual(after["coverage_attribution"], before["coverage_attribution"] + 1)
+        self.c.execute("UPDATE place_fetch_cells SET cell='1:3'")
+        self.assertEqual(dict(self.c.execute("SELECT * FROM revisions"))["place_fetch_cells"],
+                         before["place_fetch_cells"] + 1)
+        online = {"external_id": "osm:node/1", "name": "Other", "kind": "cafe", "cuisine": None,
+                  "lat": 35, "lon": 135, "names": ["Online"]}
+        places.fetch_places(self.c, pause_s=0, fetcher=lambda *_: [online])
+        row, = self.c.execute("SELECT name,names_json,source FROM places")
+        self.assertEqual(tuple(row), ("New", '["Offline"]', "osm-extract"))
 
     @skipUnless(find_spec("osmium"), "install .[places]")
     def test_osm_with_way_alias_and_explicit_coverage(self):

@@ -115,6 +115,20 @@ def coverage(path):
             yield cell_key((i, j))
 
 
+def _remember(conn, place_id, batch_id, fields):
+    # Zero is the previously cached listing when it came from no file import.
+    conn.execute("""INSERT INTO place_snapshots
+        (place_id,batch_id,name,kind,cuisine,lat,lon,names_json,sector,source)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(place_id,batch_id) DO UPDATE SET
+            name=excluded.name,kind=excluded.kind,cuisine=excluded.cuisine,
+            lat=excluded.lat,lon=excluded.lon,names_json=excluded.names_json,
+            sector=excluded.sector,source=excluded.source
+        WHERE (name,kind,cuisine,lat,lon,names_json,sector,source)
+           IS NOT (excluded.name,excluded.kind,excluded.cuisine,excluded.lat,excluded.lon,
+                   excluded.names_json,excluded.sector,excluded.source)""", (place_id, batch_id, *fields))
+
+
 def import_places(conn, paths, cells=None):
     paths = [Path(p).expanduser().resolve(strict=True) for p in paths]
     if not paths or any(not p.is_file() or p.suffix not in {".osm", ".pbf", ".parquet"} for p in paths):
@@ -125,6 +139,7 @@ def import_places(conn, paths, cells=None):
     source = formats.pop()
     reader = overture_rows if source == "overture" else osm_rows
     counts = Counter()
+    batches = set()
     stats = {"files": len(paths), "read": 0, "new": 0, "updated": 0, "covered_cells": 0}
     with conn:
         for path in paths:
@@ -135,6 +150,7 @@ def import_places(conn, paths, cells=None):
             import_id = old[0] if old else conn.execute(
                 "INSERT INTO source_imports(kind,scope,source_ref,provenance) VALUES (?,?,?,'lookup')",
                 (source, path.name, ref)).lastrowid
+            batches.add(import_id)
             for uid, name, kind, cuisine, lat, lon, names, sector, attribution in reader(path):
                 if not name.strip() or not math.isfinite(lat) or not math.isfinite(lon) or not (
                         -90 <= lat <= 90 and -180 <= lon <= 180):
@@ -142,7 +158,7 @@ def import_places(conn, paths, cells=None):
                 stats["read"] += 1
                 counts[cell_key(cell_of(lat, lon))] += 1
                 fields = (name, kind, cuisine, lat, lon, json.dumps(names, ensure_ascii=False), sector)
-                row = conn.execute("SELECT id,name,kind,cuisine,lat,lon,names_json,sector FROM places "
+                row = conn.execute("SELECT id,name,kind,cuisine,lat,lon,names_json,sector,source FROM places "
                                    "WHERE external_id=?", (uid,)).fetchone()
                 if row is None:
                     pid = conn.execute(
@@ -151,11 +167,14 @@ def import_places(conn, paths, cells=None):
                     stats["new"] += 1
                 else:
                     pid = row[0]
-                    # First import order also determines the attribution used by
-                    # place_links. A replay must not restore an older snapshot.
-                    if tuple(row[1:]) != fields and not (old and conn.execute(
-                            "SELECT 1 FROM place_sources WHERE place_id=? AND import_id>? LIMIT 1",
-                            (pid, import_id)).fetchone()):
+                    newest = conn.execute("SELECT coalesce(max(import_id),0) FROM place_sources WHERE place_id=?",
+                                          (pid,)).fetchone()[0]
+                    if newest > import_id:
+                        # Replaying an earlier file can recover its displaced fields.
+                        _remember(conn, pid, import_id, (*fields, source))
+                    elif newest < import_id:
+                        _remember(conn, pid, newest, tuple(row[1:]))
+                    if newest <= import_id and tuple(row[1:]) != (*fields, source):
                         conn.execute("UPDATE places SET name=?,kind=?,cuisine=?,lat=?,lon=?,names_json=?,sector=?,"
                                      "source=? WHERE id=?", (*fields, source, pid))
                         stats["updated"] += 1
@@ -164,10 +183,12 @@ def import_places(conn, paths, cells=None):
                              "ON CONFLICT(place_id,import_id) DO NOTHING",
                              (pid, import_id, json.dumps(attribution, ensure_ascii=False)))
         if cells:
+            credits = json.dumps(sorted(batches))
             for cell in set(coverage(cells)):
-                conn.execute("INSERT INTO place_fetch_cells(cell,source,places_found) VALUES (?,?,?) "
-                             "ON CONFLICT(cell,source) DO UPDATE SET places_found=excluded.places_found,"
-                             "fetched_at=excluded.fetched_at WHERE places_found!=excluded.places_found",
-                             (cell, source, counts[cell]))
+                conn.execute("""INSERT INTO place_fetch_cells(cell,source,places_found,batches_json) VALUES (?,?,?,?)
+                    ON CONFLICT(cell,source) DO UPDATE SET places_found=excluded.places_found,
+                        fetched_at=excluded.fetched_at,batches_json=excluded.batches_json
+                    WHERE places_found!=excluded.places_found OR batches_json IS NOT excluded.batches_json""",
+                    (cell, source, counts[cell], credits))
                 stats["covered_cells"] += 1
     return stats

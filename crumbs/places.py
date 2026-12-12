@@ -166,7 +166,8 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
                     (p["external_id"], p["name"], p["kind"], p["cuisine"], p["lat"], p["lon"], SOURCE, names))
                 stats["places_new"] += cur.rowcount
                 if not cur.rowcount:  # already cached (e.g. from a 300 m circle): keep its alternate names current
-                    conn.execute("UPDATE places SET names_json = ? WHERE external_id = ?", (names, p["external_id"]))
+                    conn.execute("UPDATE places SET names_json=? WHERE external_id=? AND source=? AND names_json IS NOT ?",
+                                 (names, p["external_id"], SOURCE, names))
             conn.execute(
                 "INSERT OR REPLACE INTO place_fetch_cells (cell, source, places_found) VALUES (?, ?, ?)",
                 (cell_key(cell), SOURCE, len(found)))

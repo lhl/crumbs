@@ -13,6 +13,8 @@ crumbs nearby --lat 35 --lon 135 --radius 500 --sector transport
 
 The importer accepts one provider per call. It reads local files only. It keeps provider IDs, alternate names, sectors, import hashes and source attribution. Import different snapshots in chronological order. Precedence follows the order in which Crumbs first saw each distinct file, newest import first. Replaying a known file can add newly supported features and credits while preserving newer records and stable IDs. Missing features in a new extract are not deleted. A location alone never confirms a visit.
 
+When a file displaces an earlier listing for the same provider ID, Crumbs retains the earlier fields with their batch ID. This also preserves a preceding Overpass listing. Later Overpass fetches leave the offline listing's aliases intact. For archives created before schema version 42, replaying an older file can fill in missing prior fields without changing the newer listing. The original file must match the saved hash.
+
 The CLI and `/v1/places` and `/v1/nearby` APIs support an optional `sector` filter. Without it searches include every imported sector. The nearby search also accepts an exact provider `kind`. The [reader](../crumbs/place_import.py) selects specific destination categories from broader provider taxonomies.
 
 | Sector | Examples | Use |
@@ -29,3 +31,5 @@ All sectors are searchable and eligible for [venue links](foursquare.md#link-ven
 - [Overture Maps Foundation, Places](https://docs.overturemaps.org/guides/places/) uses GeoParquet points and the current taxonomy. Keep the [provider attributions and licenses](https://docs.overturemaps.org/attribution/) with the extract. The November 2026 Places release includes CDLA-Permissive-2.0, Apache-2.0 and CC0-1.0 sources. Crumbs stores the sources for each imported place. A current listing does not establish that a business operated on a past date.
 
 Regional files may cover only part of a grid cell. By default the importer leaves online lookup coverage unknown. If you have verified full coverage, pass `--covered-cells data/places/cells.csv` with the files. The CSV header is `i,j` and each row is the integer pair `floor(latitude / 0.01), floor(longitude / 0.01)` for a fully covered cell, including empty cells. This tells the optional Overpass fetcher to skip these areas. Keep the manifest private. Check remaining coverage with `crumbs places-fetch --dry-run`.
+
+Each declared cell records all distinct input batches in the import command, including files with no matching places. Supply the complete file set when reapplying a manifest. Replaying only one file with the manifest would attribute the full coverage claim to that file.

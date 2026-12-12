@@ -108,6 +108,16 @@ Each JSON line contains `file` (the analysis JPEG named by content hash) and `ca
 
 The report includes all labeled photos and the intersection with predictions from every compared system. Missing reads are distinct from explicit `unknown` abstentions. Both reduce food recall if the owner labeled the photo as food. Decided-only category accuracy excludes both. Metrics with no denominator are null. Treat suggested labels cautiously because they can favor the model that supplied the suggestions. The historical sample's food positives were individually reviewed. See [model measurements](../MODELS.md) for context.
 
+### Check food probability calibration
+
+For decisions with `category_probs`, `crumbs compare-models` also reports `food_probability`. The optional JSON object maps known categories to values from zero to one. Include the selected category and food. The sum must be within 0.001 of one to allow rounded exports.
+
+- The Brier score averages the squared difference between the model's food probability and the food label (one or zero). Lower is better. Each nonempty bin compares the mean food score with the observed fraction of food photos. Bins are 0.2 wide and include the lower boundary. A score of one goes in the last bin.
+- `all` uses available scores and counts missing ones separately. `common` uses photos scored by every run that has probabilities. A run with hard decisions alone still contributes to the category comparison. `sample` separately measures photos last labeled in the unassisted sample, when available.
+- A model can abstain on category and still provide a food probability. The comparison uses those scores. It leaves routing, thresholds and stored labels unchanged.
+
+On the historical set of 440 photos with 61 food positives, saved Shisa DE scores had a food Brier score of 0.01873 for the API and 0.02303 locally. Four food positives fell below 0.2 for the API and eight locally. Each middle bin contained just two to six photos. These measurements describe one historical set with no independent sample labels.
+
 ### Collect owner labels
 
 The [web app](../web/README.md) offers **Review places → Label photos**. This walks unlabeled images in content hash order, independent of model results, with no suggestions or preselected category. Skip advances until you reopen the queue. The initial label is recorded as `sample`. The photo viewer's **Label photo** action records a `viewer` pass. The keyboard-oriented `crumbs label` tool shows model suggestions and records an `assisted` pass. Older rows have an unrecorded method. Each save appends a full revision including optional evidence, dishes and place. Photo labels are separate from place confirmations.

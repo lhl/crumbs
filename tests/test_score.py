@@ -52,3 +52,46 @@ class ScoreTests(TestCase):
                 p.write_text(text)
                 with self.assertRaises(ValueError):
                     score.compare_models(self.c, [f"test={p}"])
+
+    def test_probability_comparison_has_its_own_shared_subset(self):
+        def row(mid, food):
+            return {"file": f"hash{mid}.jpg", "category": "food" if food > .5 else "unknown",
+                    "category_probs": {"food": food, "unknown": 1 - food}}
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "synthetic.jsonl"
+            p.write_text("\n".join(json.dumps(r) for r in [row(1, .2), row(2, 1), row(3, 0)]))
+            self.c.execute("UPDATE labels SET method='sample' WHERE media_id=1")
+            self.c.execute("UPDATE classifications SET labels_json=? WHERE media_id=1 AND model='synthetic'",
+                           (json.dumps(row(1, .25)),))
+            out = score.compare_models(self.c, [f"saved={p}"])
+            self.assertNotIn("food_probability", out["runs"][0])
+            saved, db = (r["food_probability"] for r in reversed(out["runs"][-2:]))
+            self.assertEqual(db["common"]["scored"], 1)
+            self.assertEqual(db["all"]["missing"], 2)
+            self.assertEqual(db["common"]["brier"], .5625)
+            self.assertEqual(saved["common"]["brier"], .64)
+            self.assertEqual(saved["sample"]["brier"], .64)
+            self.assertEqual(saved["all"]["brier"], .21333)
+            self.assertEqual([b["range"] for b in saved["all"]["bins"]], [[0, .2], [.2, .4], [.8, 1]])
+            self.assertEqual(saved["all"]["bins"][1]["food_rate"], 1)
+            self.c.execute("INSERT INTO classifications(media_id,model,checkpoint,labels_json) "
+                           """VALUES (1,'synthetic','v2','{"category":"food"}')""")
+            changed = score.compare_models(self.c, [f"saved={p}"])
+            self.assertNotIn("food_probability", changed["runs"][1])
+            self.assertEqual(changed["runs"][-1]["food_probability"]["common"]["scored"], 3)
+
+    def test_invalid_or_conflicting_distributions_fail_with_only_a_line_number(self):
+        row = {"file": "private/hash1.jpg", "category": "food"}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "synthetic.jsonl"
+            for bad in (None, 1, {"food": True, "unknown": 0}, {"food": 0, "unknown": .2},
+                        {"food": 1.1, "unknown": -.1}, {"trip": 1, "unknown": 0},
+                        {"food": float("nan"), "unknown": 0}, {"food": 0, "private": 1}):
+                path.write_text(json.dumps({**row, "category_probs": bad}))
+                with self.assertRaisesRegex(ValueError, "^Invalid comparison row on line 1$"):
+                    score.compare_models(self.c, [f"saved={path}"])
+            path.write_text("\n".join(json.dumps({**row, "category_probs": {"food": p, "other": 1-p}})
+                                      for p in (.7, .8)))
+            with self.assertRaisesRegex(ValueError, "line 2"):
+                score.compare_models(self.c, [f"saved={path}"])

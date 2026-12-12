@@ -18,6 +18,8 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import probabilities
+
 
 def latest_labels(conn) -> dict:
     labels = conn.execute(
@@ -188,7 +190,7 @@ def score_all(conn) -> dict:
 def _from_file(path, by_hash):
     """Historical JSONL classifiers identify analysis JPEGs by content hash.
     Only use the stem for the join. Never open any path named by a record."""
-    predictions = {}
+    predictions, scores = {}, {}
     with Path(path).expanduser().open(encoding="utf-8") as f:
         for i, line in enumerate(f, start=1):
             if not line.strip():
@@ -203,6 +205,12 @@ def _from_file(path, by_hash):
                     continue
                 if value not in ("food", "trip", "sightseeing", "personal", "other", "unknown"):
                     raise ValueError
+                source = row if "category_probs" in row else row.get("parsed") or {}
+                if "category_probs" in source:
+                    dist = probabilities.distribution(source["category_probs"])
+                    if value not in dist or mid in scores and scores[mid] != dist:
+                        raise ValueError
+                    scores[mid] = dist
             except (TypeError, AttributeError, KeyError, ValueError):
                 raise ValueError(f"Invalid comparison row on line {i}") from None
             if mid in predictions and predictions[mid] != value:
@@ -210,20 +218,29 @@ def _from_file(path, by_hash):
             predictions[mid] = value
     if not predictions:
         raise ValueError("No predictions matched labeled photos in this store")
-    return predictions
+    return predictions, scores
 
 
 def compare_models(conn, files=()):
     """Evaluate saved reads on the same photos without touching model selection."""
     truth = {m: v["category"][0] for m, v in latest_labels(conn).items() if "category" in v}
     models = defaultdict(dict)
-    for mid, model, checkpoint, role, label in conn.execute(
-            """SELECT media_id,model,checkpoint,role,json_extract(labels_json,'$.category')
+    scores = defaultdict(dict)
+    for mid, model, checkpoint, role, raw in conn.execute(
+            """SELECT media_id,model,checkpoint,role,labels_json
                FROM classifications WHERE media_id IN
                (SELECT media_id FROM labels WHERE source='user' AND field='category') ORDER BY id"""):
         # Keep production and comparator passes distinct even for the same checkpoint.
-        if label:
+        data = json.loads(raw)
+        if label := data.get("category"):
             models[model, checkpoint, role][mid] = label
+            if "category_probs" in data:
+                dist = probabilities.distribution(data["category_probs"])
+                if label not in dist:
+                    raise ValueError("Selected category missing from category probabilities")
+                scores[model, checkpoint, role][mid] = dist
+            else:
+                scores[model, checkpoint, role].pop(mid, None)
     if files:
         by_hash = dict(conn.execute("SELECT content_hash,id FROM media_items WHERE id IN "
                                     "(SELECT media_id FROM labels WHERE source='user' AND field='category')"))
@@ -231,7 +248,7 @@ def compare_models(conn, files=()):
             name, _, path = spec.partition("=")
             if not name or not path or (name, None, "file") in models:
                 raise ValueError("Use a distinct NAME=FILE for each comparison JSONL")
-            models[name, None, "file"] = _from_file(path, by_hash)
+            models[name, None, "file"], scores[name, None, "file"] = _from_file(path, by_hash)
     common = set(truth).intersection(*models.values()) if models else set()
     shared = {m: truth[m] for m in common}
     methods = _methods(conn)
@@ -242,10 +259,21 @@ def compare_models(conn, files=()):
         del values["confusion"]
         return values
 
-    runs = [{"model": name, "checkpoint": checkpoint, "role": role,
-             "all": stats(truth, output), "common": stats(shared, output),
-             **({"sample": stats(sample, output)} if sample else {})}
-            for (name, checkpoint, role), output in models.items()]
+    # A hard-label-only comparator cannot constrain the shared probability slice.
+    scored = [s for s in scores.values() if s]
+    overlap = set(truth).intersection(*scored) if scored else set()
+    shared_scores = {m: truth[m] for m in overlap}
+    runs = []
+    for key, output in models.items():
+        name, checkpoint, role = key
+        run = {"model": name, "checkpoint": checkpoint, "role": role,
+               "all": stats(truth, output), "common": stats(shared, output),
+               **({"sample": stats(sample, output)} if sample else {})}
+        if values := scores[key]:
+            run["food_probability"] = {"all": probabilities.food_scores(truth, values),
+                                       "common": probabilities.food_scores(shared_scores, values),
+                                       **({"sample": probabilities.food_scores(sample, values)} if sample else {})}
+        runs.append(run)
     return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
             "common": len(common), "common_food": sum(t == "food" for t in shared.values()),
             "sample": len(sample), "sample_food": sum(t == "food" for t in sample.values()), "runs": runs}

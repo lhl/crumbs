@@ -14,6 +14,7 @@ the path and size rules carry most of the weight.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -22,7 +23,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FILE_BYTES = 5 * 1024 * 1024  # 5 MiB
-MAX_SCAN_BYTES = 1 * 1024 * 1024  # only content-scan the first 1 MiB
 
 # Path rules: matched against the repo-relative POSIX path (lowercased for
 # the suffix/name checks). Anything matching is refused outright.
@@ -48,6 +48,10 @@ FORBIDDEN_SUFFIXES = (
     ".kmz",
     ".ics",
     ".ical",
+    # raw camera files and email exports
+    ".dng",
+    ".eml",
+    ".mbox",
     # local evidence databases including journals and WAL files
     *(ext + suffix for ext in (".db", ".sqlite", ".sqlite3") for suffix in ("", "-wal", "-shm", "-journal")),
     # model weights and large model artifacts
@@ -77,9 +81,15 @@ ALLOWED_ENV_NAMES = {".env.example", ".env.sample", ".env.template"}
 SECRET_PATTERNS = (
     (re.compile(r'(?im)^\ufeff?"?(?:Date|Airline|From)"?,[^\r\n]*(?:Gate Departure \(Scheduled\)|Flight Flighty ID)'),
      "Flighty export"),
-    (re.compile(r"(?im)^\s*BEGIN:VCALENDAR\s*$"), "calendar export"),
-    (re.compile(r"(?im)^\s*(?:export\s+)?(?:SHISA_API_KEY|FOURSQUARE_ACCESS_TOKEN|FOURSQUARE_CLIENT_SECRET)"
-                r"\s*=\s*['\"]?[a-zA-Z0-9_.~-]{16,}"), "provider credential assignment"),
+    (re.compile(r"(?im)^[ \t]*BEGIN:VCALENDAR[ \t]*\r?$"), "calendar export"),
+    (re.compile(r"(?im)^[ \t]*(?:export\s+)?(?:SHISA_API_KEY|FOURSQUARE_ACCESS_TOKEN|FOURSQUARE_CLIENT_SECRET"
+                r"|CRUMBS_API_TOKEN|CRUMBS_AGENT_TOKEN)\s*=\s*['\"]?[a-zA-Z0-9_.~+/-]{16,}"),
+     "provider credential assignment"),
+    (re.compile(r"(?i)[?&](?:oauth_token|access_token|client_secret)=[a-z0-9_.~%+/-]{16,}"),
+     "credential in URL"),
+    (re.compile(r"(?i)\bauthorization:\s*bearer\s+[a-z0-9_.~+/-]{16,}"), "authorization header"),
+    (re.compile(r'(?i)"(?:access_token|refresh_token|client_secret|api_key)"\s*:\s*"[a-z0-9_.~+/-]{16,}'),
+     "credential in JSON"),
     (re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----"), "private key block"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), "GitHub token"),
@@ -134,7 +144,46 @@ def path_violation(path: str) -> str | None:
     if name in FORBIDDEN_NAMES or name.startswith(".env."):
         return "credential/env file"
     if lower.endswith(FORBIDDEN_SUFFIXES):
-        return "forbidden file type for a public repo (key material, location export, or model weights)"
+        return "forbidden file type for a public repo (key material, private export, or model weights)"
+    return None
+
+
+def binary_violation(blob: bytes) -> str | None:
+    """Catch raw metadata even when an input has been renamed."""
+    if blob.startswith(b"SQLite format 3\x00"):
+        return "SQLite database"
+    if ((blob.startswith(b"\xff\xd8") and any(tag in blob for tag in (b"Exif\0\0", b"http://ns.adobe.com/xap/")))
+            or (blob.startswith(b"\x89PNG\r\n\x1a\n") and b"eXIf" in blob)
+            or (blob[:4] == b"RIFF" and blob[8:12] == b"WEBP" and b"EXIF" in blob)):
+        return "image with embedded camera metadata"
+    if blob[4:8] == b"ftyp" and any(marker in blob for marker in (
+            b"Exif", b"com.apple.quicktime.content.identifier", b"com.apple.quicktime.location.", b"\xa9xyz")):
+        return "media with camera, Live Photo or location metadata"
+    return None
+
+
+def export_violation(text: str) -> str | None:
+    if not text.lstrip("\ufeff \r\t\n").startswith(("{", "[")):
+        return None
+    try:
+        payload = json.loads(text.lstrip("\ufeff"))
+    except (ValueError, RecursionError):
+        return None
+    pending = [payload]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, dict):
+            token = node.get("token")
+            if isinstance(token, str) and re.fullmatch(r"[a-zA-Z0-9._~+/-]{16,}=*", token):
+                return "JSON credential file"
+            if "createdAt" in node and "id" in node and ("venue" in node or "timeZoneOffset" in node):
+                return "Foursquare check-in export"
+            if (node.get("type") == "Feature" and isinstance(node.get("properties"), dict)
+                    and "ts" in node["properties"] and "geometry" in node):
+                return "timestamped location export"
+            pending.extend(node.values())
     return None
 
 
@@ -149,12 +198,15 @@ def check(paths: list[str], from_index: bool) -> list[str]:
         if len(blob) > MAX_FILE_BYTES:
             errors.append(f"{path}: {len(blob)} bytes exceeds the {MAX_FILE_BYTES}-byte public-repo limit")
             continue
-        if blob.startswith(b"SQLite format 3\x00"):
-            errors.append(f"{path}: SQLite database")
+        if violation := binary_violation(blob):
+            errors.append(f"{path}: {violation}")
             continue
         if b"\x00" in blob[:8192]:
             continue  # binary: path/size rules above already applied
-        text = blob[:MAX_SCAN_BYTES].decode("utf-8", errors="ignore")
+        text = blob.decode("utf-8", errors="ignore")
+        if violation := export_violation(text):
+            errors.append(f"{path}: {violation}")
+            continue
         for pattern, label in SECRET_PATTERNS:
             match = pattern.search(text)
             if match:

@@ -1,4 +1,5 @@
 """No credential values or example personal data required."""
+import json
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -8,7 +9,8 @@ from scripts import check_staged_safety as guard
 class SafetyTests(TestCase):
     def test_credentials_calendars_databases_and_journals(self):
         for path in ("legacy.creds", "nested/private.ICS", "calendar.ical", "archive.db", "x.sqlite3-shm",
-                     "x.sqlite-wal", "x.db-journal", "data/.env.example", "非公開.ics"):
+                     "x.sqlite-wal", "x.db-journal", "data/.env.example", "非公開.ics", "raw.DNG",
+                     "message.eml", "mail.MBOX"):
             self.assertTrue(guard.path_violation(path))
         for path in ("docs/calendar.md", ".env.example", "tests/test_public_safety.py"):
             self.assertIsNone(guard.path_violation(path))
@@ -29,3 +31,32 @@ class SafetyTests(TestCase):
             cmd.return_value.stdout = "予定表.ics\0space and\nnewline.md\0".encode()
             self.assertEqual(guard.staged_paths(), ["予定表.ics", "space and\nnewline.md"])
             self.assertIn("-z", cmd.call_args.args[0])
+
+    def test_renamed_credentials_logs_and_checkins(self):
+        dummy = "z" * 32
+        for raw in (
+            json.dumps({"token": dummy}),
+            json.dumps({"provider": {"access_token": dummy}}),
+            "request?offset=0&oauth_token=" + dummy,
+            "Authorization: Bearer " + dummy,
+            "CRUMBS_AGENT_TOKEN=" + dummy,
+            "a" * 1100000 + "\nCRUMBS_API_TOKEN=" + dummy,
+            json.dumps({"response": {"checkins": {"items": [{"id": dummy, "createdAt": 1, "venue": {}}]}}}),
+            json.dumps([{"type": "Feature", "properties": {"ts": 1}, "geometry": {}}]),
+        ):
+            with patch.object(guard, "index_blob", return_value=raw.encode()):
+                errors = guard.check(["other.txt"], True)
+                self.assertTrue(errors)
+                self.assertNotIn(dummy, str(errors))
+
+    def test_raw_camera_metadata_and_stripped_images(self):
+        for raw in (b"\xff\xd8\xff\xe1\x00\x08Exif\0\0", b"\x89PNG\r\n\x1a\n\0\0\0\0eXIf",
+                    b"RIFF\0\0\0\0WEBPEXIF", b"\0\0\0\x18ftypheicExif",
+                    b"\0\0\0\x18ftypqt  com.apple.quicktime.content.identifier",
+                    b"\0\0\0\x18ftypmp42\xa9xyz"):
+            with patch.object(guard, "index_blob", return_value=raw):
+                self.assertTrue(guard.check(["renamed.bin"], True))
+        for raw in (b"\xff\xd8\xff\xe0\0\x10JFIF\0", b'{"id":"fixture","createdAt":1}',
+                    b"Authorization: Bearer $CRUMBS_AGENT_TOKEN", b"FOURSQUARE_ACCESS_TOKEN=\n"):
+            with patch.object(guard, "index_blob", return_value=raw):
+                self.assertFalse(guard.check(["safe"], True))

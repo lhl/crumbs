@@ -36,6 +36,9 @@ id_ed25519*
 *.kmz
 *.ics
 *.ical
+*.[Dd][Nn][Gg]
+*.[Ee][Mm][Ll]
+*.[Mm][Bb][Oo][Xx]
 *[Ff]lighty*.csv
 *.db
 *.db-*

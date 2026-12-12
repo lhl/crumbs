@@ -7,6 +7,8 @@ Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**.
 - **Trips** shows the inferred away-from-home runs. Local outings can appear only on the calendar and place pages. Stop order uses the UTC instant when available. Dates and clock times are local.
 - **See evidence** shows the ranking and reasons, linked dwell stays, and individual photos grouped into moments. Photos without GPS can still appear here. Readings include the model and checkpoint. Dish labels distinguish what looks visible from names read on a menu or receipt. They do not prove an order.
 
+**Nearby name match** compares a name read in a photo with the [offline directory](offline-places.md) of attractions, transport and shops within 150 m of that photo’s GPS. Matches require the same normalized name or alternate name. If several listings match, the closest three appear with the total number of possibilities. This clue can help identify a mall or station around a meal. It never changes the stop ranking or confirms a visit.
+
 Use the review form on a stop to confirm, reject, skip, or name the place when a question is open. The owner’s answer takes precedence in the title. The original map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
 ## Owner API

@@ -26,7 +26,7 @@ from test_similarity import add_vectors
 
 
 class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
 
@@ -70,6 +70,9 @@ def main(root):
         conn.execute("""INSERT INTO sync_state(provider,newest_id,full_at,full_readable,full_reported,latest_reported)
                         VALUES ('foursquare','omit-check-in-id',datetime('now'),42,44,45)""")
     attribute(conn, source(), pid=2)
+    conn.execute("""INSERT INTO places(external_id,name,names_json,kind,lat,lon,source,sector)
+                    VALUES ('synthetic-gallery','Cedar Arts Center','["Synthetic Grill"]','art_gallery',
+                            35.00045,135,'synthetic','attraction')""")
     place_links.build(conn)
     with conn:
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('import-sam','test')").lastrowid
@@ -116,6 +119,10 @@ def main(root):
         page.locator(".history-tile").click()
         page.get_by_text("See evidence", exact=True).click()
         expect(page.locator(".evidence-row")).to_contain_text("grilled fish")
+        clue = page.locator(".directory-clue")
+        expect(clue).to_contain_text("Cedar Arts Center")
+        expect(clue).to_contain_text("50 m")
+        expect(clue).to_contain_text("Visit unverified")
         expect(page.locator("#history ol")).to_contain_text("gps 40 m")
         page.locator("#history-back").click()
         expect(page.locator("#history .ask-card")).to_have_count(1)

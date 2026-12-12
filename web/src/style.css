@@ -200,6 +200,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #history h3 { font-size: 14px; margin: 14px 0 8px; color: #14523f; }
 #history article p { margin: 4px 0 8px; white-space: pre-wrap; }
 #history .evidence-row { padding: 10px 0; border-top: 1px solid #eee; border-radius: 0; }
+#history .directory-clue { background: #edf4f0; border-left: 3px solid #42806c; padding: 7px 10px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 #history summary { cursor: pointer; }
 @media (max-width: 600px) {
   #history { padding: 16px 12px; }

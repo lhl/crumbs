@@ -167,6 +167,16 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (restore) panel.scrollTop = restore.top;
   }
 
+  function directoryClue(group) {
+    const rows = group.listings.map((p) => `<div><b>${esc(p.name)}</b>
+      · ${esc((p.kind || p.sector).replaceAll('_', ' '))} · ${Math.round(p.distance_m)} m · ${esc(p.source)}</div>`);
+    return `<div class="directory-clue">
+      <b>Nearby name match</b> · “${esc(group.read)}”
+      ${rows.join('')}
+      <small>${group.total > 1 ? count(group.total, 'possible listing') + ' · ' : ''}Distance from photo GPS. Visit unverified.</small>
+    </div>`;
+  }
+
   function inspect(box, stop) {
     const e = stop.evidence;
     const ranking = e.ranking.map((p) => `<li><b>${esc(p.name)}</b> · ${esc(p.source)} · ${esc(p.score)} points
@@ -191,6 +201,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       row.innerHTML = `<button aria-label="Open photo ${i + 1}"><img alt=""></button>
         <div><b>${esc(time(p.captured_local))} · ${esc(p.category || 'unclassified')}</b>
         ${labels.length ? `<p>${labels.join(' · ')}</p>` : ''}
+        ${(p.directory || []).map(directoryClue).join('')}
         ${p.text ? `<details><summary>Visible text</summary><p>${esc(p.text)}</p></details>` : ''}
         <small>${p.classifier ? `Classification · ${esc(p.classifier)} · ${esc(p.triage)}` : ''}</small>
         <small>${p.reader ? `Extraction · ${esc(p.reader)} · ${esc(p.extraction)}` : ''}</small></div>`;

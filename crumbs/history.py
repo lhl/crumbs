@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, events, itinerary, lodging, moments, segments
+from . import ask, events, itinerary, lodging, moments, names, places, segments
 
 PAGE_SIZE = 16
 
@@ -88,11 +88,44 @@ def index(conn):
     return result
 
 
+DIRECTORY_RADIUS_M = 150
+_GENERIC_DESTINATIONS = {
+    "museum", "gallery", "park", "shoppingmall", "mall", "airport", "terminal", "station",
+    "公園", "博物館", "美術館", "空港", "空港駅", "ターミナル",
+}
+
+
+def directory_clues(conn, lat, lon, readings):
+    """Show exact name correspondences at the camera, separate from the stop ranking."""
+    if lat is None or lon is None:
+        return []
+    reads = {}
+    for item in readings:
+        read = item.get("name")
+        core = names.core(read)
+        if names.distinctive(core) and core not in _GENERIC_DESTINATIONS:
+            reads.setdefault(names.normalize(read), read)
+    if not reads:
+        return []
+    matches = {}
+    for place in places.places_within(conn, lat, lon, DIRECTORY_RADIUS_M, sectors=("shop", "transport", "attraction")):
+        for alias in names.place_names(place):
+            key = names.normalize(alias)
+            if key in reads:
+                group = matches.setdefault(key, {"read": reads[key], "total": 0, "listings": []})
+                group["total"] += 1
+                if group["total"] <= 3:
+                    group["listings"].append({field: place[field] for field in
+                                              ("name", "kind", "source", "sector", "distance_m")})
+                break  # One directory listing can have duplicate alternate names.
+    return list(matches.values())
+
+
 def _inspect(conn, vid, ex):
     """One stop only. Expose the inputs behind each inference, never raw model replies."""
     photos = []
     for r in conn.execute(
-            """SELECT m.id,m.captured_local,
+            """SELECT m.id,m.captured_local,m.gps_lat,m.gps_lon,
                       (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
                       (SELECT tz_source FROM current_media_time WHERE media_id=m.id) AS tz_source,
                       c.model AS classifier,c.checkpoint AS triage,
@@ -103,8 +136,11 @@ def _inspect(conn, vid, ex):
                LEFT JOIN current_extraction e ON e.media_id=m.id
                WHERE vm.visit_id=? ORDER BY m.captured_local,m.id""", (vid,)):
         data = ex.get(r["id"]) or {}
-        photos.append({**dict(r), "text": data.get("visible_text"), "dishes": data.get("dish_candidates") or [],
-                       "names": data.get("place_name_candidates") or []})
+        photo = dict(r)
+        readings = data.get("place_name_candidates") or []
+        clues = directory_clues(conn, photo.pop("gps_lat"), photo.pop("gps_lon"), readings)
+        photos.append({**photo, "text": data.get("visible_text"), "dishes": data.get("dish_candidates") or [],
+                       "names": readings, "directory": clues})
     stays = [dict(r) for r in conn.execute(
         "SELECT stay_id,center_distance_m,time_relation FROM visit_stays WHERE visit_id=? ORDER BY center_distance_m",
         (vid,))]

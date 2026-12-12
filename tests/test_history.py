@@ -42,6 +42,30 @@ class HistoryTests(TestCase):
         self.c.execute("UPDATE visit_resolutions SET status='unknown', top_place_id=NULL, reasons_json='[\"no GPS center\"]'")
         self.assertEqual(history.read(self.c, {"visit": ["1"]})["stops"][0]["evidence"]["notes"], ["no GPS center"])
 
+    def test_directory_clues_are_exact_bounded_and_separate_from_scores(self):
+        def stop():
+            return history.read(self.c, {"visit": ["1"]})["stops"][0]
+
+        baseline = stop()
+        for i, lat in enumerate((0.0012, 0.0011, 0.001, 0.0001, 0.002)):
+            self.c.execute("INSERT INTO places(external_id,name,names_json,sector,source,lat,lon) "
+                           "VALUES(?,?,?,'shop','synthetic',?,0)",
+                           (f"omit-{i}", f"Example Bookstore {i}", '["Synthetic-Grill","Synthetic Grill"]', lat))
+        self.assertEqual(stop()["evidence"]["photos"][0]["directory"], [])  # no photo GPS
+        self.c.execute("UPDATE media_items SET gps_lat=0,gps_lon=0 WHERE id=1")
+        after = stop()
+        photo = after["evidence"]["photos"][0]
+        clue, = photo["directory"]
+        self.assertEqual((clue["total"], clue["read"]), (4, "Synthetic Grill"))
+        self.assertEqual([p["name"] for p in clue["listings"]], [f"Example Bookstore {i}" for i in (3, 2, 1)])
+        self.assertNotIn("omit-", json.dumps(photo))
+        self.assertNotIn("gps_lat", photo)
+        self.assertEqual(after["place"], baseline["place"])
+        self.assertEqual(after["evidence"]["ranking"], baseline["evidence"]["ranking"])
+        self.c.execute("UPDATE places SET names_json='[\"Synthetic Grill House\",\"Museum\",\"10000\"]'")
+        self.assertEqual(history.directory_clues(self.c, 0, 0, [{"name": n} for n in
+                         ("Synthetic Grill", "MUSEUM", "10000")]), [])
+
     def test_group_only_by_known_identity_and_respect_owner_decisions(self):
         add(self.c, name="Synthetic Lantern", venue="never-disclose-this-id")
         add(self.c, key="two", name="Synthetic Lantern", venue="never-disclose-this-id", when="2025-11-25 03:30:00")

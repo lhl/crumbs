@@ -17,6 +17,60 @@ function metric(title, count, detail = '') {
   return row;
 }
 
+function bytes(value) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index++;
+  }
+  return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${units[index]}`;
+}
+
+function storage() {
+  const box = element('details', '', 'archive-storage');
+  const body = element('div', '');
+  const message = element('p', '');
+  message.setAttribute('role', 'status');
+  box.append(element('summary', 'Storage and backups'), message, body);
+  let request = 0;
+  box.ontoggle = async () => {
+    const current = ++request;
+    body.replaceChildren();
+    if (!box.open) return;
+    message.textContent = 'Checking the server’s database and analysis copies…';
+    try {
+      const response = await apiFetch('/v1/storage');
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (current !== request || !box.isConnected) return;
+      const directories = { default: 'Default archive', shisa: 'Shisa archive', custom: 'Custom data directory' };
+      message.textContent = `${directories[data.data_directory]} on the server${data.separate_database ? ' · separate database path' : ''}`;
+      body.append(metric('Database', bytes(data.database_bytes), 'Live SQLite pages'),
+        metric('Analysis copies', bytes(data.analysis_bytes), `${amount(data.analysis_referenced)} referenced JPEGs`),
+        metric('Free for backups', bytes(data.destination_free_bytes), 'Default backup destination'));
+      if (data.analysis_unavailable) {
+        body.append(element('p', `${amount(data.analysis_unavailable)} analysis copies unavailable. Check with crumbs verify-photos before including images.`, 'archive-warning'));
+      } else {
+        body.append(metric('Estimate with images', bytes(data.analysis_bytes + data.database_bytes)));
+      }
+      if (!data.database_fits_estimate) {
+        body.append(element('p', 'Low space for a database backup. Choose another destination.', 'archive-warning'));
+      } else if (data.with_analysis_fits_estimate === false) {
+        body.append(element('p', 'Space looks sufficient for the database alone. Choose a larger destination to include images.', 'archive-warning'));
+      }
+      if (data.same_volume) body.append(element('p', 'The default destination shares the database volume. Keep an independent copy on another device.'));
+      body.append(element('p', 'Actual space depends on compaction and filesystem overhead. Original photos and credentials are excluded.'),
+        element('p', 'On the server, use crumbs storage DIRECTORY to check another destination. Use crumbs backup DIRECTORY to copy the database. Add --with-analysis to include the JPEGs.'));
+    } catch {
+      if (current !== request) return;
+      body.replaceChildren();
+      message.textContent = 'Could not read storage. Check owner access and reopen this section.';
+    }
+  };
+  return box;
+}
+
 const stages = {
   tz: 'photo times', group: 'stops', trips: 'home periods and trips', moments: 'moments', stays: 'GPS stays',
   segments: 'trip legs', correlate: 'stay links', 'place-links': 'venue identities',
@@ -209,6 +263,7 @@ function report(body, data, reload, saved) {
     body.append(element('p', `Using stored results from ${data.selected_evidence.join(' and ')}.`));
   }
   body.append(element('p', 'Remote models receive inputs off this server. A local address can also forward requests through a proxy. This report reads configuration and stored data only.'));
+  body.append(storage());
   body.append(element('h2', 'Sources'), fileImport(data, reload, saved, reviewPending), importHistory(data.sources));
   for (const source of data.sources) {
     const detail = [source.evidence, source.latest_import && `Import recorded ${source.latest_import} UTC`].filter(Boolean).join(' · ');

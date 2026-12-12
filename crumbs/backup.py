@@ -9,11 +9,90 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 
 from . import config, migrations
 
 MANIFEST = "crumbs-snapshot.json"
+
+
+class InsufficientSpace(ValueError):
+    """The image files alone exceed available destination space."""
+
+
+def _image_keys(conn):
+    for (key,) in conn.execute("SELECT content_hash FROM media_items ORDER BY content_hash"):
+        if not isinstance(key, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,128}", key):
+            raise ValueError("Invalid analysis image name.")
+        yield key
+
+
+def _volume(parent):
+    """Find the target filesystem even before a new backup directory exists."""
+    path = parent.expanduser().resolve()
+    while not path.exists():
+        if path.parent == path:
+            raise ValueError("Cannot locate the destination volume.")
+        path = path.parent
+    if not path.is_dir():
+        raise ValueError("Choose a directory for backups.")
+    return path
+
+
+def storage(conn, parent=None):
+    """Estimate a snapshot without copying files or disclosing identifiers.
+
+    Read the live page count (including committed WAL changes), then release
+    the read snapshot before inspecting the referenced JPEGs. The compacted
+    database and filesystem allocations can differ from this estimate.
+    """
+    conn.execute("SAVEPOINT storage_read")
+    try:
+        pages = conn.execute("PRAGMA main.page_count").fetchone()[0]
+        page_size = conn.execute("PRAGMA main.page_size").fetchone()[0]
+        db_path = next(r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main")
+        keys = list(_image_keys(conn))
+    finally:
+        conn.execute("RELEASE storage_read")
+    directory = config.DATA_DIR.resolve()
+    kind = "custom"
+    if directory == (config.REPO_ROOT / "data" / "crumbs").resolve():
+        kind = "default"
+    elif directory == (config.REPO_ROOT / "data" / "crumbs-shisa").resolve():
+        kind = "shisa"
+    target = _volume(parent if parent is not None else directory / "backups")
+    free = shutil.disk_usage(target).free
+    db_bytes = pages * page_size
+    missing = size = 0
+    if config.ANALYSIS_DIR.is_symlink():
+        missing = len(keys)
+    else:
+        for key in keys:
+            try:
+                file = (config.ANALYSIS_DIR / f"{key}.jpg").lstat()
+            except OSError:
+                missing += 1
+                continue
+            if stat.S_ISREG(file.st_mode):
+                size += file.st_size
+            else:
+                missing += 1
+    return {
+        "data_directory": kind,
+        "separate_database": not db_path or Path(db_path).resolve() != directory / "crumbs.db",
+        "database_bytes": db_bytes,
+        "analysis_bytes": size, "analysis_referenced": len(keys), "analysis_unavailable": missing,
+        "destination_free_bytes": free,
+        "same_volume": Path(db_path).stat().st_dev == target.stat().st_dev if db_path else None,
+        "database_fits_estimate": db_bytes <= free,
+        "with_analysis_fits_estimate": None if missing else db_bytes + size <= free,
+    }
+
+
+def estimate(parent: Path):
+    with _reader(config.DB_PATH) as conn:
+        return storage(conn, parent)
 
 
 def _standalone(path):
@@ -79,9 +158,7 @@ def _images(conn, directory, source=None):
         raise ValueError("Missing analysis directory.")
     digest = hashlib.sha256()
     size = metadata = 0
-    for (key,) in conn.execute("SELECT content_hash FROM media_items ORDER BY content_hash"):
-        if not isinstance(key, str) or not re.fullmatch("[a-zA-Z0-9_-]{1,128}", key):
-            raise ValueError("Invalid analysis image name.")
+    for key in _image_keys(conn):
         target = directory / f"{key}.jpg"
         expected = _copy(source / target.name, target) if source is not None else None
         if target.is_symlink() or not target.is_file():
@@ -128,6 +205,12 @@ def _summary(folder, report):
 
 def create(parent: Path, with_analysis=False):
     parent = parent.expanduser()
+    if with_analysis:
+        report = estimate(parent)
+        if report["analysis_unavailable"]:
+            raise ValueError("Missing analysis copies.")
+        if report["analysis_bytes"] > report["destination_free_bytes"]:
+            raise InsufficientSpace("The images alone exceed free space. Choose a larger backup destination.")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"crumbs-{stamp}-", dir=parent))

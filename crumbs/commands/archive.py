@@ -11,6 +11,8 @@ def register(add):
     add("stats", stats, "row counts per table")
     history = add("runs", runs, "recent stage runs (stage, algorithm, status, stats)")
     history.add_argument("--limit", type=int, default=20)
+    space = add("storage", storage, "estimate backup space without copying anything or migrating the store", store=False)
+    space.add_argument("directory", nargs="?", type=Path, default=config.DATA_DIR / "backups")
     backup = add("backup", snapshot, "create a private, checked database snapshot in a new directory", store=False)
     backup.add_argument("directory", nargs="?", type=Path, default=config.DATA_DIR / "backups")
     backup.add_argument("--with-analysis", action="store_true", help="include referenced private analysis JPEGs")
@@ -56,6 +58,12 @@ def runs(conn, args):
         print(f"       {r['error'] or r['stats_json']}")
 
 
+def storage(_conn, args):
+    from ..backup import estimate
+
+    print(json.dumps(estimate(args.directory), indent=2))
+
+
 def snapshot(_conn, args):
     import sqlite3
     from .. import backup as snapshots
@@ -67,6 +75,8 @@ def snapshot(_conn, args):
             report = snapshots.restore(args.directory, args.destination)
         else:
             report = snapshots.create(args.directory, args.with_analysis)
+    except snapshots.InsufficientSpace:
+        raise
     except (OSError, ValueError, OverflowError, sqlite3.Error, RecursionError):
         if args.cmd == "verify-backup":
             raise ValueError("Backup verification failed. Keep the original store and check the snapshot files.") from None

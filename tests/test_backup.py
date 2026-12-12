@@ -63,6 +63,48 @@ class BackupTests(TestCase):
             self.assertFalse(missing.exists())
         self.assertEqual(list(self.snapshots.iterdir()), [snap])
 
+    def test_storage_estimates_committed_pages_and_referenced_images_only(self):
+        self.photos()
+        extra = self.images / "unused.jpg"
+        extra.write_bytes(b"ignored")
+        target = self.root / "another" / "new"
+        report = self.invoke("storage", target)
+        self.assertFalse(target.exists())
+        self.assertEqual(report["data_directory"], "custom")
+        self.assertTrue(report["separate_database"])
+        self.assertTrue(report["same_volume"])
+        self.assertEqual(report["database_bytes"], self.live.execute("PRAGMA page_count").fetchone()[0] *
+                         self.live.execute("PRAGMA page_size").fetchone()[0])
+        self.assertEqual(report["analysis_referenced"], 3)
+        self.assertEqual(report["analysis_unavailable"], 0)
+        self.assertEqual(report["analysis_bytes"], sum(p.stat().st_size for p in self.images.glob("hash*.jpg")))
+        self.assertTrue(report["with_analysis_fits_estimate"])
+        self.assertTrue(report["database_fits_estimate"])
+        missing = self.root / "missing.db"
+        with patch.object(config, "DB_PATH", missing), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            cli.main(["storage"])
+        self.assertFalse(missing.exists())
+
+    def test_estimate_distinguishes_unknown_from_insufficient_space(self):
+        self.photos()
+        with patch("crumbs.backup.shutil.disk_usage") as disk:
+            disk.return_value.free = 1
+            report = self.invoke("storage")
+            self.assertFalse(report["database_fits_estimate"])
+            self.assertFalse(report["with_analysis_fits_estimate"])
+            with patch("crumbs.backup._create_file", side_effect=AssertionError("started copying")), \
+                    redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+                cli.main(["backup", "--with-analysis"])
+            self.assertIn("images alone", err.getvalue())
+            self.assertFalse(self.snapshots.exists())
+        (self.images / "hash1.jpg").unlink()
+        (self.images / "hash2.jpg").unlink()
+        (self.images / "hash2.jpg").symlink_to(self.images / "hash3.jpg")
+        report = self.invoke("storage")
+        self.assertEqual(report["analysis_unavailable"], 2)
+        self.assertEqual(report["analysis_bytes"], (self.images / "hash3.jpg").stat().st_size)
+        self.assertIsNone(report["with_analysis_fits_estimate"])
+
     def test_private_permissions_and_only_current_images_included(self):
         self.photos()
         (self.images / "unused.jpg").write_bytes(b"omit")

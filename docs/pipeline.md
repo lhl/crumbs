@@ -118,6 +118,12 @@ The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` an
 
 ## Back up the archive
 
+Open **Status → Storage and backups** to estimate space for the database and the referenced analysis JPEGs on the server. The owner-only `GET /v1/storage` checks the default destination on demand and reports where the store is configured without returning paths. It identifies whether the database and backup destination share a volume.
+
+Use `crumbs storage` for the same report in the terminal, or `crumbs storage DIRECTORY` to check space on another device. These commands read the existing archive without migrating it and leave the destination untouched. A new directory uses the filesystem of its closest existing parent. Check that the intended drive is mounted first.
+
+The estimate includes committed SQLite pages and the sizes of the referenced files. It excludes filesystem overhead and changes during copying. A compact snapshot can be smaller than the live database. A missing or linked JPEG makes the estimate with images incomplete. The space check does not decode images or verify a backup. `crumbs backup --with-analysis` stops early if copies are unavailable or the images alone exceed free space.
+
 Run `crumbs backup` before a migration or a batch removal. It opens the configured database read-only and makes a private snapshot in a new directory under `CRUMBS_DATA_DIR/backups/`. Use `crumbs backup DIRECTORY` for another destination, such as a private external drive. Keep an independent copy on a separate device. The command prints the new folder name, sizes and counts. It never opens the active database for a schema migration.
 
 - The default snapshot contains a compact SQLite database and a checksum manifest. The database includes your observations, location history, stored model results, video keyframes, corrections, private keys used to link records and original file paths. Keep it private. It is unencrypted.

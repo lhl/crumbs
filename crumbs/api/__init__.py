@@ -234,6 +234,12 @@ def create_app(conn) -> FastAPI:
     def status():
         return {**owner_status(conn), **updates.progress()}
 
+    @owner.get("/storage")
+    def storage():
+        from .. import backup
+
+        return backup.storage(conn)
+
     @owner.get("/imports")
     def imports(source: str | None = None, before: int | None = None):
         from ..sources import ledger

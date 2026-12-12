@@ -408,8 +408,8 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #archive .archive-update { margin: 0 0 12px; padding: 6px 14px; background: #f1f7f4; border-radius: 10px; }
 #archive .archive-update button { color: white; background: #14523f; border-color: #14523f; }
 #archive .archive-update button:disabled { opacity: .65; }
-#archive :is(.archive-imports,.file-import) { padding: 12px 14px; margin-bottom: 12px; background: #f1f7f4; border-radius: 10px; }
-:is(.archive-imports,.file-import) summary { cursor: pointer; font-weight: 600; color: #14523f; }
+#archive :is(.archive-imports,.file-import,.archive-storage) { padding: 12px 14px; margin-bottom: 12px; background: #f1f7f4; border-radius: 10px; }
+:is(.archive-imports,.file-import,.archive-storage) summary { cursor: pointer; font-weight: 600; color: #14523f; }
 .file-import fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .file-import { scroll-margin-top: 70px; }
 .file-import label { display: grid; gap: 6px; font-weight: 600; margin-bottom: 12px; }

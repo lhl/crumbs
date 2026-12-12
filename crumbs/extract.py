@@ -45,6 +45,11 @@ PROMPT = (
     "what the food looks like. cannot_determine: true when the image holds no usable evidence."
 )
 
+LONG_READ = (
+    "For this longer read, transcribe each legible line once, in reading order. Stop at the end of the visible text. "
+    "Never repeat a section or fill in unreadable parts. List each distinct candidate only once per basis. Use compact JSON."
+)
+
 EVIDENCE_EVIDENCE = {"menu", "receipt", "sign", "storefront", "dish", "document"}
 
 
@@ -82,15 +87,30 @@ def validate_extraction(parsed) -> dict:
     return parsed
 
 
-def extract_one(image_path, *, target=None) -> dict:
-    target = target or model_endpoints.endpoint("vision")
+def _request(target, image_url, retry):
+    # With a longer budget a dense menu can loop for thousands of tokens.
+    # Only our local llama.cpp dialect uses DRY sampling on that second read.
+    dry = retry and target.local and target.provider == "glimmer" and not target.model
     body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": model_image(image_path, target)}},
-            {"type": "text", "text": PROMPT},
-        ]}], 1100, SCHEMA)
+            {"type": "image_url", "image_url": {"url": image_url}},
+            {"type": "text", "text": PROMPT + " " + LONG_READ if dry else PROMPT},
+        ]}], 4096 if retry else 1100, SCHEMA)
+    if dry:
+        body.update(dry_multiplier=0.8, dry_allowed_length=6, dry_penalty_last_n=128)
+        return body, "extract-v2-dry-long"
+    if retry:
+        body["temperature"] = 0.2
+        return body, "extract-v1-long"
+    return body, "extract-v1"
+
+
+def extract_one(image_path, *, target=None) -> dict:
+    target = target or model_endpoints.endpoint("vision")
+    image_url = model_image(image_path, target)
     retried = False
     while True:
+        body, method = _request(target, image_url, retried)
         resp = model_endpoints.chat(target, body, timeout=900)
         choice = resp["choices"][0]
         truncated = model_endpoints.retryable_length(choice)
@@ -109,11 +129,8 @@ def extract_one(image_path, *, target=None) -> dict:
             retried = True
             # Text-heavy evidence can exceed the ordinary read budget. Retry
             # once with more space, never promote a recovered prefix to evidence.
-            body["max_tokens"] = 4096
-            body["temperature"] = 0.2
             continue
-        return {"parsed": parsed, "content": content, "timings": resp.get("timings", {}),
-                "created_by": "extract-v1-long" if retried else "extract-v1"}
+        return {"parsed": parsed, "content": content, "timings": resp.get("timings", {}), "created_by": method}
 
 
 def verify(conn, *, reread=False) -> dict:

@@ -113,9 +113,27 @@ class PipelineTests(unittest.TestCase):
         with patch.object(model_endpoints.urllib.request.OpenerDirector, "open", side_effect=response):
             result = extract.extract_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"], EVIDENCE)
-        self.assertEqual(result["created_by"], "extract-v1-long")
+        self.assertEqual(result["created_by"], "extract-v2-dry-long")
         self.assertEqual([r["max_tokens"] for r in requests], [1100, 4096])
-        self.assertEqual(requests[1]["temperature"], 0.2)
+        self.assertNotIn("dry_multiplier", requests[0])
+        self.assertEqual(requests[0]["messages"][0]["content"][1]["text"], extract.PROMPT)
+        self.assertTrue(requests[1]["messages"][0]["content"][1]["text"].endswith(extract.LONG_READ))
+        self.assertEqual(requests[1]["temperature"], 0.8)
+        self.assertEqual(requests[1]["dry_multiplier"], 0.8)
+        self.assertEqual(requests[1]["dry_allowed_length"], 6)
+        self.assertEqual(requests[1]["dry_penalty_last_n"], 128)
+
+    def test_hosted_and_other_dialects_keep_standard_retry(self):
+        for provider, model, local in (("openai", "sample", False), ("openai", "sample", True),
+                                       ("glimmer", "", False), ("glimmer", "synthetic-fp8", True)):
+            target = model_endpoints.Endpoint("http://localhost/v1", model, provider, local=local)
+            with self.subTest(target=target), patch.object(config, "GLIMMER_MODEL", model):
+                body, method = extract._request(target, "synthetic", retry=True)
+                self.assertEqual(method, "extract-v1-long")
+                self.assertEqual(body["max_tokens"], 4096)
+                self.assertEqual(body["temperature"], 0.2)
+                self.assertFalse(any(key.startswith("dry_") for key in body))
+                self.assertEqual(body["messages"][0]["content"][1]["text"], extract.PROMPT)
 
     def test_verify_repairs_only_invalid_active_extractions_and_keeps_originals(self):
         c = self.conn

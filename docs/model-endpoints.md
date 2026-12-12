@@ -18,6 +18,12 @@ llama-server --host 127.0.0.1 --port 18080 --offline --jinja \
 
 This starts one local server. Stop it with Ctrl+C to release memory. In a second terminal, use the local profile with `GLIMMER_MODEL` unset and no model role overrides. Run `crumbs status` to confirm the expected models and zero remote batch servers. Use `crumbs check-models` for generated cards or [check the context window](#measure-how-much-ask-evidence-fits). After reviewing [pending photo counts](pipeline.md#check-batch-size-before-sending-photos), `crumbs run --workers 1` fills missing results.
 
+### Long transcription retries
+
+If a photo reading hits its 1,100-token limit or fails field validation, Crumbs tries once more with 4,096 tokens. A refusal or content filter stops the read. For the loopback Glimmer GGUF server, the second request asks for each line once and uses [llama.cpp DRY sampling](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md) to reduce repetition. A successful retry appears as `extract-v2-dry-long` in [stop evidence](history.md). The extra sampling parameters stay off hosted and FP8 requests.
+
+An interrupted answer can contain valid-looking JSON. Crumbs discards it and leaves the photo eligible for a later run. A complete response can still omit text or misread it. Check the photo itself before relying on a name.
+
 ## Use Shisa API
 
 This is a post-hackathon option. The provider receives analysis images (including any readable faces, signs, or receipts) during triage and extraction. When you use the Ask agent, it receives your question and text from matching local records. An Ask photo lookup sends selected analysis images to the vision endpoint. Crumbs does not upload original photo files, raw location history, or the database through these model calls. If you don't want to share this material, keep the local defaults.

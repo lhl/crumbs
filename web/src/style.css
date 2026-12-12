@@ -270,3 +270,11 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   #archive-content { padding: 12px; }
   .archive-overview { grid-template-columns: 1fr 1fr; gap: 8px; }
 }
+.stay-review { margin-top: 12px; padding-top: 10px; border-top: 1px solid #dee6e1; }
+.stay-review summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.stay-review.answered summary { color: #14523f; }
+.stay-review form { margin-top: 12px; }
+.stay-review label span { color: #56706a; padding-left: 4px; }
+#history .stay-review input { display: block; width: 100%; min-width: 0; margin: 4px 0 10px; }
+.stay-review form div { display: flex; gap: 6px; flex-wrap: wrap; }
+#history .stay-confirm { color: white; background: #14523f; }

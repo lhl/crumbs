@@ -95,3 +95,51 @@ class LodgingTests(TestCase):
         self.c.execute("UPDATE trips SET started_at='2025-11-25 00:00:00',started_utc='2025-11-24 16:00:00'")
         trip = self.c.execute("SELECT * FROM trips").fetchone()
         self.assertFalse(any(itinerary.overlaps(e, trip) for e in itinerary.events(self.c) if e["kind"] == "flight"))
+
+    def test_owner_confirmation_survives_ids_and_never_overwrites_sources(self):
+        c = self.c
+        night, = lodging.evidence(c)["nights"]
+        first = night["review"]
+        self.assertIsNone(first["decision"])
+        result = lodging.review(c, first["key"], 0, "stay", "  Fictional Cottage ")
+        self.assertEqual(result["name"], "Fictional Cottage")
+        with c:
+            c.execute("UPDATE stays SET id=99")
+        confirmed, = history.read(c, {"trip": ["5"]})["lodging"]["nights"]
+        self.assertEqual(confirmed["review"], result)
+        self.assertEqual(confirmed["stay_id"], 99)
+        self.assertEqual(confirmed["checkins"], night["checkins"])
+        with self.assertRaises(lodging.StaleNight):
+            lodging.review(c, first["key"], 0, "dismiss")
+        second = lodging.review(c, first["key"], result["revision"], "dismiss")
+        self.assertIsNone(second["name"])
+        last = lodging.review(c, first["key"], second["revision"], "clear")
+        self.assertEqual(lodging.evidence(c)["nights"][0]["review"], last)
+        self.assertEqual(c.execute("SELECT count(*) FROM lodging_reviews").fetchone()[0], 3)
+        self.assertEqual(c.execute("SELECT count(*) FROM corrections").fetchone()[0], 0)
+
+    def test_nights_of_same_stay_are_separate_and_changed_location_is_stale(self):
+        c = self.c
+        with c:
+            c.execute("UPDATE stays SET ended_local='2025-11-26 05:00:00',ended_at='2025-11-25 20:00:00'")
+        a, b = [n["review"] for n in lodging.evidence(c)["nights"]]
+        self.assertNotEqual(a["key"], b["key"])
+        saved = lodging.review(c, a["key"], 0, "stay")
+        self.assertIsNone(saved["name"])
+        self.assertEqual(lodging.evidence(c)["nights"][1]["review"], b)
+        with c:
+            c.execute("UPDATE stays SET center_lon=12")
+        with self.assertRaises(lodging.StaleNight):
+            lodging.review(c, a["key"], saved["revision"], "clear")
+        self.assertIsNone(lodging.evidence(c)["nights"][0]["review"]["decision"])
+        with c:
+            c.execute("DELETE FROM home_periods")
+        with self.assertRaises(lodging.StaleNight):
+            lodging.review(c, b["key"], 0, "dismiss")
+
+    def test_invalid_or_inconsistent_answer(self):
+        first = lodging.evidence(self.c)["nights"][0]["review"]
+        for decision, name in (("stay", "a" * 251), ("stay", "x\ny"), ("dismiss", "Inn"), ("other", None)):
+            with self.assertRaises(ValueError):
+                lodging.review(self.c, first["key"], 0, decision, name)
+        self.assertFalse(list(self.c.execute("SELECT * FROM lodging_reviews")))

@@ -1,6 +1,6 @@
 // Planned travel and the observations that may indicate an overnight stop.
 // No proximity match is presented as a confirmed booking or a visit.
-import { setImg } from './api.js';
+import { apiFetch, setImg } from './api.js';
 
 const labels = {
   flight: 'Flight', lodging_in: 'Hotel check-in', lodging_out: 'Hotel checkout',
@@ -89,8 +89,7 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto })
         <small>${esc(r.checked_utc)} UTC</small></p>`).join('')}
       ${n.nearby.length ? `<details><summary>Nearby lodging (${n.nearby_count})</summary>
         <small>Closest ${n.nearby.length} by distance. Map listings alone cannot identify the stay.</small>
-        ${n.nearby.map((p) => `<p>${esc(p.name)} · ${Math.round(p.distance_m)} m · ${esc(p.source)}</p>`).join('')}</details>` : ''}
-      ${!n.plans.length && !n.checkins.length ? '<p>Place unknown</p>' : ''}`;
+        ${n.nearby.map((p) => `<p>${esc(p.name)} · ${Math.round(p.distance_m)} m · ${esc(p.source)}</p>`).join('')}</details>` : ''}`;
     tripLink(row.querySelector('.night-head'), n);
     container.append(row);
     for (const p of n.photos) {
@@ -101,5 +100,72 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto })
       row.append(btn);
       setImg(btn.querySelector('img'), p.media_id, 'thumb');
     }
+    reviewNight(row, n);
   }
+}
+
+function reviewNight(row, night) {
+  const details = document.createElement('details');
+  details.className = 'stay-review';
+  details.innerHTML = `<summary></summary><form>
+    <label>Where did you stay? <span>Optional name</span><input maxlength="250" autocomplete="off"></label>
+    <div><button type="submit" class="stay-confirm">Confirm stay</button>
+      <button type="button" class="stay-dismiss">Not a stay</button>
+      <button type="button" class="stay-clear">Clear answer</button></div>
+    <small role="status"></small></form>`;
+  const summary = details.querySelector('summary');
+  const form = details.querySelector('form');
+  const input = form.querySelector('input');
+  const clear = form.querySelector('.stay-clear');
+  const message = form.querySelector('[role=status]');
+  const list = document.createElement('datalist');
+  list.id = `lodging-${night.review.key}`;
+  for (const name of new Set([...night.plans, ...night.checkins, ...night.nearby].map(p => p.name).filter(Boolean))) {
+    list.append(new Option(name, name));
+  }
+  input.setAttribute('list', list.id);
+  form.append(list);
+
+  function update() {
+    const { decision, name } = night.review;
+    const confirmed = decision === 'stay', dismissed = decision === 'dismiss';
+    summary.textContent = confirmed ? `You confirmed · ${name || 'Stay, name unknown'}`
+      : dismissed ? 'You marked this as not a stay' : 'Unconfirmed · Review this night';
+    input.value = name || '';
+    clear.hidden = !confirmed && !dismissed;
+    details.classList.toggle('answered', !clear.hidden);
+  }
+
+  async function save(decision) {
+    if (form.inert) return;
+    form.inert = true;
+    message.textContent = 'Saving…';
+    const { key, revision } = night.review;
+    try {
+      const response = await apiFetch('/v1/lodging', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, revision, decision, name: decision === 'stay' ? input.value.trim() : null }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        message.textContent = result.error || 'Unable to save this answer.';
+        return;
+      }
+      night.review = result;
+      update();
+      message.textContent = '';
+      details.open = false;
+      summary.focus();
+    } catch {
+      message.textContent = 'Could not confirm the save. Reopen Stays to check the answer.';
+    } finally {
+      form.inert = false;
+    }
+  }
+
+  form.onsubmit = (event) => { event.preventDefault(); save('stay'); };
+  form.querySelector('.stay-dismiss').onclick = () => save('dismiss');
+  clear.onclick = () => save('clear');
+  update();
+  row.append(details);
 }

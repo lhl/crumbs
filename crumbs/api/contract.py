@@ -17,6 +17,14 @@ class Review(BaseModel):
     name: str | None = None
 
 
+class LodgingReview(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    revision: int = Field(ge=0, lt=2**63)
+    decision: Literal["stay", "dismiss", "clear"]
+    name: str | None = Field(default=None, max_length=250)
+
+
 class Label(BaseModel):
     model_config = ConfigDict(strict=True)
     revision: int = Field(ge=0)

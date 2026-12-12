@@ -503,6 +503,23 @@ def m27_checkin_history(conn):
                     END""")
 
 
+def m28_lodging_reviews(conn):
+    """Owner lodging judgments outlive rebuilds of stays and trips."""
+    _script(conn, """
+    CREATE TABLE lodging_reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        night_key TEXT NOT NULL, night TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK (decision IN ('stay','dismiss','clear')),
+        name TEXT CHECK (decision='stay' OR name IS NULL),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        created_by TEXT NOT NULL DEFAULT 'user', provenance TEXT NOT NULL DEFAULT 'confirmed'
+    );
+    CREATE INDEX lodging_review_history ON lodging_reviews(night_key,id);
+    CREATE VIEW current_lodging_reviews AS SELECT * FROM lodging_reviews r
+        WHERE id=(SELECT max(h.id) FROM lodging_reviews h WHERE h.night_key=r.night_key)
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -530,6 +547,7 @@ MIGRATIONS = [
     (25, "inferred links between venue providers", m25_place_links),
     (26, "saved segmentation prompts and verified region boxes", m26_regions),
     (27, "non-displacing check-in history", m27_checkin_history),
+    (28, "owner lodging judgments per inferred night", m28_lodging_reviews),
 ]
 
 

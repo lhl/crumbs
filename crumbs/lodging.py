@@ -1,6 +1,8 @@
 """Explain overnight stops from existing sources, without inferring a hotel from proximity."""
 
 from datetime import datetime, timedelta
+from hashlib import sha256
+import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import home, itinerary, places
@@ -59,7 +61,55 @@ def _nearby(items, lat, lon, *fields):
             yield {**{key: r[key] for key in fields}, "distance_m": round(distance)}
 
 
+class StaleNight(Exception):
+    """An older tab, changed dwell or missing home baseline makes the answer unsafe."""
+
+
+def _nights(conn, homes):
+    for stay in conn.execute("SELECT * FROM stays WHERE overnight=1 ORDER BY started_at"):
+        for night, stamp in _overnights(stay):
+            if _is_away(homes, night, stay["center_lat"], stay["center_lon"]):
+                # Neither the trip nor a replaceable GPS stay ID identifies a night.
+                anchor = [night, stamp.isoformat(), stay["zone"], stay["started_at"], stay["ended_at"],
+                          stay["center_lat"], stay["center_lon"]]
+                key = sha256(json.dumps(anchor, separators=(",", ":")).encode()).hexdigest()
+                yield key, night, stamp, stay
+
+
+def _answer(conn, key):
+    row = conn.execute("SELECT id AS revision,decision,name FROM current_lodging_reviews WHERE night_key=?",
+                       (key,)).fetchone()
+    return {"key": key, "revision": 0, "decision": None, "name": None, **(dict(row) if row else {})}
+
+
+def review(conn, key, revision, decision, name=None):
+    """Confirm only what the owner supplied. A suggested property is never preselected."""
+    if (type(revision) is not int or revision < 0 or decision not in ("stay", "dismiss", "clear")
+            or (name is not None and (not isinstance(name, str) or len(name) > 250 or not name.isprintable()))):
+        raise ValueError("Invalid overnight answer or name.")
+    name = (name or "").strip() or None
+    if name and decision != "stay":
+        raise ValueError("A name requires a confirmed stay.")
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        homes = home.HomeIndex(list(conn.execute("SELECT * FROM home_periods")))
+        matches = [day for k, day, _, _ in _nights(conn, homes) if k == key]
+        if len(matches) != 1 or _answer(conn, key)["revision"] != revision:
+            raise StaleNight
+        conn.execute("INSERT INTO lodging_reviews(night_key,night,decision,name) VALUES (?,?,?,?)",
+                     (key, matches[0], decision, name))
+        return _answer(conn, key)
+
+
 def evidence(conn, trip_id=None):
+    conn.execute("SAVEPOINT lodging_read")
+    try:
+        return _evidence(conn, trip_id)
+    finally:
+        conn.execute("RELEASE lodging_read")
+
+
+def _evidence(conn, trip_id):
     """Owner-only read. Require a home baseline and keep alternatives separate.
 
     Check-ins and hotel photos may predate a dwell. Look from the preceding
@@ -73,20 +123,16 @@ def evidence(conn, trip_id=None):
     scheduled = itinerary.lodging_spans(conn)
     linked = set()
     candidates = []
-    for stay in conn.execute("SELECT * FROM stays WHERE overnight=1 ORDER BY started_at"):
-        for night, stamp in _overnights(stay):
-            lat, lon = stay["center_lat"], stay["center_lon"]
-            if not _is_away(homes, night, lat, lon):
-                continue
-            trip = _trip(trips, stamp.isoformat(" "))
-            if trip_id is not None and (not trip or trip["id"] != trip_id):
-                continue
-            start = (stamp - timedelta(hours=12)).isoformat(" ")
-            end = (stamp + timedelta(hours=6)).isoformat(" ")
-            candidates.append((stay, night, trip, start, end))
+    for key, night, stamp, stay in _nights(conn, homes):
+        trip = _trip(trips, stamp.isoformat(" "))
+        if trip_id is not None and (not trip or trip["id"] != trip_id):
+            continue
+        start = (stamp - timedelta(hours=12)).isoformat(" ")
+        end = (stamp + timedelta(hours=6)).isoformat(" ")
+        candidates.append((stay, night, trip, start, end, key))
     photos = _photos(conn, min(r[3] for r in candidates), max(r[4] for r in candidates)) if candidates else []
     nights = []
-    for stay, night, trip, start, end in candidates:
+    for stay, night, trip, start, end, key in candidates:
         lat, lon = stay["center_lat"], stay["center_lon"]
         observed = list(_nearby((r for r in checkins if start <= r["checked_utc"] <= end), lat, lon,
                                 "id", "provider", "name", "checked_utc"))
@@ -96,7 +142,7 @@ def evidence(conn, trip_id=None):
         plans = list(_nearby((r for r in scheduled if r["arrival"] <= night < r["departure"]), lat, lon,
                              "name", "arrival", "departure", "events"))
         pois = [p for p in places.places_within(conn, lat, lon, RADIUS_M) if p["sector"] == "lodging"]
-        nights.append({"night": night, "stay_id": stay["id"], "zone": stay["zone"],
+        nights.append({"night": night, "stay_id": stay["id"], "zone": stay["zone"], "review": _answer(conn, key),
                        "started_local": stay["started_local"], "ended_local": stay["ended_local"],
                        "points": stay["point_count"], "trip_id": trip["id"] if trip else None,
                        "trip": trip["name"] if trip else None, "checkins": observed, "photos": related,

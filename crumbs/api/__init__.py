@@ -276,6 +276,19 @@ def create_app(conn) -> FastAPI:
 
         return evidence(conn)
 
+    @owner.post("/lodging")
+    def review_lodging(item: contract.LodgingReview):
+        from ..lodging import StaleNight, review
+
+        try:
+            return review(conn, **item.model_dump())
+        except StaleNight:
+            return error(409, "The night or its answer changed. Reopen Stays to review it again.")
+        except ValueError as e:
+            return error(400, str(e))
+        except sqlite3.Error:
+            return error(503, "Could not save the answer. Please try again.")
+
     @owner.get("/history")
     def history(request: Request):
         from ..history import read

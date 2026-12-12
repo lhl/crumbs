@@ -38,7 +38,13 @@ The comparison uses stored DINOv3 vectors locally and needs no inference server.
 
 Evidence within 150 m is shown by source. A lodging-category check-in or a GPS photo classified as lodging can be linked up to 12 hours before or six hours after the overnight instant. Nearby map listings are alternatives, with at most three shown. Lodging plans pair adjacent check-in and checkout markers with the same normalized name, positions within 150 m and one to 60 nights between them. Known instants use the estimated time zone at the lodging coordinates for this pairing. The plan must include that night and be within 150 m of the dwell. None of these rules confirms a hotel. Other lodging check-ins during trips are shown separately.
 
-Run `crumbs lodging` for aggregate counts. The owner's `GET /v1/lodging` shows the evidence without home coordinates, file paths or provider account IDs. `GET /v1/history` includes plans. A trip's first page includes overlapping events and overnight evidence. These results are computed locally on demand and do not require another inference run.
+Choose **Review this night** in Stays or in a trip. Confirm a stay with or without a name, mark the stop **Not a stay**, or clear a previous answer. The optional name field offers suggestions from the evidence. It starts empty. Each save appends an owner decision for just that night. Confirming a stay does not confirm a booking, check-in or map entry. Dismissing one leaves the evidence available.
+
+The night follows unchanged GPS dwell times, center, local night, overnight instant and time zone through a rebuild, independent of a stay or trip ID. A changed dwell, time zone or home baseline can leave an answer without a matching night. The answer remains in the store and does not transfer automatically. Refresh Stays before answering again after another edit.
+
+The owner can send `POST /v1/lodging` with `key` and `revision` from the night’s `review`, `decision` set to `stay`, `dismiss` or `clear`, and an optional `name` for a confirmed stay. An outdated answer or missing night returns HTTP 409. The read-only agent cannot fetch or save lodging judgments.
+
+Run `crumbs lodging` for aggregate counts, including confirmed and dismissed nights. The owner's `GET /v1/lodging` shows the evidence without home coordinates, file paths or provider account IDs. `GET /v1/history` includes plans. A trip's first page includes overlapping events and overnight evidence. These results are computed locally on demand and do not require another inference run.
 
 ## Check-in history
 

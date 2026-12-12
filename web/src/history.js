@@ -139,7 +139,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       const report = await read({}, '/v1/lodging');
       if (!report) return;
       status.textContent = report.has_home
-        ? `${count(report.nights.length, 'night')} away · Based on stops spanning 03:00. Lodging stays are unconfirmed.`
+        ? `${count(report.nights.length, 'night')} away · Based on stops spanning 03:00. Review a night to record where you stayed.`
         : 'No home baseline yet. Import location history and run crumbs run to find overnight stops.';
       drawLodging(content, report, { esc, push, showPhoto });
       if (restore) panel.scrollTop = restore.top;
@@ -199,7 +199,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       const details = document.createElement('details');
       details.className = 'trip-context';
       details.innerHTML = `<summary>Plans and overnight evidence · ${count(page.plans.length, 'event')} · ${count(page.lodging.nights.length, 'night')}</summary>
-        <p>Time overlap is a clue. Plans and nearby hotels are unconfirmed.</p>`;
+        <p>Plans and nearby hotels are clues. Only your answers confirm a stay.</p>`;
       content.append(details);
       drawPlans(details, page.plans, esc);
       drawLodging(details, page.lodging, { esc, push, showPhoto, inTrip: true });

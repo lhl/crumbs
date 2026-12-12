@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     sub.add_parser("evaluate-names", help="compare offline name variants against check-ins without changing scores")
     sub.add_parser("evaluate-places", help="compare offline place guesses against check-in references")
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
-    sub.add_parser("lodging", help="summarize overnight evidence away from home without naming a hotel")
+    sub.add_parser("lodging", help="summarize overnight evidence and owner answers away from home")
     p_creds = sub.add_parser("import-foursquare-credentials", help="import the owner token from legacy credentials")
     p_creds.add_argument("path", type=Path)
     sub.add_parser("stays", help="derive dwell stays from location history")
@@ -229,6 +229,8 @@ def main(argv=None) -> int:
         report = evidence(conn)
         print(json.dumps({"has_home": report["has_home"], "overnights": len(report["nights"]),
                           "other_trip_checkins": len(report["other_checkins"]),
+                          "confirmed": sum(n["review"]["decision"] == "stay" for n in report["nights"]),
+                          "dismissed": sum(n["review"]["decision"] == "dismiss" for n in report["nights"]),
                           "nights_with": {key: sum(bool(n[key]) for n in report["nights"])
                                           for key in ("trip_id", "checkins", "photos", "plans", "nearby")}}, indent=2))
     elif args.cmd == "candidates":

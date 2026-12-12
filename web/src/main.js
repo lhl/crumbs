@@ -55,13 +55,29 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 if (DEMO) document.body.classList.add('demo');
 let heatOn = DEMO;
 
-const map = new maplibregl.Map({
-  container: 'map',
-  center: [124, 30],
-  zoom: 2.2,
-  attributionControl: { compact: true },
-});
-map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
+function createMap() {
+  try {
+    return new maplibregl.Map({
+      container: 'map',
+      center: [124, 30],
+      zoom: 2.2,
+      attributionControl: { compact: true },
+    });
+  } catch {
+    // A browser without WebGL can still browse evidence and run local Ask.
+    document.body.classList.remove('demo');
+    document.body.classList.add('gallery-only');
+    if (!sample) dataSource = 'Loading photos…';
+    $('map').replaceChildren();
+    $('map-unavailable').hidden = false;
+    $('photo-card').textContent = 'Open a thumbnail or play timed photos.';
+    $('history-close').textContent = $('review-close').textContent = 'Back to gallery';
+    $('btn-play').textContent = '▶ Play photos';
+    return null;
+  }
+}
+const map = createMap();
+map?.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
 
 function visiblePhotos() {
   return activeTrip === 'all' ? photos : photos.filter((p) => p.tripId === activeTrip);
@@ -165,7 +181,7 @@ const gallery = createGallery({
     }));
   },
   actions: [
-    { label: 'Show on map', when: (p) => p.lat != null, run: (p) => { backToMap(); selectPhoto(p.id, { fly: true }); } },
+    { label: 'Show on map', when: (p) => map && p.lat != null, run: (p) => { backToMap(); selectPhoto(p.id, { fly: true }); } },
     { label: 'All photos from this visit', when: (p) => (photosByVisit.get(p.visitId)?.length || 0) > 1,
       run: (p) => { backToMap(); showVisit(p.visitId); } },
     { label: 'Visit evidence', when: (p) => p.mediaId != null && p.visitId != null,
@@ -188,6 +204,7 @@ function openInContext(p, list = null) {
 }
 
 function showInView() {
+  if (!map) return;
   const b = map.getBounds();
   const list = visiblePhotos().filter((p) => b.contains([p.lon, p.lat]));
   gallery.show('Photos in view', list);
@@ -195,7 +212,7 @@ function showInView() {
 
 function showDefaultGallery() {
   const list = visiblePhotos();
-  gallery.show(activeTrip === 'all' ? 'All photos' : tripName(activeTrip), list);
+  gallery.show(activeTrip === 'all' ? 'All mapped photos' : tripName(activeTrip), list);
 }
 
 function updateScrub() {
@@ -222,7 +239,7 @@ function selectPhoto(id, { fly }) {
   // Trail progress: draw the active trip's trail up to this photo.
   const src = layersReady ? map.getSource('trail-progress') : null;
   src?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: trailFor(p.tripId, p.time) } });
-  if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), speed: 1.2 });
+  if (fly && map) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), speed: 1.2 });
   updateScrub();
 }
 
@@ -295,13 +312,13 @@ function bindPhotoEvents() {
 
 window.__spikeMap = map; // spike debugging handle
 let layersReady = false;
-map.once('style.load', bindPhotoEvents);
-map.on('load', () => {
+map?.once('style.load', bindPhotoEvents);
+map?.on('load', () => {
   const first = visiblePhotos()[0];
   if (first) selectPhoto(first.id, { fly: false });
 });
 
-map.on('style.load', () => {
+map?.on('style.load', () => {
   if (!map.getSource('photos')) addLayers();
   layersReady = true;
   setProjection(projection);
@@ -318,7 +335,7 @@ function setHeat(on) {
 $('btn-heat').addEventListener('click', () => setHeat(!heatOn));
 setHeat(heatOn);
 $('btn-flat').addEventListener('click', () => setProjection('flat'));
-setupBasemap(maplibregl, style => {
+if (map) setupBasemap(maplibregl, style => {
   layersReady = false;
   map.setStyle(style, { diff: false });
 });
@@ -346,7 +363,7 @@ if (!sample) loadRealData(apiFetch).then((real) => {
   fillTripOptions();
   showDefaultGallery();
   updateStats();
-  if (layersReady) {
+  if (layersReady || !map) {
     refreshSources();
     const first = visiblePhotos()[0];
     if (first) selectPhoto(first.id, { fly: false });
@@ -360,12 +377,12 @@ tripSelect.addEventListener('change', (e) => {
   setPlaying(false);
   activeTrip = e.target.value; currentIdx = 0; refreshSources();
   const list = visiblePhotos();
-  if (list.length) {
+  if (map && list.length) {
     const bounds = new maplibregl.LngLatBounds();
     for (const p of list) bounds.extend([p.lon, p.lat]);
     map.fitBounds(bounds, { padding: 60, maxZoom: 13 });
-    selectPhoto(list[0].id, { fly: false });
   }
+  if (list.length) selectPhoto(list[0].id, { fly: false });
   showDefaultGallery();
 });
 $('btn-inview').addEventListener('click', showInView);
@@ -382,7 +399,7 @@ $('scrub').addEventListener('input', (e) => {
 });
 function setPlaying(on) {
   playing = on && playback.length > 1;
-  $('btn-play').textContent = playing ? '⏸ Pause' : '▶ Play trail';
+  $('btn-play').textContent = playing ? '⏸ Pause' : map ? '▶ Play trail' : '▶ Play photos';
   clearInterval(playTimer);
   if (playing) {
     if (currentIdx < 0 || currentIdx >= playback.length - 1) selectPhoto(playback[0].id, { fly: false });
@@ -470,7 +487,7 @@ function backToMap() {
 }
 
 const inbox = createInbox({ renderCards, answerReview, esc, onOpen: () => { setPlaying(false); archive.close(); },
-  onClose: () => map.resize() });
+  onClose: () => map?.resize() });
 const archive = createHistory({
   renderCards, esc,
   onTripName(row) {
@@ -483,7 +500,7 @@ const archive = createHistory({
     }
   },
   onOpen: () => { setPlaying(false); inbox.close(); },
-  onClose: () => map.resize(),
+  onClose: () => map?.resize(),
   showPhoto(p, tripId) {
     gallery.open([evidencePhoto(p.media_id, p.visit_id, tripId, p)], 0);
   },
@@ -626,10 +643,13 @@ async function runAsk() {
 $('ask-btn').addEventListener('click', runAsk);
 $('ask-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') runAsk(); });
 
-// FPS meter (1s window) — the spike's built-in perf check.
-let frames = 0, last = performance.now();
-(function loop(now) {
-  frames++;
-  if (now - last >= 1000) { $('fps').textContent = `${frames} fps`; frames = 0; last = now; }
+// Frame-rate diagnostics belong to the synthetic stress view.
+if (sample && map && !DEMO) {
+  let frames = 0, last = performance.now();
+  function loop(now) {
+    frames++;
+    if (now - last >= 1000) { $('fps').textContent = `${frames} fps`; frames = 0; last = now; }
+    requestAnimationFrame(loop);
+  }
   requestAnimationFrame(loop);
-})(performance.now());
+}

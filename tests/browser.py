@@ -39,6 +39,57 @@ from test_stop_boundaries import sample as stop_sample
 from test_venue_preferences import record as venue_record
 
 
+def gallery_without_webgl(browser, web, url, errors):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.set_default_timeout(8000)
+    requests = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("request", lambda req: requests.append(req.url))
+    page.add_init_script(f"localStorage.crumbsApi = '{url}'")
+    page.add_init_script("""
+        const context = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
+            return kind.includes('webgl') ? null : context.call(this, kind, ...args);
+        }
+    """)
+    page.goto(web)
+    expect(page.locator("#map-unavailable")).to_be_visible()
+    expect(page.locator("#map")).to_be_hidden()
+    expect(page.locator("#btn-globe")).to_be_hidden()
+    expect(page.locator("#stats")).to_contain_text("Live from the local API")
+    expect(page.locator(".g-more")).to_be_hidden()
+    page.locator("#btn-history").click()
+    page.locator("[data-section=checkins]").click()
+    expect(page.locator(".checkin-row").first).to_be_visible()
+    page.locator("#history").get_by_text("Back to gallery", exact=True).click()
+    page.locator("#btn-review").click()
+    page.locator("#review-close").click()
+    page.locator("#btn-status").click()
+    expect(page.locator("#archive")).to_contain_text("Sources")
+    page.locator("#archive-close").click()
+    page.locator("#ask-q").fill("My check-ins")
+    page.locator("#ask-btn").click()
+    expect(page.locator("#ask-answer")).to_contain_text("Local check-in history")
+    page.locator(".g-item").first.click()
+    expect(page.locator("#viewer")).to_be_visible()
+    expect(page.locator("#viewer")).not_to_contain_text("Show on map")
+    page.keyboard.press("Escape")
+    assert not any(".pmtiles" in req or "/sprites/" in req for req in requests)
+    requests.clear()
+    page.goto(web + "/?sample=1&demo=1")
+    expect(page.locator("#map-unavailable")).to_be_visible()
+    page.locator("#trip-select").select_option(index=1)
+    expect(page.locator("#stats")).to_contain_text("42 mapped photos")
+    play = page.locator("#btn-play")
+    play.click()
+    expect(play).to_contain_text("Pause")
+    page.wait_for_function("document.querySelector('#scrub').value > 0")
+    play.click()
+    expect(play).to_contain_text("Play photos")
+    assert not any("/v1/" in req or ".pmtiles" in req for req in requests)
+    page.close()
+
+
 def map_privacy(browser, web, errors):
     page = browser.new_page()
     page.set_default_timeout(8000)
@@ -1282,6 +1333,7 @@ def main(root):
         assert not any("/v1/" in u for u in requests)
         map_clocks(browser, web, url, errors)
         map_privacy(browser, web, errors)
+        gallery_without_webgl(browser, web, url, errors)
         photo_offsets(browser, root, web, errors)
         venue_choices(browser, root, web, errors)
         route_db = root / "route.db"

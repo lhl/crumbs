@@ -19,6 +19,11 @@ button.on { background: #222; color: #fff; border-color: #222; }
 #main { flex: 1; display: flex; min-height: 0; }
 #map { flex: 1; min-width: 0; }
 #panel { width: 380px; border-left: 1px solid #ddd; display: flex; flex-direction: column; min-height: 0; }
+.gallery-only #map, .gallery-only header .map-only, .gallery-only #controls .map-only, .gallery-only #btn-stress { display: none; }
+.gallery-only #panel { width: min(100%, 1000px); margin: 0 auto; border-left: 0; }
+.gallery-only #photo-card .card-img img { object-fit: contain; }
+.gallery-only .g-grid { grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr)); }
+#map-unavailable { color: #805320; line-height: 1.45; }
 #ask-box { padding: 10px 12px; border-bottom: 1px solid #eee; font-size: 13px; }
 #ask-box .ask-row { display: flex; gap: 6px; }
 #ask-box input { flex: 1; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; min-width: 0; }
@@ -70,7 +75,7 @@ button.on { background: #222; color: #fff; border-color: #222; }
 .g-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .g-item:hover { outline: 2px solid #4361ee; }
 .g-cat { position: absolute; left: 2px; bottom: 2px; font-size: 11px; background: rgba(255,255,255,.85); border-radius: 4px; padding: 0 2px; line-height: 1.3; }
-.g-more { display: block; margin: 10px auto 0; }
+.g-more:not([hidden]) { display: block; margin: 10px auto 0; }
 .g-empty { padding: 12px 0; }
 .card-thumb { padding: 0; border: 0; background: none; border-radius: 4px; overflow: hidden; cursor: zoom-in; }
 

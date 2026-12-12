@@ -14,7 +14,7 @@
         <button id="btn-history" aria-controls="history" aria-expanded="false">History</button>
         <button id="btn-review" aria-controls="inbox" aria-expanded="false">Review places</button>
         <button id="btn-status" aria-haspopup="dialog" aria-controls="archive">Status</button>
-        <span class="muted">globe + flat map · photos · time trail</span>
+        <span class="muted map-only">globe + flat map · photos · time trail</span>
         <span id="api-status" class="pill unknown">API …</span>
         <span id="glimmer-status" class="pill unknown">Ask model …</span>
         <span id="stats" class="muted" role="status"></span>
@@ -64,15 +64,16 @@
         </div>
       </section>
       <div id="controls">
-        <div class="group" role="group" aria-label="Projection">
+        <span id="map-unavailable" hidden>Map unavailable. Browse photos here or reload with WebGL enabled.</span>
+        <div class="group map-only" role="group" aria-label="Projection">
           <button id="btn-globe" class="on">🌐 Globe</button>
           <button id="btn-flat">🗺️ Flat map</button>
         </div>
-        <div class="group">
+        <div class="group map-only">
           <button id="btn-heat" title="Heatmap of every geotagged photo">🔥 Heatmap</button>
           <button id="btn-inview" title="Show every photo inside the current map view">🖼️ Photos in view</button>
         </div>
-        <div class="group">
+        <div class="group map-only">
           <label>Basemap
             <select id="style-select">
               <option value="protomaps-local" selected>Local · Protomaps globe and regions</option>

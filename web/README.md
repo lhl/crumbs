@@ -23,6 +23,8 @@ Only the owner API supplies personal photos and map records. If access fails, th
 
 The bundled map shows approximate coastlines and your photo clusters. For detailed maps, run `sh web/tools/fetch-tiles.sh` from the repository root before starting the development server or building the app.
 
+If the browser cannot start WebGL, Crumbs opens a gallery with the same geotagged photos, trip selector and timed playback. **History → Photos** includes the rest of the archive. Ask, review, Status and the trip mini-maps remain available. Enable WebGL and reload to use the main map.
+
 `tools/fetch-tiles.sh` downloads a global Protomaps PMTiles archive through zoom 5 and detail through zoom 15 for the demo regions in `tools/demo-regions.geojson`. It also downloads fonts and sprites. The first fetch needs internet access. The browser reads these files using same-origin requests, including HTTP byte ranges. Street detail outside the selected regions is unavailable offline. Use `PROTOMAPS_BUILD` to select a published daily build. The script uses an installed pmtiles CLI or downloads the pinned Linux x86-64 executable. The map uses © OpenStreetMap contributors data and Protomaps styles.
 
 Crumbs starts with the local map on each page load. The header checks that the map reader can read the globe and regional archives. A missing file, an HTML fallback or a server without range support can prevent loading. If either archive is unavailable, the app uses the bundled coastline and keeps any readable tiles. If the coastline also fails, photo points remain available.

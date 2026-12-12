@@ -2,6 +2,7 @@
 the current_media_time view, offset estimation, and grouping on UTC
 (AUDIT BUG-05, BUG-07, BUG-08, BUG-09, BUG-10; REF-01, REF-02).
 Synthetic data only; places are public city centers."""
+from datetime import datetime
 import sqlite3
 import unittest
 
@@ -72,6 +73,11 @@ class MigrationTests(unittest.TestCase):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_gps_time_uses_explicit_offset_and_fractional_seconds(self):
+        self.assertEqual(capture.gps_utc({"GPSDateTime": "2025:03:01 12:00:00.000123+05:30"}),
+                         "2025-03-01 06:30:00")
+        self.assertIsNone(capture.gps_utc({"GPSDateTime": "2025:03:01 12:00:00+25:00"}))
+
     def test_exif_offset_and_gps_time(self):
         t = capture.capture_fields("2025/03/01/IMG_1.HEIC", {
             "DateTimeOriginal": "2025:03:01 12:00:00", "OffsetTimeOriginal": "+05:30",
@@ -104,6 +110,22 @@ class TimeViewTests(unittest.TestCase):
 
 
 class EstimateTests(unittest.TestCase):
+    def test_off_grid_fix_falls_back_to_zone_without_changing_recorded_offset(self):
+        local = "2025-03-01 12:00:00"
+        clock = datetime.fromisoformat(local)
+        self.assertEqual(tz.gps_time_offset(clock, "2025-03-01 06:25:00"), 330)
+        self.assertEqual(tz.gps_time_offset(clock, "2025-03-01 12:00:00+05:45"), 345)
+        self.assertIsNone(tz.gps_time_offset(clock, "2025-03-01 06:24:59"))
+        self.assertIsNone(tz.gps_time_offset(clock, "2025-03-01 06:22:30"))
+        self.assertIsNone(tz.gps_time_offset(clock, "2025-03-01 06:35:01"))
+        c = _new()
+        _photo(c, 1, local, TOKYO, gps_utc="2025-03-01 02:51:00")
+        _photo(c, 2, local, TOKYO, offset=330, gps_utc="2025-03-01 02:51:00")
+        tz.estimate(c)
+        t = _times(c)
+        self.assertEqual((t[1]["offset_min"], t[1]["tz_source"]), (540, "gps-zone"))
+        self.assertEqual((t[2]["offset_min"], t[2]["tz_source"]), (330, "exif-offset"))
+
     def test_methods(self):
         c = _new()
         _photo(c, 1, "2025-03-01 12:00:00", DELHI)

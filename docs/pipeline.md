@@ -199,6 +199,10 @@ The scan hashes supported files and remembers additional paths for exact matches
 
 The first import path and capture facts stay intact. Verification, [region crops](regions.md) and `crumbs backfill-time` can use matching copies at their new locations. Backfill checks the digest before reading EXIF and uses the original relative path for filename or folder dates. To update grouping after a successful time backfill, run `crumbs run --no-inference`.
 
-Known UTC track readings are converted into the time zone at each position before evaluating home nights. Stays use the zone at the dwell center. When the zone is unknown, the UTC window remains available and local times stay empty. The overnight rule uses a real local 03:00 in the UTC interval. A skipped 03:00 contributes no night, and a repeated one contributes at most one. Camera-clock offset estimation is a separate step.
+### Camera clocks and GPS
+
+Recorded camera offsets take priority. For photos with time of day and no recorded offset, the `tz` stage compares camera time with the GPS fix in UTC. It accepts the nearest 15-minute offset between UTC−12 and UTC+14 when the residual is at most five minutes. A stale fix near another valid offset can still mislead. Other estimates use offline time zones, track agreement, nearby timed photos or a camera default. A folder date alone never supplies a time of day. Run `crumbs run --no-inference` after upgrading the time estimator to refresh offsets and dependent stages.
+
+Known UTC track readings are converted into the time zone at each position before evaluating home nights. Stays use the zone at the dwell center. When the zone is unknown, the UTC window remains available and local times stay empty. The overnight rule uses a real local 03:00 in the UTC interval. A skipped 03:00 contributes no night, and a repeated one contributes at most one.
 
 `crumbs import-locations track.geojson` reads a Wanderings GeoJSON FeatureCollection with longitude and latitude in each Point, integer epoch milliseconds in `properties.ts` and optional accuracy in meters in `properties.acc`. The whole file must validate. Repeating a file reuses its content hash. An identical owner-device report keeps its own provenance and counts only once when deriving stays and home nights.

@@ -7,9 +7,9 @@ stage infers an offset, in 15-minute steps, from the strongest evidence
 available, and records which method produced it:
 
 1. ``gps-time``: the GPS fix carries its own UTC timestamp. When the wall
-   clock minus that timestamp is within 10 minutes of a 15-minute step,
-   that step is the offset (a stale fix gives an off-grid residual and is
-   ignored).
+   clock minus that timestamp is within 5 minutes of a 15-minute step,
+   that step is the offset. A stale fix near a different step can still
+   be misleading.
 2. ``gps-zone``: the IANA zone at the photo's GPS position (offline
    boundary data via timezonefinder), with its DST-correct offset at that
    wall-clock time. Assumes the camera clock follows local time, which
@@ -38,10 +38,12 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-ALGO = "tz-v2(exif>gps-time>gps-zone>track>propagated,15min)"
+from .timeutil import utc_naive
+
+ALGO = "tz-v3(exif>gps-time-5min>gps-zone>track>propagated,15min)"
 PREFIX = "tz-"
 STEP_MIN = 15
-GPS_TIME_TOLERANCE_MIN = 10
+GPS_TIME_TOLERANCE_MIN = 5  # must be less than half a step to reject off-grid fixes
 TRACK_AGREE_M = 300
 TRACK_DISAGREE_M = 2000
 PROPAGATE_HOURS = 24
@@ -79,8 +81,8 @@ def gps_time_offset(local: datetime, gps_utc: str | None) -> int | None:
     if not gps_utc:
         return None
     try:
-        g = datetime.fromisoformat(gps_utc).replace(tzinfo=None)
-    except ValueError:
+        g = utc_naive(gps_utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
         return None
     diff = (local - g).total_seconds() / 60
     step = snap(diff)

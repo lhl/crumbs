@@ -21,6 +21,7 @@ import re
 from datetime import datetime
 
 from .migrations import parse_offset_min
+from .timeutil import utc_naive
 
 _FILENAME = re.compile(
     r"(?<!\d)(20\d{2}|19\d{2})[-_.]?(\d{2})[-_.]?(\d{2})[ _T-]{0,3}(?:at )?(\d{2})[-_.:]?(\d{2})[-_.:]?(\d{2})")
@@ -61,8 +62,8 @@ def gps_utc(row: dict) -> str | None:
     if not g:
         return None
     try:
-        return datetime.fromisoformat(g.replace("Z", "+00:00")[:26]).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S")
-    except ValueError:
+        return utc_naive(g).strftime("%Y-%m-%d %H:%M:%S")
+    except (ValueError, OverflowError):
         return None
 
 

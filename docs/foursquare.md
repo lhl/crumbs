@@ -185,4 +185,6 @@ Run `crumbs checkin-stops` for a count of possible stops supported by Foursquare
 
 The owner API returns `GET /v1/checkins?view=stops` in pages of 40 groups, newest first. `stop_counts` partitions matching check-ins into `linked`, `near_photo_stop`, `incomplete_venue` and `included`. Of the resulting `stops`, `repeated` counts groups containing multiple observations and `with_dwell` counts those with any supporting dwell. Each item lists the matching `observations` in time order. The visible times are check-in instants. Arrival and departure remain unknown.
 
+In this view, `support=gps` keeps groups with a supporting GPS dwell for at least one matching observation. `support=repeated` keeps groups with at least two matching check-ins. `total` and the page items reflect the chosen support filter. `stop_counts` always describes the groups before that last filter so the totals remain comparable.
+
 Grouping is computed before applying filters so a hidden intervening stop still counts as a break. Only matching members contribute to the filtered evidence and counts. The grouping is recomputed on read and kept separate from photo visits, meal estimates, trip boundaries, and the independent venue benchmark.

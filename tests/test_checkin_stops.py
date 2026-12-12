@@ -32,7 +32,8 @@ class StandaloneTests(TestCase):
         counts = page["stop_counts"]
         self.assertEqual(counts["matching_checkins"], sum(counts[k] for k in (
             "included", "linked", "near_photo_stop", "incomplete_venue")))
-        self.assertEqual(counts["stops"], page["total"])
+        key = {"gps": "with_dwell", "repeated": "repeated"}.get(params.get("support"), "stops")
+        self.assertEqual(counts[key], page["total"])
         return page
 
     def test_capped_span_with_newest_first_and_chronological_source_rows(self):
@@ -93,17 +94,31 @@ class StandaloneTests(TestCase):
         self.assertEqual((after["linked"], after["near_photo_stop"], after["stops"]), (0, 1, 0))
 
     def test_only_matching_members_get_credit_for_nearby_dwells(self):
-        self.put(record(1, 0, name="Roastery"), record(2, 1, name="Tea"))
+        self.put(record(1, 0, name="Roastery"), record(2, 1, name="Tea"), record(3, 3700, name="Other"))
         with self.c:
             for y in (35, 35.001, 35.02):
                 self.c.execute("""INSERT INTO stays(started_at,ended_at,center_lat,center_lon,point_count,created_by)
                     VALUES ('2024-12-31 23:25:00','2025-01-01 00:00:00',?,135,3,'synthetic')""", (y,))
         page = self.page()
         counts = page["stop_counts"]
-        self.assertEqual((counts["stops"], counts["with_dwell"], counts["checkins_with_dwell"]), (1, 1, 1))
-        a, b = page["items"][0]["observations"]
+        self.assertEqual((counts["stops"], counts["with_dwell"], counts["checkins_with_dwell"]), (2, 1, 1))
+        a, b = page["items"][1]["observations"]
         self.assertEqual((a["dwells"], a["nearest_dwell_m"], b["dwells"], b["nearest_dwell_m"]), (2, 0, 0, None))
         self.assertEqual(self.page(q="tea")["stop_counts"]["with_dwell"], 0)
         self.assertEqual(self.page(q="roastery")["items"][0]["observations"], [a])
         self.assertEqual(self.page(q="roastery")["items"][0]["id"], a["id"])
         self.assertEqual(self.page(year="2011")["stop_counts"]["included"], 0)
+        for mode in ("gps", "repeated"):
+            filtered = self.page(support=mode)
+            self.assertEqual(filtered["stop_counts"], counts)
+            self.assertEqual(filtered["items"], page["items"][1:])
+            self.assertEqual(self.page(support=mode, q="tea")["items"], [])
+        self.assertEqual(self.page(support="gps", q="roastery")["total"], 1)
+        self.assertEqual(self.page(support="repeated", q="roastery")["total"], 0)
+
+    def test_support_is_only_for_stop_views(self):
+        for params in ({"support": ["gps"]}, {"support": ["gps"], "view": ["venues"]},
+                       {"support": ["gps", "repeated"], "view": ["stops"]},
+                       {"support": ["unknown"], "view": ["stops"]}):
+            with self.assertRaises(ValueError):
+                checkins.timeline(self.c, params)

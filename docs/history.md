@@ -257,6 +257,8 @@ Change **Newest check-ins** to **Venues · most check-ins** to group the filtere
 
 Choose **Check-in stops** for [possible stops without a photo match](foursquare.md#check-in-stops-without-a-photo-match). Each row shows the matching check-in times and any nearby GPS dwell that overlaps a check-in. The times do not establish visit duration. **How stops are counted** explains grouping and exclusions. **See day** opens the source date. **Show matching check-ins** returns to individual records with the same filters, including matches set aside from the stop count.
 
+Switch **All possible stops** to **GPS support** for groups with at least one matching observation near a GPS dwell during its recorded interval. **Multiple check-ins** requires two or more matching observations within one group. The totals in this selector reflect your other filters. **Show check-ins without stop filters** keeps those other filters and returns to the timeline.
+
 The owner endpoint `GET /v1/checkins` accepts `view=venues` and `view=returns` for the two rankings. `total` counts venues. `matching_checkins` includes all observations that passed the search filters, including those counted in `without_venue_id` and ones that appear on a single date. Use a row’s `id` as `venue_at` with the original search filters and omit `view` to see those observations.
 
 Use **All directory evidence** to filter on shared IDs, possible or ambiguous matches, conflicts and missing coordinates. Each row shows up to three local map entries and the distance between the venue positions. A match explains why the same place may appear under another name. It cannot establish that a photo was taken there.

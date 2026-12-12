@@ -74,9 +74,9 @@ def _partition(conn, rows, counts, selected):
         yield group
 
 
-def page(conn, rows, selected, offset, limit, *, first=False):
+def page(conn, rows, selected, offset, limit, *, first=False, support=""):
     """Group the entire sequence before filtering. Never join across hidden records."""
-    support = _support(conn, rows)
+    dwells = _support(conn, rows)
     counts = {"matching_checkins": len(selected), "linked": 0, "near_photo_stop": 0, "incomplete_venue": 0,
               "included": 0, "stops": 0, "repeated": 0, "with_dwell": 0, "checkins_with_dwell": 0,
               "max_span_min": SPAN_MIN, "radius_m": checkins.RADIUS_M, "photo_window_min": checkins.WINDOW_MIN}
@@ -85,12 +85,14 @@ def page(conn, rows, selected, offset, limit, *, first=False):
         members = [r for r in group if r["id"] in selected]
         if not members:
             continue
-        supported = sum(r["id"] in support for r in members)
+        supported = sum(r["id"] in dwells for r in members)
         counts["included"] += len(members)
         counts["stops"] += 1
         counts["repeated"] += len(members) > 1
         counts["with_dwell"] += supported > 0
         counts["checkins_with_dwell"] += supported
+        if (support == "gps" and not supported) or (support == "repeated" and len(members) < 2):
+            continue
         groups.append(members)
 
     if not first:
@@ -99,11 +101,11 @@ def page(conn, rows, selected, offset, limit, *, first=False):
     for members in groups[offset:offset + limit]:
         observations = []
         for r in members:
-            distances = support.get(r["id"], [])
+            distances = dwells.get(r["id"], [])
             observations.append({"id": r["id"], "name": r["venue_name"], "category": r["category"],
                                  "time": r["displayed"] or r["checked_utc"],
                                  "offset_min": r["offset_min"] if r["displayed"] else None,
                                  "earlier_names": selected[r["id"]], "dwells": len(distances),
                                  "nearest_dwell_m": min(distances, default=None)})
         items.append((members[-1], observations))
-    return counts, items
+    return counts, len(groups), items

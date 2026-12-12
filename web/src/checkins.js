@@ -28,12 +28,13 @@ export function venueSummary(item) {
     item.linked ? `${item.linked.toLocaleString()} linked to photo stops` : 'No photo stop links'].filter(Boolean).join(' · ');
 }
 
-function stopSummary(list, counts, raw) {
+function stopSummary(list, counts, filter, start) {
   const n = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
   const box = document.createElement('section');
   box.className = 'checkin-summary';
   const lead = document.createElement('strong');
-  lead.textContent = `${n(counts.included, 'check-in')} included · ${n(counts.with_dwell, 'stop')} with GPS support`;
+  lead.textContent = (filter.support ? 'Before filtering by support · ' : '')
+    + `${n(counts.included, 'check-in')} included · ${n(counts.with_dwell, 'stop')} with GPS support`;
   const details = document.createElement('details');
   const title = document.createElement('summary');
   title.textContent = 'How stops are counted';
@@ -45,10 +46,18 @@ function stopSummary(list, counts, raw) {
     'Times show the recorded check-ins. Arrival and departure are unknown. A GPS dwell means the check-in fell inside a nearby dwell interval.',
   ];
   for (const text of lines) details.append(Object.assign(document.createElement('p'), { textContent: text }));
+  const { view, support, ...matches } = filter;
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Stop support');
+  select.add(new Option(`All possible stops (${counts.stops.toLocaleString()})`, ''));
+  select.add(new Option(`GPS support (${counts.with_dwell.toLocaleString()})`, 'gps'));
+  select.add(new Option(`Multiple check-ins (${counts.repeated.toLocaleString()})`, 'repeated'));
+  select.value = support || '';
+  select.onchange = () => start({ ...matches, view, ...(select.value ? { support: select.value } : {}) });
   const timeline = document.createElement('button');
-  timeline.textContent = 'Show matching check-ins';
-  timeline.onclick = raw;
-  box.append(lead, details, timeline);
+  timeline.textContent = support ? 'Show check-ins without stop filters' : 'Show matching check-ins';
+  timeline.onclick = () => start(matches);
+  box.append(lead, details, select, timeline);
   list.append(box);
 }
 
@@ -262,6 +271,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       if (evidence.value) next.directory = evidence.value;
       if (photos.value) next.photos = photos.value;
       if (view.value) next.view = view.value;
+      if (view.value === 'stops' && filter.support) next.support = filter.support;
       if (preference.value) next.preference = preference.value;
       return start(next, !view.value && next.venue_at ? ranking : null);
     }
@@ -297,10 +307,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     const list = document.createElement('div');
     list.className = 'checkin-list';
     content.append(list);
-    if (stops) stopSummary(list, page.stop_counts, () => {
-      const { view, ...matches } = filter;
-      start(matches);
-    });
+    if (stops) stopSummary(list, page.stop_counts, filter, start);
     for (const item of page.items) {
       const row = document.createElement('div');
       row.className = 'checkin-row';

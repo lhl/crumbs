@@ -251,12 +251,16 @@ def _timeline(conn, params, first):
     """
     from .foursquare import coverage
 
-    filters = ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip", "photos", "view", "preference")
+    filters = ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip", "photos", "view",
+               "preference", "support")
     if any(key not in filters or len(values) != 1 for key, values in params.items()):
         raise ValueError("Invalid check-in filter")
     view = params.get("view", ["timeline"])[0]
     if view not in ("timeline", "venues", "returns", "stops"):
         raise ValueError("Invalid check-in view")
+    support = params.get("support", [""])[0]
+    if "support" in params and (view != "stops" or support not in ("gps", "repeated")):
+        raise ValueError("Invalid check-in stop support")
     grouped = view in ("venues", "returns")
     preferred = venue_preferences.selected(conn, params["preference"][0]) if "preference" in params else None
     trip = _trip_window(conn, params["trip"][0]) if "trip" in params else None
@@ -355,8 +359,8 @@ def _timeline(conn, params, first):
     if view == "stops":
         from . import checkin_stops
 
-        counts, spans = checkin_stops.page(conn, stop_rows, selected, offset, PAGE_SIZE, first=first)
-        total = counts["stops"]
+        counts, total, spans = checkin_stops.page(conn, stop_rows, selected, offset, PAGE_SIZE, first=first,
+                                                 support=support)
         page = [(row, selected[row["id"]]) for row, _ in spans]
         evidence = {row["id"]: records for row, records in spans}
         extra = {"view": view, "stop_counts": counts}

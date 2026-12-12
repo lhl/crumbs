@@ -364,6 +364,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .checkin-summary { background: #e8f4ed; color: #184c39; padding: 14px; margin-bottom: 12px; border-radius: 14px; font-size: 14px; line-height: 1.5; }
 .checkin-summary details { margin: 8px 0; }
 .checkin-summary summary { cursor: pointer; }
+.checkin-summary :is(select, button) { max-width: 100%; margin: 3px 6px 3px 0; }
 .checkin-summary p { margin: 8px 0; }
 .checkin-instant { padding: 5px 10px; margin-top: 5px; border-left: 3px solid #95bdae; line-height: 1.5; font-size: 13px; }
 .checkin-row { background: white; border-bottom: 1px solid #e2e8e4; padding: 14px; font-size: 15px; }

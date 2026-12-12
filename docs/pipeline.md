@@ -58,6 +58,10 @@ The two records retain their own source dates and import histories. `crumbs even
 
 ## Preview a structured file
 
+Open **Status → Sources → Import a file**. Check the displayed API destination, choose a format and select one export. The picker waits for **Preview import** before sending anything. Both preview and save send the full contents to the displayed server. Use an API you trust. Selecting **Clear**, changing the file or source, or closing the section discards the preview.
+
+Review the counts before choosing **Save import**. For an older Foursquare snapshot, choose **Foursquare · older JSON** to keep the latest details. **Review pending stages** leads to the [local rebuild](#rebuild-from-status) when needed. Reopen History for updated records. If a connection drops during save, check [import batches](#inspect-import-batches) before retrying. For files over 16 MiB, use the CLI.
+
 Use `crumbs import-file SOURCE PATH` to check an export before saving it. The command runs the actual reader locally against the selected archive and rolls back the transaction. It shows reader counts, how many observations would be written and the dates of those changes. It omits titles, places and identifiers. Counts include prior versions and cancellations. A replay with zero writes needs no confirmation.
 
 | Source | Format | Dates of changes |

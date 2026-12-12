@@ -357,8 +357,17 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #archive .archive-update { margin: 0 0 12px; padding: 6px 14px; background: #f1f7f4; border-radius: 10px; }
 #archive .archive-update button { color: white; background: #14523f; border-color: #14523f; }
 #archive .archive-update button:disabled { opacity: .65; }
-#archive .archive-imports { padding: 12px 14px; margin-bottom: 12px; background: #f1f7f4; border-radius: 10px; }
-.archive-imports summary { cursor: pointer; font-weight: 600; color: #14523f; }
+#archive :is(.archive-imports,.file-import) { padding: 12px 14px; margin-bottom: 12px; background: #f1f7f4; border-radius: 10px; }
+:is(.archive-imports,.file-import) summary { cursor: pointer; font-weight: 600; color: #14523f; }
+.file-import fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.file-import { scroll-margin-top: 70px; }
+.file-import label { display: grid; gap: 6px; font-weight: 600; margin-bottom: 12px; }
+.file-import :is(select, input) { font-weight: 400; min-width: 0; max-width: 100%; }
+.file-import select, .file-import input::file-selector-button { padding: 8px 12px; }
+.file-import button { margin: 3px 5px 3px 0; padding: 7px 12px; }
+.file-import button:disabled { opacity: .6; cursor: default; }
+.file-import .save, .file-import .preview { background: #14523f; color: #fff; border-color: #14523f; }
+.file-import .proposed:not(:empty) { padding: 12px; border: 1px solid #c6dfd3; border-radius: 10px; background: #fff; }
 .archive-imports article { border-top: 1px solid #d4e4db; font-size: 14px; padding-top: 10px; margin-top: 10px; }
 .archive-imports b { display: block; margin-bottom: 3px; }
 #archive code { display: block; margin-top: 4px; }

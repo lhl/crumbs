@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { fileImport } from './file-import.js';
 
 const $ = (id) => document.getElementById(id);
 const amount = (value) => value.toLocaleString();
@@ -21,6 +22,16 @@ const stages = {
   segments: 'trip legs', correlate: 'stay links', 'place-links': 'venue identities',
   candidates: 'place candidates', reconcile: 'place matches',
 };
+
+function reviewPending() {
+  const pending = element('button', 'Review pending stages');
+  pending.onclick = () => {
+    const target = document.querySelector('#archive .archive-rebuild button');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center' });
+  };
+  return pending;
+}
 
 function updateControls(kind, data, reload) {
   const sync = kind === 'sync';
@@ -75,7 +86,7 @@ function updateControls(kind, data, reload) {
   }
 
   button.onclick = async () => {
-    document.querySelectorAll('#archive .archive-update button').forEach(b => { b.disabled = true; });
+    document.querySelectorAll('#archive .archive-update button, #archive .file-import fieldset').forEach(b => { b.disabled = true; });
     show({ state: 'running', read: 0, completed: [] });
     setTimeout(watch, 1200);
     try {
@@ -92,13 +103,7 @@ function updateControls(kind, data, reload) {
   };
   show(initial);
   if (sync && initial.state === 'done' && data.stale.length && data.rebuild && other.state !== 'running') {
-    const pending = element('button', 'Review pending stages');
-    pending.onclick = () => {
-      const target = document.querySelector('#archive .archive-rebuild button');
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: 'center' });
-    };
-    box.append(pending);
+    box.append(reviewPending());
   }
   if (initial.state === 'running') setTimeout(watch, 1200);
   return box;
@@ -167,7 +172,7 @@ function importHistory(sources) {
   return details;
 }
 
-function report(body, data, reload) {
+function report(body, data, reload, saved) {
   const { counts, pending, stale, unfinished_runs: issues, foursquare, remote_roles: remote } = data;
   const summary = element('div', '', 'archive-overview');
   for (const [key, title] of [['media_items', 'Photos'], ['visits', 'Stops'], ['trips', 'Trips'], ['stays', 'GPS stays']]) {
@@ -203,7 +208,7 @@ function report(body, data, reload) {
     body.append(element('p', `Using stored results from ${data.selected_evidence.join(' and ')}.`));
   }
   body.append(element('p', 'Remote models receive inputs off this server. A local address can also forward requests through a proxy. This report reads configuration and stored data only.'));
-  body.append(element('h2', 'Sources'), importHistory(data.sources));
+  body.append(element('h2', 'Sources'), fileImport(data, reload, saved, reviewPending), importHistory(data.sources));
   for (const source of data.sources) {
     const detail = [source.evidence, source.latest_import && `Import recorded ${source.latest_import} UTC`].filter(Boolean).join(' · ');
     body.append(metric(source.title, amount(source.records), detail));
@@ -229,7 +234,7 @@ export function createStatus() {
   const content = $('archive-content');
   const refresh = $('archive-refresh');
   let request = 0;
-  async function load(focus = '') {
+  async function load(focus = '', saved = null) {
     const version = ++request;
     refresh.disabled = true;
     content.textContent = 'Checking your archive…';
@@ -243,7 +248,12 @@ export function createStatus() {
       if (!r.ok) throw new Error();
       const data = await r.json();
       if (version === request) {
-        report(content, data, load);
+        report(content, data, load, saved);
+        if (focus === 'file') {
+          const box = content.querySelector('.file-import');
+          box.querySelector('summary').focus({ preventScroll: true });
+          box.scrollIntoView({ block: 'center' });
+        }
         if (focus === 'sync' || focus === 'rebuild') {
           const box = content.querySelector(`.archive-${focus}`);
           if (box && focus === 'rebuild' && data.rebuild.state === 'done' && !data.stale.length) {

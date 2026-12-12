@@ -44,7 +44,7 @@ The command requires individual IDs. It rejects `all` and never runs as part of 
 
 Use the same profile and store to inspect results offline. `crumbs documents` counts readings by kind. `crumbs documents 12` displays private inferred fields for a single photo, including any receipt total. Check the original before relying on a reading. Missing years, ambiguous numeric dates and currencies indicated only by symbols should stay unknown. A document does not establish travel, payment or attendance.
 
-These structured fields do not feed place ranking, ordinary photo search or Ask. Other photo readers can independently encounter the same visible text.
+The single-photo view also [compares current travel plans and check-ins](itineraries.md#compare-documents) locally. These structured fields do not feed place ranking, ordinary photo search or Ask. Other photo readers can independently encounter the same visible text.
 
 ## Describe selected photos
 

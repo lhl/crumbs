@@ -116,6 +116,18 @@ def _airports():
     return airportsdata.load("IATA")
 
 
+def departure_day(origin, starts_utc):
+    """Resolve a calendar instant at its departure airport, or leave the day unknown."""
+    zone = _airports().get(origin, {}).get("tz")
+    if not zone:
+        return None
+    try:
+        instant = datetime.fromisoformat(starts_utc).replace(tzinfo=timezone.utc)
+        return instant.astimezone(ZoneInfo(zone)).date().isoformat()
+    except (ValueError, ZoneInfoNotFoundError, OverflowError):
+        return None
+
+
 def _clock(text, airport, basis, date_only):
     if not text:
         return None

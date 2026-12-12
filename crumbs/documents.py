@@ -122,6 +122,15 @@ def read(conn, values, workers=2):
 
 def report(conn, photo=None):
     """Only the explicitly selected photo's private details reach the terminal."""
+    conn.execute("SAVEPOINT document_read")
+    try:
+        return _report(conn, photo)
+    finally:
+        conn.execute("RELEASE document_read")
+
+
+def _report(conn, photo):
+    from .document_links import Candidates
     from .status import _display_name
 
     model, checkpoint, algo = key = active_key()
@@ -137,4 +146,6 @@ def report(conn, photo=None):
         WHERE media_id=? AND model=? AND checkpoint=? AND created_by=?""", (photo, *key)).fetchone()
     if not row:
         raise LookupError("No saved document reading for this photo and vision model.")
-    return {**result, "media_id": photo, "provenance": row["provenance"], "fields": json.loads(row["data_json"])}
+    fields = json.loads(row["data_json"])
+    return {**result, "media_id": photo, "provenance": row["provenance"], "fields": fields,
+            "candidates": Candidates(conn).links(fields)}

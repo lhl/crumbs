@@ -1,0 +1,73 @@
+"""Compare inferred document fields to current records within one read snapshot.
+
+Candidates only. Neither a shared itinerary nor an exact business name proves
+identity, purchase or attendance. Never join on the photo's own timestamp.
+"""
+
+from datetime import datetime
+from functools import cached_property
+
+from . import flighty, itinerary, names
+
+
+def _flights(conn, data):
+    if not all(data[k] for k in ("service", "origin", "destination")):
+        return
+    route = (data["service"].replace(" ", ""), data["origin"], data["destination"])
+    for row in conn.execute("""
+        SELECT id FROM flights WHERE cancelled IS NOT 1
+        AND flight_number=? AND origin=? AND destination=? AND departure_day=? ORDER BY id""", (*route, data["date"])):
+        yield {"provider": "flighty", "events": [row["id"]], "basis": "flight-route-day"}
+    for row in conn.execute("""
+        SELECT id,starts_at,starts_utc FROM itinerary_events WHERE provider='tripit' AND kind='flight'
+        AND flight_number=? AND origin=? AND destination=? ORDER BY id""", route):
+        day = (flighty.departure_day(data["origin"], row["starts_utc"]) if row["starts_utc"]
+               else row["starts_at"][:10])
+        if day == data["date"]:
+            yield {"provider": "tripit", "events": [row["id"]], "basis": "flight-route-day"}
+
+
+def _receipts(conn, data, business):
+    day = data["date"]
+    printed = datetime.fromisoformat(f"{day} {data['time']}")
+    # Bounds include all supported offsets. The provider must supply that offset.
+    rows = conn.execute("""
+        SELECT id,venue_name,datetime(checked_utc,offset_min||' minutes') AS local_time
+        FROM checkins WHERE provider='foursquare' AND offset_min IS NOT NULL
+        AND checked_utc>=date(?,'-1 day') AND checked_utc<date(?,'+2 days') ORDER BY id""", (day, day))
+    for row in rows:
+        local = row["local_time"]
+        if not local or local[:10] != day or names.normalize(row["venue_name"]) != business:
+            continue
+        gap = abs((datetime.fromisoformat(local) - printed).total_seconds())
+        if gap <= 3600:
+            yield {"provider": "foursquare", "events": [row["id"]], "basis": "merchant-day-time",
+                   "gap_seconds": int(gap)}
+
+
+class Candidates:
+    """Reuse lodging pairs for a page of documents. Discard after each read."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    @cached_property
+    def stays(self):
+        return itinerary.lodging_spans(self.conn)
+
+    def links(self, data):
+        if not data["date"]:
+            return []
+        if data["kind"] == "boarding_pass":
+            return list(_flights(self.conn, data))
+        business = names.normalize(data["business"])
+        core = names.core(business)
+        if not names.distinctive(core) or core in {"hotel", "motel", "hostel", "resort", "ホテル", "旅館"}:
+            return []
+        if data["kind"] == "lodging_confirmation" and data["checkout"]:
+            return [{"provider": "tripit", "events": s["events"], "basis": "property-dates"}
+                    for s in self.stays if names.normalize(s["name"]) == business
+                    and s["arrival"] == data["date"] and s["departure"] == data["checkout"]]
+        if data["kind"] == "receipt" and data["time"]:
+            return list(_receipts(self.conn, data, business))
+        return []

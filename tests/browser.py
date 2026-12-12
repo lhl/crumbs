@@ -17,6 +17,7 @@ from asgi_server import live_api
 from crumbs.images import MAGICK
 from crumbs.timeutil import utc_ms
 from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
+from crumbs import documents
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
@@ -88,6 +89,17 @@ def main(root):
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('describe','test')").lastrowid
         conn.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
                         VALUES (1,?,?,?,?,?)""", (*descriptions.active_key(), json.dumps(analysis), run))
+        run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('read-documents','test')").lastrowid
+        cards = [
+            dict(kind="receipt", business="Check-in Inn", date_text="2025-11-24", time="21:34",
+                 total="41.23", currency="USD"),
+            dict(kind="lodging_confirmation", business="Planned Inn", date_text="2025-11-24", checkout_text="2025-11-25"),
+            dict(kind="boarding_pass", service="ZZZ 012", origin="JFK", destination="LHR", date_text="2025-11-24"),
+        ]
+        for mid, values in enumerate(cards, 1):
+            data = documents.Reading.model_validate(dict.fromkeys(documents.Reading.model_fields) | values).fields()
+            conn.execute("""INSERT INTO photo_documents(media_id,model,checkpoint,created_by,data_json,run_id)
+                            VALUES (?,?,?,?,?,?)""", (mid, *documents.active_key(), json.dumps(data), run))
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('import-sam','test')").lastrowid
         conn.execute("INSERT INTO region_scans(media_id,import_id,run_id,model,prompts_json) "
                      "VALUES(3,1,?,'sam-3.1','{}')", (run,))
@@ -205,6 +217,22 @@ def main(root):
         expect(page.locator("#history-content")).to_contain_text("Scheduled · JFK 2025-11-24 01:00")
         expect(page.locator("#history-content")).to_contain_text("Actual · JFK 2025-11-24 01:05")
         expect(page.locator("#history-content")).to_contain_text("boarding unverified")
+        assert not any("/v1/documents" in r for r in requests)
+        page.set_viewport_size({"width": 390, "height": 844})
+        readings = page.locator(".document-browser")
+        readings.locator("summary").click()
+        expect(readings.locator(".document-source")).to_have_count(3)
+        for text in ("Flighty", "TripIt", "Foursquare", "4 min apart", "Property and both dates"):
+            expect(readings).to_contain_text(text)
+        expect(readings).not_to_contain_text("41.23")
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        readings.get_by_text("View private photo 1", exact=True).click()
+        expect(page.locator("#viewer")).to_be_visible()
+        page.wait_for_function("document.querySelector('.v-img').naturalWidth > 0")
+        page.keyboard.press("Escape")
+        readings.locator("summary").click()
+        expect(readings.locator("article")).to_have_count(0)
+        page.set_viewport_size({"width": 1280, "height": 720})
         page.locator("[data-section=stays]").click()
         expect(page.locator(".overnight")).to_contain_text("Check-in Inn")
         expect(page.locator(".stay-review summary")).to_contain_text("You confirmed · Fictional Cottage")

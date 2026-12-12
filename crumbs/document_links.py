@@ -71,3 +71,23 @@ class Candidates:
         if data["kind"] == "receipt" and data["time"]:
             return list(_receipts(self.conn, data, business))
         return []
+
+    @cached_property
+    def plans(self):
+        return {(p["provider"], p["id"]): p for p in itinerary.events(self.conn)}
+
+    def details(self, link):
+        """Show the source clocks and names so an owner can inspect the comparison."""
+        records = []
+        for eid in link["events"]:
+            if link["provider"] == "foursquare":
+                event = self.conn.execute("""
+                    SELECT venue_name AS name,datetime(checked_utc,offset_min||' minutes') AS starts_at
+                    FROM checkins WHERE id=?""", (eid,)).fetchone()
+                records.append(dict(event))
+            else:
+                plan = self.plans[link["provider"], eid]
+                name = (f"{plan['flight_number']} · {plan['origin']} → {plan['destination']}"
+                        if plan["kind"] == "flight" else plan["name"])
+                records.append({"name": name, "starts_at": plan["starts_at"]})
+        return {**link, "records": records}

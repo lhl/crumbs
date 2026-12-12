@@ -239,7 +239,9 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(get("/v1/history", "synthetic-owner")["places"], [])
             self.assertEqual(get("/v1/checkins", "synthetic-owner")["items"], [])
             self.assertIn("items", get("/v1/photos", "synthetic-owner"))
-            for path in ("/v1/photos", "/v1/checkins", "/v1/events", "/v1/review/inbox", "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
+            self.assertEqual(get("/v1/documents", "synthetic-owner")["items"], [])
+            for path in ("/v1/documents", "/v1/photos", "/v1/checkins", "/v1/events", "/v1/review/inbox",
+                         "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
                          "/v1/lodging", "/v1/labels/1", "/v1/labels/sample",
                          "/v1/ask?q=my+stays", "/v1/ask?q=where+did+I+stay&agent=1",
                          "/v1/ask?q=my+check-ins", "/v1/ask?q=when+did+I+check+in&agent=1"):
@@ -248,6 +250,8 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(err.exception.code, 403)
             for path, code in (("/v1/checkins?year=x", 400), ("/v1/checkins?venue_at=1", 404),
                                ("/v1/photos?scope=invalid", 400), ("/v1/photos?q=a&q=b", 400),
+                               ("/v1/documents?offset=-1", 400), ("/v1/documents?offset=1&offset=2", 400),
+                               ("/v1/documents?total=1", 400),
                                ("/v1/photos?grouped=1&grouped=0", 400), ("/v1/photos?grouped=2", 400),
                                ("/v1/history?visit=1", 404), ("/v1/history?offset=x", 400),
                                ("/v1/media/1/similar", 404), ("/v1/media/1/similar?limit=-1", 400)):

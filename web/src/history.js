@@ -7,6 +7,7 @@ import { dayCell, drawEvents, legend } from './events.js';
 import { photoBrowser, descriptionMarkup } from './photo-search.js';
 import { tripNameEditor, unmatchedNames } from './trip-names.js';
 import { homeReview } from './home-review.js';
+import { documentBrowser } from './documents.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -29,6 +30,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (panel.hidden) return;
     request++;
     panel.hidden = true;
+    content.querySelector('.document-browser')?.remove();
     toggle.setAttribute('aria-expanded', 'false');
     toggle.focus();
     onClose();
@@ -150,6 +152,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       status.textContent = index.plans.length
         ? `${count(index.plans.length, 'event')} · Travel plans and flight records. Attendance is unverified.`
         : 'No plans yet. Import a TripIt calendar or Flighty CSV.';
+      documentBrowser(content, showPhoto);
       drawPlans(content, [...index.plans].reverse(), esc);
       return;
     }

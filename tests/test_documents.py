@@ -124,3 +124,18 @@ class DocumentBatchTests(TestCase):
         self.assertNotIn("Private Cafe", json.dumps(plan))
         removal.remove(c, 1, plan["confirmation"])
         self.assertEqual(documents.report(c)["readings"], 0)
+
+    def test_owner_page_keeps_amounts_and_raw_payloads_out(self):
+        c = self.c
+        documents.read(c, ["1", "2"], workers=1)
+        with patch.object(documents, "PAGE", 1):
+            first = documents.page(c, {})
+            second = documents.page(c, {"offset": [str(first["next"])]})
+        self.assertEqual(first["readings"], 2)
+        self.assertEqual((first["previous"], second["previous"], second["next"]), (None, 0, None))
+        self.assertEqual([page["items"][0]["media_id"] for page in (first, second)], [2, 1])
+        self.assertEqual(first["items"][0]["fields"]["business"], "Private Cafe")
+        for text in ("43.67", "USD", "total", "currency", "data_json", "source_path", "content_hash"):
+            self.assertNotIn(text, json.dumps(first))
+        self.active.return_value = models.Endpoint("http://localhost/v1", "other", "openai")
+        self.assertEqual(documents.page(c, {})["items"], [])

@@ -36,6 +36,8 @@ History → Plans shows uncancelled flights alongside TripIt plans. A provider a
 
 After [reading an individual document](model-endpoints.md#read-selected-documents), use `crumbs documents 12` with its photo ID. Comparisons run offline each time you inspect the photo. Revisions and cancellations take effect immediately. Each candidate lists the provider, local record IDs and the basis of the comparison.
 
+In **History → Plans**, open **Private document readings** to inspect the latest saved readings for the active vision model. The owner-only `GET /v1/documents` shows up to 12 readings per page and eight comparisons per reading. Use `offset` to page. It omits receipt amounts and currencies. **View private photo** opens the image in the viewer and can expose all its visible details. No model runs when viewing these records.
+
 - A boarding pass needs the flight number, both airport codes and the departure date. Flighty supplies the departure day. For TripIt, Crumbs converts a timed event to the departure airport's time zone and skips unknown zones. A date-only or floating event keeps the stated date.
 - A lodging confirmation needs the same normalized full property name and both local dates as a paired TripIt stay. Pairing requires both markers to have coordinates.
 - A receipt needs the same normalized merchant name as a current Foursquare venue. The check-in needs a supplied UTC offset and must fall on the same local date within one hour of the printed time. `gap_seconds` is the absolute time difference. The total plays no role.

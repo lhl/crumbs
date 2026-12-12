@@ -356,6 +356,12 @@ def create_app(conn) -> FastAPI:
     def photos(request: Request):
         return _history(conn, request, photo_index.read)
 
+    @owner.get("/documents")
+    def saved_documents(request: Request):
+        from ..documents import page
+
+        return _history(conn, request, page)
+
     @owner.get("/checkins")
     def checkins(request: Request):
         from ..checkins import timeline

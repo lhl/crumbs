@@ -258,6 +258,11 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .other-stays > div { padding: 8px 0; border-top: 1px solid #ddd; }
 #history .overnight, #history .plan { font-size: 14px; line-height: 1.55; }
 #history .plan b, .night-head b { font-size: 16px; }
+.document-browser { max-width: 720px; margin: 14px auto; line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
+.document-browser summary { color: #14523f; font-weight: 650; }
+.document-browser [role=status], .document-browser > p { color: #52665d; }
+.document-source { margin: 10px 0; padding: 10px 12px; border-left: 3px solid #52826f; background: #edf4f0; }
+.document-browser button { margin: 8px 8px 0 0; }
 .night-head, .stay-photo { display: flex; gap: 8px; align-items: center; }
 .night-head { justify-content: space-between; }
 #history .stay-photo { text-align: left; border-radius: 8px; margin-top: 6px; }

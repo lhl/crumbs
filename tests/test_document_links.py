@@ -43,6 +43,10 @@ class ComparisonTests(TestCase):
         self.assertEqual(self.links(card), [
             {"provider": "flighty", "events": [1], "basis": "flight-route-day"},
             {"provider": "tripit", "events": [1], "basis": "flight-route-day"}])
+        source = Candidates(self.c)
+        actual, plan = [source.details(link)["records"][0] for link in source.links(card)]
+        self.assertEqual(actual, {"name": "ZZZ012 · JFK → LHR", "starts_at": "2025-06-01 17:30"})
+        self.assertEqual(plan["starts_at"], "2025-06-02 02:00:00+00:00")
         for change in ({"origin": None}, {"origin": "ORD"}, {"destination": "CDG"}, {"service": None},
                        {"service": "ZZZ12"}, {"date": None}, {"date": "2025-06-02"}, {"kind": "train_ticket"}):
             self.assertEqual(self.links(card | change), [], change)
@@ -86,6 +90,8 @@ class ComparisonTests(TestCase):
             {"provider": "foursquare", "events": [1], "basis": "merchant-day-time", "gap_seconds": 60},
             {"provider": "foursquare", "events": [2], "basis": "merchant-day-time", "gap_seconds": 3600}])
         self.assertEqual(dict(c.execute("SELECT * FROM revisions")), before)
+        first = Candidates(c).details(self.links(card)[0])
+        self.assertEqual(first["records"], [{"name": "Synthetic BBQ", "starts_at": "2025-11-24 00:04:00"}])
         for change in ({"date": None}, {"time": None}, {"business": "Synthetic"}, {"business": "Bar"}):
             self.assertEqual(self.links(card | change), [])
         add(c, "a", when="2025-11-23 15:04:00", name="Other")

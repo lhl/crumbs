@@ -149,3 +149,42 @@ def _report(conn, photo):
     fields = json.loads(row["data_json"])
     return {**result, "media_id": photo, "provenance": row["provenance"], "fields": fields,
             "candidates": Candidates(conn).links(fields)}
+
+
+PAGE = 12
+VISIBLE = ("kind", "service", "origin", "destination", "business", "date", "checkout", "time")
+
+
+def page(conn, params):
+    """Owner-only readings. Keep billing fields in the single-photo CLI lookup."""
+    from .document_links import Candidates
+
+    if any(k != "offset" or len(v) != 1 for k, v in params.items()):
+        raise ValueError("Invalid document filters")
+    offset = int(params.get("offset", ["0"])[0])
+    if not 0 <= offset < 2**63:
+        raise ValueError("Invalid document offset")
+    conn.execute("SAVEPOINT document_page")
+    try:
+        summary = _report(conn, None)
+        candidates = Candidates(conn)
+        items = []
+        for row in conn.execute("""
+                SELECT d.media_id,d.data_json,m.captured_local,m.captured_precision AS precision,
+                       (SELECT CASE WHEN count(*)=1 THEN min(visit_id) END
+                        FROM visit_media WHERE media_id=d.media_id) AS visit_id
+                FROM photo_documents d JOIN media_items m ON m.id=d.media_id
+                WHERE d.model=? AND d.checkpoint=? AND d.created_by=?
+                ORDER BY d.id DESC LIMIT ? OFFSET ?""", (*active_key(), PAGE, offset)):
+            data = json.loads(row["data_json"])
+            links = candidates.links(data)
+            captured = row["captured_local"]
+            if captured and row["precision"] == "day":
+                captured = captured[:10]
+            items.append({"media_id": row["media_id"], "visit_id": row["visit_id"], "captured_local": captured,
+                          "precision": row["precision"], "fields": {k: data[k] for k in VISIBLE},
+                          "candidate_count": len(links), "candidates": [candidates.details(link) for link in links[:8]]})
+        return {**summary, "items": items, "offset": offset, "previous": max(0, offset - PAGE) if offset else None,
+                "next": offset + PAGE if offset + PAGE < summary["readings"] else None}
+    finally:
+        conn.execute("RELEASE document_page")

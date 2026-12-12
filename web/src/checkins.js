@@ -2,11 +2,12 @@ import { apiFetch } from './api.js';
 
 // The provider supplies a wall-clock offset for some observations. Never
 // substitute the viewer's current time zone when an offset is absent.
-export function localTime(item) {
+export function localTime(item, seconds = false) {
   const m = item.offset_min;
-  if (m == null) return `${item.time.slice(0, 16)} UTC · local offset unknown`;
+  const stamp = item.time.slice(0, seconds ? 19 : 16);
+  if (m == null) return `${stamp} UTC · local offset unknown`;
   const pad = (n) => String(n).padStart(2, '0');
-  return `${item.time.slice(0, 16)} · UTC${m < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(m) / 60))}:${pad(Math.abs(m) % 60)}`;
+  return `${stamp} · UTC${m < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(m) / 60))}:${pad(Math.abs(m) % 60)}`;
 }
 
 const states = {
@@ -25,6 +26,53 @@ export function venueSummary(item) {
   return [`${n(item.count, 'check-in')} on ${n(item.dates, 'date')}`, span,
     item.utc_fallbacks ? n(item.utc_fallbacks, 'UTC fallback') : '',
     item.linked ? `${item.linked.toLocaleString()} linked to photo stops` : 'No photo stop links'].filter(Boolean).join(' · ');
+}
+
+function stopSummary(list, counts, raw) {
+  const n = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+  const box = document.createElement('section');
+  box.className = 'checkin-summary';
+  const lead = document.createElement('strong');
+  lead.textContent = `${n(counts.included, 'check-in')} included · ${n(counts.with_dwell, 'stop')} with GPS support`;
+  const details = document.createElement('details');
+  const title = document.createElement('summary');
+  title.textContent = 'How stops are counted';
+  details.append(title);
+  const lines = [
+    `${n(counts.matching_checkins, 'matching check-in')}. Set aside · ${counts.linked.toLocaleString()} linked to photo stops · ${counts.near_photo_stop.toLocaleString()} other possible photo matches · ${counts.incomplete_venue.toLocaleString()} with incomplete venue details.`,
+    `A possible photo match falls within ${counts.photo_window_min} minutes and ${counts.radius_m} m of a photo stop. This includes disputed links.`,
+    `${n(counts.repeated, 'group')} with multiple check-ins. Consecutive records need the same venue ID, date and known offset, within ${counts.max_span_min} minutes and ${counts.radius_m} m of the first check-in. A photo stop starting in between breaks the group.`,
+    'Times show the recorded check-ins. Arrival and departure are unknown. A GPS dwell means the check-in fell inside a nearby dwell interval.',
+  ];
+  for (const text of lines) details.append(Object.assign(document.createElement('p'), { textContent: text }));
+  const timeline = document.createElement('button');
+  timeline.textContent = 'Show matching check-ins';
+  timeline.onclick = raw;
+  box.append(lead, details, timeline);
+  list.append(box);
+}
+
+function observations(box, item) {
+  const rows = item.observations;
+  const caption = document.createElement('small');
+  caption.textContent = [item.category, `${rows.length.toLocaleString()} check-in${rows.length === 1 ? '' : 's'}`]
+    .filter(Boolean).join(' · ');
+  box.append(caption);
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.className = 'checkin-instant';
+    const stamp = localTime(row, true);
+    const names = [row.name !== item.name && row.name, row.category !== item.category && row.category, earlierNames(row)];
+    line.textContent = [stamp, ...names].filter(Boolean).join(' · ');
+    if (row.dwells) {
+      const evidence = document.createElement('small');
+      evidence.className = 'origin';
+      const d = row.nearest_dwell_m;
+      evidence.textContent = `GPS dwell · ${row.dwells > 1 ? 'nearest ' : ''}center ${d < 1 ? 'under 1' : Math.round(d).toLocaleString()} m away`;
+      line.append(evidence);
+    }
+    box.append(line);
+  }
 }
 
 function directory(row, entries) {
@@ -124,6 +172,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       <input type="search" aria-label="Search check-ins" placeholder="Place, category or date" maxlength="200">
       <button>Search</button>
       <select aria-label="Check-in view"><option value="">Newest check-ins</option>
+        <option value="stops">Check-in stops</option>
         <option value="venues">Venues · most check-ins</option>
         <option value="returns">Venues · multiple dates</option>
       </select>
@@ -230,13 +279,16 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     const gap = full?.reported_but_unavailable
       ? ` · Last full sync returned ${full.readable.toLocaleString()} of ${full.reported.toLocaleString()} reported` : '';
     const where = (filter.venue_at ? ' at this venue' : '') + (filter.area ? ' · approximate area' : '');
-    const groups = page.view ? ` venues · ${page.matching_checkins.toLocaleString()} matching check-ins`
+    const stops = page.view === 'stops';
+    const groups = stops ? ` possible stop${page.total === 1 ? '' : 's'} without a photo match`
+      : page.view ? ` venues · ${page.matching_checkins.toLocaleString()} matching check-ins`
       + (page.without_venue_id ? ` · ${page.without_venue_id.toLocaleString()} omitted without venue ID` : '') : '';
     status.textContent = inactive
       ? page.total ? 'These choices have no current check-ins at the original venue. Clear them here or keep them for future matches.'
         : 'No inactive choices.'
       : page.total
       ? `Foursquare · ${offset + 1}–${offset + page.items.length} of ${page.total.toLocaleString()}${groups}${where}${sync}${gap}`
+      : stops ? 'No check-in stops without a photo match for these filters.'
       : filter.preference ? `No matching ${filter.preference === 'saved' ? 'saved' : 'liked'} venues.`
       : page.view === 'returns' ? 'No matching venues on multiple dates.'
       : page.view ? 'No matching check-ins with a venue ID.'
@@ -245,6 +297,10 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     const list = document.createElement('div');
     list.className = 'checkin-list';
     content.append(list);
+    if (stops) stopSummary(list, page.stop_counts, () => {
+      const { view, ...matches } = filter;
+      start(matches);
+    });
     for (const item of page.items) {
       const row = document.createElement('div');
       row.className = 'checkin-row';
@@ -255,7 +311,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
         list.append(row);
         continue;
       }
-      if (page.view) {
+      if (page.view && !stops) {
         row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong>
           <small>${esc([item.category, venueSummary(item)].filter(Boolean).join(' · '))}</small></div>
           <button>See check-ins</button>`;
@@ -267,9 +323,13 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
         list.append(row);
         continue;
       }
-      row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong>
-        <small>${esc([item.category, localTime(item)].filter(Boolean).join(' · '))}</small>
-        ${item.earlier_names?.length ? `<small>${esc(earlierNames(item))}</small>` : ''}</div>`;
+      row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong></div>`;
+      if (stops) observations(row.firstElementChild, item);
+      else {
+        for (const text of [[item.category, localTime(item)].filter(Boolean).join(' · '), earlierNames(item)]) {
+          if (text) row.firstElementChild.append(Object.assign(document.createElement('small'), { textContent: text }));
+        }
+      }
       directory(row.firstElementChild, item.directory);
       preferences(item, row, list, false);
       if (item.at_venue > 1 && !filter.venue_at) {
@@ -294,7 +354,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       row.append(open);
       list.append(row);
     }
-    const labels = page.view || inactive ? ['Previous venues', 'More venues'] : ['Newer', 'Older'];
+    const labels = (page.view && !stops) || inactive ? ['Previous venues', 'More venues'] : ['Newer', 'Older'];
     for (const [label, position] of [[labels[0], page.previous], [labels[1], page.next]]) {
       if (position == null) continue;
       const button = document.createElement('button');

@@ -175,6 +175,8 @@ Open [History → Check-ins](history.md#check-in-history) for a searchable timel
 
 ## Check-in stops without a photo match
 
+Open **History → Check-ins** and switch **Newest check-ins** to **Check-in stops** to browse possible stops and their individual source times. **How stops are counted** shows exclusions for your current filters.
+
 Run `crumbs checkin-stops` for a count of possible stops supported by Foursquare check-ins. It reads the current versions and the stored photo stops and GPS dwells. Refresh photo links and dwells first with `crumbs run --no-inference` if those stages are pending.
 
 - Exclude observations linked to photo stops. Set aside any other check-in within 150 m and 30 minutes of a timed, located photo stop, including ambiguous or rejected links. This avoids counting those overlaps a second time. An incomplete venue ID, name or position also keeps the check-in out of the stop count. All records remain in the timeline.

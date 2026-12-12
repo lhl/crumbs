@@ -311,6 +311,59 @@ def withdraw_import(browser, root, web, errors):
         assert [r[0] for r in c.execute("SELECT import_id FROM checkins ORDER BY import_id")] == [1, 2]
 
 
+def standalone_checkins(browser, root, web, errors):
+    from crumbs import foursquare
+    from test_checkin_stops import record
+
+    store = root / "standalone.db"
+    with closing(db.connect(store)) as c:
+        db.init_schema(c)
+        batch = [record(n, -n * 86400, f"venue-{n}", name=f"Store {n}") for n in range(1, 42)]
+        batch.extend([record(42, 0, name="<Old Tea>"), record(43, 7), record(44, 100, None)])
+        foursquare.import_bytes(c, json.dumps(batch).encode())
+        with c:
+            c.execute("""INSERT INTO stays(started_at,ended_at,center_lat,center_lon,point_count,created_by)
+                VALUES ('2024-12-31 23:40:00','2025-01-01 00:00:00',35,135,8,'synthetic')""")
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+        page.set_default_timeout(8000)
+        page.goto(web)
+        page.locator("#btn-history").click()
+        page.locator("[data-section=checkins]").click()
+        view = page.get_by_label("Check-in view")
+        view.select_option("stops")
+        rows = page.locator(".checkin-row")
+        summary = page.locator(".checkin-summary")
+        expect(page.locator("#history-status")).to_contain_text("of 42 possible stops")
+        expect(summary).to_contain_text("43 check-ins included · 1 stop with GPS support")
+        summary.locator("summary").click()
+        expect(summary).to_contain_text("1 with incomplete venue details")
+        expect(rows).to_have_count(40)
+        expect(rows.first.locator(".checkin-instant")).to_have_count(2)
+        for text in ("GPS dwell", "<Old Tea>", "05:45:00 · UTC+05:45", "05:45:07 · UTC+05:45"):
+            expect(rows.first).to_contain_text(text)
+        assert page.locator("#history").evaluate("e=>e.scrollWidth<=e.clientWidth")
+        page.get_by_text("Older", exact=True).click()
+        expect(rows).to_have_count(2)
+        page.get_by_text("Newer", exact=True).click()
+        rows.first.get_by_text("See day").click()
+        expect(page.locator(".day-events")).to_contain_text("Synthetic Tea")
+        page.locator("#history-back").click()
+        expect(view).to_have_value("stops")
+        search = page.get_by_label("Search check-ins")
+        search.fill("old tea")
+        search.press("Enter")
+        expect(rows).to_have_count(1)
+        expect(rows.first.locator(".checkin-instant")).to_have_count(1)
+        summary.get_by_text("Show matching check-ins").click()
+        expect(view).to_have_value("")
+        expect(rows.first).to_contain_text("<Old Tea>")
+        expect(search).to_have_value("old tea")
+        page.close()
+
+
 def venue_choices(browser, root, web, errors):
     from crumbs import checkins, foursquare, venue_preferences
 
@@ -1429,6 +1482,7 @@ def main(root):
         gallery_without_webgl(browser, web, url, errors)
         photo_offsets(browser, root, web, errors)
         venue_choices(browser, root, web, errors)
+        standalone_checkins(browser, root, web, errors)
         withdraw_import(browser, root, web, errors)
         route_db = root / "route.db"
         with closing(db.connect(route_db)) as route:

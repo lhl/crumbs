@@ -204,6 +204,12 @@ def make_handler(conn):
                         return self._json({"error": str(e)}, 400)
                 if path.startswith("/v1/media/") and path.endswith("/preview"):
                     return self._preview(int(path.split("/")[3]), q.get("size", ["small"])[0])
+                if path == "/v1/lodging":
+                    if self._role() != "owner":
+                        return self._json({"error": "owner only"}, 403)
+                    from .lodging import evidence
+
+                    return self._json(evidence(conn))
                 if path == "/v1/history":
                     if self._role() != "owner":
                         return self._json({"error": "owner only"}, 403)

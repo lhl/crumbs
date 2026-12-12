@@ -57,6 +57,7 @@ def main(argv=None) -> int:
     p_trip = sub.add_parser("import-tripit", help="read a local TripIt iCalendar export")
     p_trip.add_argument("path", type=Path)
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
+    sub.add_parser("lodging", help="summarize overnight evidence away from home without naming a hotel")
     p_check = sub.add_parser("import-foursquare", help="read local Foursquare check-in JSON")
     p_check.add_argument("path", type=Path)
     p_sync = sub.add_parser("sync-foursquare", help="ONLINE: read your own Foursquare check-ins")
@@ -202,6 +203,15 @@ def main(argv=None) -> int:
         from .itinerary import events
 
         print(json.dumps(events(conn), indent=2, ensure_ascii=False))
+    elif args.cmd == "lodging":
+        import json
+        from .lodging import evidence
+
+        report = evidence(conn)
+        print(json.dumps({"has_home": report["has_home"], "overnights": len(report["nights"]),
+                          "other_trip_checkins": len(report["other_checkins"]),
+                          "nights_with": {key: sum(bool(n[key]) for n in report["nights"])
+                                          for key in ("trip_id", "checkins", "photos", "plans", "nearby")}}, indent=2))
     elif args.cmd == "import-places":
         from .place_import import import_places
 

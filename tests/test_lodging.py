@@ -1,0 +1,97 @@
+"""Constructed lodging evidence with conflicting names and unknown dates."""
+import json
+from pathlib import Path
+import tempfile
+from unittest import TestCase
+from unittest.mock import patch
+
+from crumbs import history, itinerary, lodging
+from test_checkins import add, fixture
+from test_history import add_trip
+from test_itinerary import calendar, event
+
+
+def add_night(c):
+    # Fixture spans the night of the 24th, with an explicitly distant home baseline.
+    with c:
+        c.execute("UPDATE trips SET started_utc='2025-11-24 03:00:00', ended_utc='2025-11-25 04:00:00'")
+        c.execute("""INSERT INTO home_periods(started_on,ended_on,center_lat,center_lon,nights,months_json,created_by)
+                     VALUES ('2025-11-01','2025-11-30',1,1,20,'[]','synthetic')""")
+        c.execute("""INSERT INTO stays(started_at,ended_at,started_local,ended_local,zone,overnight,
+                                      center_lat,center_lon,point_count,created_by)
+                     VALUES ('2025-11-24 14:00:00','2025-11-24 22:00:00','2025-11-24 23:00:00','2025-11-25 07:00:00',
+                             'Asia/Tokyo',1,35.0116,135.7681,8,'synthetic')""")
+        c.execute("""INSERT INTO places(external_id,name,sector,lat,lon,source) VALUES
+            ('hotel1','Map Inn','lodging',35.0116,135.7681,'synthetic'),
+            ('hotel2','Another Map Inn','lodging',35.0117,135.7681,'synthetic')""")
+        c.execute("""UPDATE classifications SET labels_json='{"category":"trip","evidence_types":["lodging"]}'
+                     WHERE media_id=2""")
+        c.execute("UPDATE media_items SET captured_local='2025-11-25 08:00:00',gps_lat=35.0116,gps_lon=135.7681 WHERE id=2")
+    add(c, name="Check-in Inn", when="2025-11-24 12:30:00")
+    with c:
+        c.execute("UPDATE checkin_observations SET category='Hotel'")
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "generated.ics"
+        p.write_text(calendar(
+            event("in", "Check-in: Planned Inn", ";VALUE=DATE:20251124", ";VALUE=DATE:20251125",
+                  extra="GEO:35.0116;135.7681\n"),
+            event("out", "Check-out: Planned Inn", ";VALUE=DATE:20251125", ";VALUE=DATE:20251126",
+                  extra="GEO:35.0116;135.7681\n"),
+            event("flight", "ZZ000 AAA to BBB", start=":20251124T140000Z", end=":20251124T160000Z")))
+        itinerary.import_tripit(c, p)
+
+
+class LodgingTests(TestCase):
+    def setUp(self):
+        self.c = fixture()
+        self.addCleanup(self.c.close)
+        add_trip(self.c)
+        add_night(self.c)
+
+    def test_unmerged_sources_and_trip_scope(self):
+        page = history.read(self.c, {"trip": ["5"]})
+        self.assertEqual(len(page["plans"]), 3)
+        self.assertEqual(page["lodging"]["other_checkins"], [])
+        night, = page["lodging"]["nights"]
+        self.assertEqual(night["night"], "2025-11-24")
+        self.assertEqual(night["nearby_count"], 2)
+        self.assertEqual(night["checkins"][0]["name"], "Check-in Inn")
+        self.assertEqual(night["plans"][0]["name"], "Planned Inn")
+        self.assertEqual(night["photos"][0]["media_id"], 2)
+        self.assertNotIn("lat", night["plans"][0])
+        self.assertNotIn("center_lat", json.dumps(night))
+        self.assertNotIn("name", night)
+        self.assertEqual(lodging.evidence(self.c, 9)["nights"], [])
+
+    def test_multiple_nights_unknown_zones_and_home(self):
+        self.c.execute("UPDATE stays SET ended_local='2025-11-26 05:00:00',ended_at='2025-11-25 20:00:00'")
+        first, second = lodging.evidence(self.c)["nights"]
+        self.assertEqual(first["trip_id"], 5)
+        self.assertIsNone(second["trip_id"])
+        self.assertEqual(second["plans"], [])
+        self.c.execute("UPDATE stays SET zone=NULL")
+        out = lodging.evidence(self.c)
+        self.assertFalse(out["nights"])
+        self.assertEqual(len(out["other_checkins"]), 1)
+        self.c.execute("UPDATE stays SET zone='Asia/Tokyo'")
+        self.c.execute("UPDATE home_periods SET center_lat=35.0116,center_lon=135.7681")
+        self.assertEqual(lodging.evidence(self.c), {"has_home": True, "nights": [], "other_checkins": []})
+        self.c.execute("DELETE FROM home_periods")
+        self.assertFalse(lodging.evidence(self.c)["has_home"])
+
+    def test_no_hotel_bar_or_unrelated_booking(self):
+        self.c.execute("UPDATE checkin_observations SET category='Hotel Bar'")
+        self.c.execute("UPDATE itinerary_observations SET lat=1 WHERE kind='lodging_in'")
+        out = lodging.evidence(self.c)
+        self.assertEqual(out["nights"][0]["checkins"], [])
+        self.assertEqual(out["nights"][0]["plans"], [])
+        self.assertFalse(out["other_checkins"])
+
+    def test_timed_hotel_pair_and_exclusive_end(self):
+        self.c.execute("UPDATE itinerary_observations SET starts_utc='2025-11-23 19:30:00' WHERE kind='lodging_in'")
+        with patch("crumbs.tz.zone_at", return_value="Asia/Tokyo"):
+            pair, = itinerary.lodging_spans(self.c)
+        self.assertEqual(pair["arrival"], "2025-11-24")
+        self.c.execute("UPDATE trips SET started_at='2025-11-25 00:00:00',started_utc='2025-11-24 16:00:00'")
+        trip = self.c.execute("SELECT * FROM trips").fetchone()
+        self.assertFalse(any(itinerary.overlaps(e, trip) for e in itinerary.events(self.c) if e["kind"] == "flight"))

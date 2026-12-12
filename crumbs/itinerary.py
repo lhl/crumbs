@@ -146,3 +146,57 @@ def events(conn):
         """SELECT id,provider,kind,status,starts_at,ends_at,time_kind,starts_utc,ends_utc,
                   name,flight_number,origin,destination FROM itinerary_events
            ORDER BY COALESCE(starts_utc,starts_at),id""")]
+
+
+def overlaps(event, trip):
+    """Conservative time overlap with a photo trip. Never move trip boundaries."""
+    if event["starts_utc"]:
+        a, b = trip["started_utc"], trip["ended_utc"]
+        start, end = event["starts_utc"], event["ends_utc"]
+    else:
+        a, b = trip["started_at"], trip["ended_at"]
+        start, end = event["starts_at"], event["ends_at"]
+        if event["time_kind"] == "date" and a and b:
+            a, b = a[:10], b[:10]
+    return bool(a and b and start <= b and (a < end if end else a <= start))
+
+
+def lodging_spans(conn):
+    """Pair adjacent check-in/out markers only when identity and dates agree.
+
+    Resolve a UTC hotel event's local night using the event coordinates. A
+    missing zone leaves it unpaired. Do not use a marker's one-hour duration
+    as a booked interval.
+    """
+    from collections import defaultdict
+    from zoneinfo import ZoneInfo
+    from . import names, places, tz
+
+    by_name = defaultdict(list)
+    for event in conn.execute(
+            """SELECT * FROM itinerary_events WHERE kind IN ('lodging_in','lodging_out')
+               AND name IS NOT NULL AND lat IS NOT NULL AND lon IS NOT NULL"""):
+        key = names.normalize(event["name"])
+        if not key:
+            continue
+        if event["starts_utc"]:
+            zone = tz.zone_at(event["lat"], event["lon"])
+            if not zone:
+                continue
+            day = datetime.fromisoformat(event["starts_utc"]).replace(tzinfo=timezone.utc).astimezone(ZoneInfo(zone)).date()
+        else:
+            day = date.fromisoformat(event["starts_at"][:10])
+        by_name[key].append((day, event))
+    pairs = []
+    for markers in by_name.values():
+        markers.sort(key=lambda r: (r[0], r[1]["starts_at"], r[1]["id"]))
+        for (arrival, first), (departure, last) in zip(markers, markers[1:]):
+            if first["kind"] != "lodging_in" or last["kind"] != "lodging_out":
+                continue
+            if not 0 < (departure - arrival).days <= 60:
+                continue
+            if places.haversine_m(first["lat"], first["lon"], last["lat"], last["lon"]) > 150:
+                continue
+            pairs.append({"name": first["name"], "arrival": arrival.isoformat(), "departure": departure.isoformat(),
+                          "events": [first["id"], last["id"]], "lat": first["lat"], "lon": first["lon"]})
+    return pairs

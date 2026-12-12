@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, moments
+from . import ask, itinerary, lodging, moments
 
 PAGE_SIZE = 16
 
@@ -73,6 +73,7 @@ def index(conn):
               for name, items in groups.items()}
     result["places"].sort(key=lambda g: -g["count"])
     result["unknown_places"] = unknown
+    result["plans"] = itinerary.events(conn)
     return result
 
 
@@ -139,7 +140,12 @@ def read(conn, params):
             stop["card"] = card
             if kind == "visit":
                 stop["evidence"] = _inspect(conn, vid, ex)
-        return {"total": len(stops), "offset": offset, "stops": page,
-                "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}
+        out = {"total": len(stops), "offset": offset, "stops": page,
+               "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}
+        if kind == "trip" and not offset:
+            trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
+            out["plans"] = [event for event in itinerary.events(conn) if itinerary.overlaps(event, trip)]
+            out["lodging"] = lodging.evidence(conn, trip["id"])
+        return out
     finally:
         conn.execute("RELEASE history_read")

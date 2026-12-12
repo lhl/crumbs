@@ -16,6 +16,7 @@ from crumbs.images import MAGICK
 from crumbs import api, config, db
 from test_ask_review import build_store
 from test_history import add_trip
+from test_lodging import add_night
 from test_similarity import add_vectors
 
 
@@ -46,6 +47,7 @@ def main(root):
     conn.execute("UPDATE media_items SET gps_lat=35.0,gps_lon=135.0 WHERE id<3")
     conn.execute("UPDATE review_questions SET priority=5 WHERE id=10")
     conn.commit()
+    add_night(conn)
     conn.close()
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
@@ -79,6 +81,19 @@ def main(root):
         page.locator("[data-section=trips]").click()
         page.locator(".history-tile").click()
         expect(page.locator("#history .ask-card")).to_have_count(2)
+        page.locator(".trip-context > summary").click()
+        expect(page.locator(".trip-context .plan")).to_have_count(3)
+        expect(page.locator(".trip-context .overnight")).to_contain_text("Planned Inn")
+        page.locator("[data-section=plans]").click()
+        expect(page.locator("#history .plan")).to_have_count(3)
+        expect(page.locator("#history-content")).to_contain_text("AAA → BBB")
+        page.locator("[data-section=stays]").click()
+        expect(page.locator(".overnight")).to_contain_text("Check-in Inn")
+        page.locator(".overnight summary").click()
+        expect(page.locator(".overnight")).to_contain_text("Another Map Inn")
+        page.locator(".stay-photo").click()
+        expect(page.locator("#viewer")).to_be_visible()
+        page.keyboard.press("Escape")
         page.locator("[data-section=days]").click()
         page.locator("[data-day='2026-01-20']").click()
         page.get_by_text("See evidence", exact=True).click()

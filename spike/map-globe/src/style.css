@@ -199,3 +199,11 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   .v-related button { flex-basis: 44px; height: 44px; }
   .v-meta { max-height: 50px; overflow: auto; }
 }
+.other-stays, .trip-context { max-width: 720px; margin: 12px auto; font-size: 14px; }
+.other-stays > div { padding: 8px 0; border-top: 1px solid #ddd; }
+#history .overnight, #history .plan { font-size: 14px; line-height: 1.55; }
+#history .plan b, .night-head b { font-size: 16px; }
+.night-head, .stay-photo { display: flex; gap: 8px; align-items: center; }
+.night-head { justify-content: space-between; }
+#history .stay-photo { text-align: left; border-radius: 8px; margin-top: 6px; }
+.stay-photo img { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; }

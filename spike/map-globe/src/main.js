@@ -531,6 +531,9 @@ const archive = createHistory({
   renderCards, esc,
   onOpen: () => { setPlaying(false); inbox.close(); },
   onClose: () => map.resize(),
+  showPhoto(p, tripId) {
+    gallery.open([evidencePhoto(p.media_id, p.visit_id, tripId, p)], 0);
+  },
   showPhotos(stop, i) {
     const list = stop.evidence.photos.map((r) => evidencePhoto(r.id, stop.visit_id, stop.trip_id, r));
     gallery.open(list, i);

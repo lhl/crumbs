@@ -1,13 +1,14 @@
 // Owner-only drill-down. The map contains only geotagged photos, so the
 // visit inspector also builds viewer objects from the evidence response.
 import { apiFetch, setImg } from './api.js';
+import { drawLodging, drawPlans } from './itinerary.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const dateRange = (a, b) => a === b ? a : `${a} – ${b}`;
 const time = (stamp) => stamp?.slice(11, 16) || '';
 
-export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos }) {
+export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, showPhoto }) {
   const panel = get('history');
   const toggle = get('btn-history');
   const title = get('history-title');
@@ -30,6 +31,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos })
 
   function reset(heading) {
     more.hidden = true;
+    more.disabled = false;
     back.hidden = !stack.length;
     content.replaceChildren();
     tools.replaceChildren();
@@ -39,12 +41,12 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos })
     panel.scrollTop = 0;
   }
 
-  async function read(params = {}) {
+  async function read(params = {}, path = '/v1/history') {
     const id = ++request;
     status.textContent = 'Loading history…';
     more.disabled = true;
     try {
-      const r = await apiFetch('/v1/history?' + new URLSearchParams(params));
+      const r = await apiFetch(path + '?' + new URLSearchParams(params));
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || r.status);
       if (id === request) return data;
@@ -114,12 +116,29 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos })
     add(initial);
   }
 
-  function browse(restore) {
+  async function browse(restore) {
     request++;
     stack = [];
     reset('History');
     if (!index) return;
     if (section === 'days') return calendar();
+    if (section === 'plans') {
+      status.textContent = index.plans.length
+        ? `${count(index.plans.length, 'event')} · Scheduled travel. Attendance is unverified.`
+        : 'No plans yet. Import a TripIt calendar with crumbs import-tripit.';
+      drawPlans(content, [...index.plans].reverse(), esc);
+      return;
+    }
+    if (section === 'stays') {
+      const report = await read({}, '/v1/lodging');
+      if (!report) return;
+      status.textContent = report.has_home
+        ? `${count(report.nights.length, 'night')} away · Based on stops spanning 03:00. Lodging stays are unconfirmed.`
+        : 'No home baseline yet. Import location history and run crumbs run to find overnight stops.';
+      drawLodging(content, report, { esc, push, showPhoto });
+      if (restore) panel.scrollTop = restore.top;
+      return;
+    }
     const input = document.createElement('input');
     input.type = 'search';
     input.placeholder = `Filter ${section} by name or date`;
@@ -170,6 +189,15 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos })
     const page = await read({ [kind]: key, offset });
     if (!page) return;
     status.textContent = `${count(page.total, 'visit')} · camera local time`;
+    if (page.plans?.length || page.lodging?.nights.length || page.lodging?.other_checkins.length) {
+      const details = document.createElement('details');
+      details.className = 'trip-context';
+      details.innerHTML = `<summary>Plans and overnight evidence · ${count(page.plans.length, 'event')} · ${count(page.lodging.nights.length, 'night')}</summary>
+        <p>Time overlap is a clue. Plans and nearby hotels are unconfirmed.</p>`;
+      content.append(details);
+      drawPlans(details, page.plans, esc);
+      drawLodging(details, page.lodging, { esc, push, showPhoto, inTrip: true });
+    }
     for (const s of page.stops) {
       const row = document.createElement('article');
       const nav = document.createElement('div');

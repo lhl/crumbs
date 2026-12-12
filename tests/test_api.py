@@ -216,7 +216,8 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(a["current_location"], {"as_of": None, "age_s": None})  # phone never posted
             self.assertEqual((len(o["results"]), len(o["agent"]["trace"])), (15, 2))
             self.assertEqual(get("/v1/history", "synthetic-owner")["places"], [])
-            for path in ("/v1/review/inbox", "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar"):
+            for path in ("/v1/review/inbox", "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
+                         "/v1/lodging"):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     get(path, "synthetic-agent")
                 self.assertEqual(err.exception.code, 403)

@@ -25,3 +25,13 @@ The comparison uses stored DINOv3 vectors locally and needs no inference server.
 - `crumbs similar --threshold 0.98` counts all near-duplicate pairs and prints up to 25.
 - `GET /v1/media/1/similar?limit=12` is owner-only and accepts limits from 1 to 50.
 - The Ask tool `similar_photos` starts from a photo ID already returned by another lookup and shows visual matches with a visit. As with any hosted Ask session, tool results can be sent to the configured provider.
+
+## Plans and overnight evidence
+
+**Plans** lists [imported itinerary events](itineraries.md), including events outside the photo timeline. Trips show overlapping plans. Timed overlap uses UTC. Date-only or floating entries are compared with the trip's local dates or clock times. This association is inferred. Plans cannot change a trip’s dates.
+
+**Stays** shows overnight stops more than 75 km from the inferred home for that night. A dwell must span 03:00 in a known time zone. Its label is the previous evening's date. Each such night is counted separately, even in a multiday dwell. The location track can contain gaps, so this does not establish that anyone slept there. A night appears on a trip only if that instant falls inside exactly one inferred trip.
+
+Evidence within 150 m is shown by source. A lodging-category check-in or a GPS photo classified as lodging can be linked up to 12 hours before or six hours after the overnight instant. Nearby map listings are alternatives, with at most three shown. Lodging plans pair adjacent check-in and checkout markers with the same normalized name, positions within 150 m and one to 60 nights between them. Known instants use the estimated time zone at the lodging coordinates for this pairing. The plan must include that night and be within 150 m of the dwell. None of these rules confirms a hotel. Other lodging check-ins during trips are shown separately.
+
+Run `crumbs lodging` for aggregate counts. The owner's `GET /v1/lodging` shows the evidence without home coordinates, file paths or provider account IDs. `GET /v1/history` includes plans. A trip's first page includes overlapping events and overnight evidence. These results are computed locally on demand and do not require another inference run.

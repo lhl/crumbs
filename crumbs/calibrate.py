@@ -1,24 +1,18 @@
 """Fit reconcile's evidence weights from owner answers (AUDIT BUG-14).
 
-The hackathon weights (reconcile.HAND_WEIGHTS) were set by hand. Owner
-answers to review questions are the ground truth for place resolution:
-
-- confirmed: the reconciler's top candidate was right (positive example);
-- rejected: it was wrong (negative);
-- named another place: the top candidate, if any, was wrong (negative).
+Only a confirmation or rejection of a specific registry candidate
+supplies a binary label. A typed name might be the same place under an
+alias. A check-in or sign answer concerns a different source of evidence.
 
 Each example is that candidate's evidence features as reconcile computes
 them now (reconcile.candidate_features). A logistic regression with an L2
 prior pulls each weight toward its hand-set value, so a few answers adjust
 the weights a little and many answers can move them far. Points are
-logit x POINTS_PER_LOGIT; `weak_min` is the 50% point and `strong_min` the
-STRONG_P point, so tiers keep their meaning ("more likely right than not",
-"right STRONG_P of the time").
+logit x POINTS_PER_LOGIT. The tier thresholds correspond to model
+probabilities of 50% and STRONG_P. Empirical reliability can differ.
 
-Until MIN_ANSWERS examples exist, `fit` reports how many more are needed
-and changes nothing. `apply` stores the set in `reconcile_weights` and
-marks it active; `reconcile` then uses it (its runs record which set).
-Check-ins (FEAT-SRC-01) are the next source of examples.
+Fitting requires MIN_ANSWERS examples and both classes. `apply` stores
+the set in `reconcile_weights` and marks it active for future runs.
 """
 
 import json
@@ -33,30 +27,47 @@ MIN_ANSWERS = 30
 POINTS_PER_LOGIT = 10.0
 STRONG_P = 0.8
 PRIOR_STRENGTH = 1.0
-ALGO = "calibrate-v1(logistic,l2-to-hand)"
+ALGO = "calibrate-v2(explicit-judgments,logistic,l2-to-hand)"
+
+
+def _judged(conn):
+    """Count a stop once even if several signals support the judged listing."""
+    return conn.execute(
+        """SELECT v.*, u.status AS owner_status, u.top_place_id AS reviewed_place
+           FROM visit_resolutions u JOIN visits v ON v.id = u.visit_id
+           WHERE u.created_by = 'user' AND u.status IN ('confirmed', 'rejected')
+             AND v.center_lat IS NOT NULL AND v.center_lon IS NOT NULL
+             AND EXISTS (
+                 SELECT 1 FROM visit_place_candidates c JOIN places p ON p.id = c.place_id
+                 WHERE c.visit_id = v.id AND c.place_id = u.top_place_id
+             ) ORDER BY v.id""").fetchall()
+
+
+def _summary(labels: list[int]) -> dict:
+    count = len(labels)
+    yes = sum(labels)
+    needed = max(MIN_ANSWERS - count, int(yes in (0, count)))
+    return {"answers": count, "positives": yes, "negatives": count - yes,
+            "min_answers": MIN_ANSWERS, "needed": needed, "ready": needed == 0}
+
+
+def progress(conn) -> dict:
+    """Return eligibility without scanning the GPS track or fitting any weights."""
+    return _summary([int(r["owner_status"] == "confirmed") for r in _judged(conn)])
 
 
 def examples(conn) -> list[tuple[dict, int]]:
     from .locations import _track
 
+    rows = _judged(conn)
+    if not rows:
+        return []
     track = _track(conn)
     ts_list = [p[0] for p in track]
     out = []
-    rows = conn.execute(
-        """SELECT u.visit_id, u.status, u.top_place_id AS user_place,
-                  json_extract(u.reasons_json, '$.asked_place_id') AS algo_place
-           FROM visit_resolutions u WHERE u.created_by = 'user'""").fetchall()
-    for r in rows:
-        place = r["user_place"] if r["status"] in ("confirmed", "rejected") else r["algo_place"]
-        if place is None:
-            continue
-        label = 1 if r["status"] == "confirmed" else 0
-        v = conn.execute("SELECT * FROM visits WHERE id = ?", (r["visit_id"],)).fetchone()
-        if v is None or v["center_lat"] is None:
-            continue
+    for v in rows:
         feats, _ = candidate_features(conn, v, track, ts_list)
-        if place in feats:
-            out.append((feats[place], label))
+        out.append((feats[v["reviewed_place"]], int(v["owner_status"] == "confirmed")))
     return out
 
 
@@ -68,11 +79,11 @@ def _matrix(exs):
 
 def fit(conn, exs=None) -> dict:
     exs = examples(conn) if exs is None else exs
-    report: dict = {"answers": len(exs), "positives": int(sum(lbl for _, lbl in exs)), "min_answers": MIN_ANSWERS}
-    if len(exs) < MIN_ANSWERS or report["positives"] in (0, len(exs)):
+    report = _summary([lbl for _, lbl in exs])
+    if not report["ready"]:
         report["status"] = "insufficient"
-        report["note"] = (f"need {max(0, MIN_ANSWERS - len(exs))} more owner answers (with both confirmations "
-                          "and rejections) before weights can be fitted; hand-set weights stay in use")
+        report["note"] = (f"Fitting needs at least {MIN_ANSWERS} candidate judgments including "
+                          "both confirmations and rejections. Active weights unchanged.")
         return report
     X, y = _matrix(exs)
     prior = np.array([HAND_WEIGHTS[k] / POINTS_PER_LOGIT for k in FEATURES])
@@ -94,7 +105,7 @@ def fit(conn, exs=None) -> dict:
     logloss = float(-np.mean(y * np.log(p + 1e-9) + (1 - y) * np.log(1 - p + 1e-9)))
     report.update(status="fitted", weights=weights, log_loss=round(logloss, 4),
                   accuracy=round(float(np.mean((p >= 0.5) == (y == 1))), 3),
-                  note="in-sample figures; they rise with more answers and check-ins")
+                  note="These figures measure fit on the training examples only.")
     return report
 
 

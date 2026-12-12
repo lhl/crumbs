@@ -103,8 +103,9 @@ def main(argv=None) -> int:
     p_rec = sub.add_parser("reconcile", help="evidence-score visits and build the ranked review queue (REC-02)")
     p_rec.add_argument("--budget", type=int, default=50, help="open review questions to keep (highest priority first)")
     p_cal = sub.add_parser("calibrate", help="fit reconcile weights from owner answers (report only unless --apply)")
-    p_cal.add_argument("--apply", action="store_true", help="store the fitted weights and make reconcile use them")
-    p_cal.add_argument("--reset", action="store_true", help="go back to the hand-set weights")
+    cal_action = p_cal.add_mutually_exclusive_group()
+    cal_action.add_argument("--apply", action="store_true", help="store the fitted weights and make reconcile use them")
+    cal_action.add_argument("--reset", action="store_true", help="go back to the hand-set weights")
     p_ask = sub.add_parser("ask", help="ask the local index a question (AGT v1)")
     p_ask.add_argument("question")
     p_ask.add_argument("--lat", type=float, default=None)
@@ -466,10 +467,14 @@ def main(argv=None) -> int:
             calibrate.reset(conn)
             print("calibrate: hand-set weights active")
         else:
-            report = calibrate.fit(conn)
-            print("calibrate:", report)
-            if args.apply:
-                print("calibrate: applied weight set", calibrate.apply(conn, report), "- rerun `crumbs reconcile`")
+            with conn:
+                conn.execute("BEGIN IMMEDIATE" if args.apply else "BEGIN")
+                report = calibrate.fit(conn)
+                print("calibrate:", report)
+                if args.apply:
+                    if not report["ready"]:
+                        return 1
+                    print("calibrate: applied weight set", calibrate.apply(conn, report), "- rerun `crumbs reconcile`")
     elif args.cmd == "ask":
         if args.agent:
             from .agent import run_agent

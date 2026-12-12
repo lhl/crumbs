@@ -100,6 +100,38 @@ class QueueTests(unittest.TestCase):
 
 
 class CalibrateTests(unittest.TestCase):
+    def test_only_candidate_judgments_are_labels(self):
+        for action, name, labels in (
+            ("confirm", None, [1]), ("reject", None, [0]), ("skip", None, []),
+            ("name", "Synthetic Grill", []), ("name", "A different place", []),
+        ):
+            with self.subTest(action=action, name=name):
+                c = QueueTests().build()
+                reconcile.reconcile_all(c)
+                qid = c.execute("SELECT id FROM review_questions WHERE visit_id = 1").fetchone()[0]
+                answer_question(c, qid, action, name)
+                # Another signal for this candidate must not count it twice.
+                _cand(c, 1, 1, 40, "signage-text")
+                self.assertEqual([label for _, label in calibrate.examples(c)], labels)
+                progress = calibrate.progress(c)
+                self.assertEqual(progress["answers"], len(labels))
+                self.assertEqual(progress["positives"], sum(labels))
+                self.assertEqual(progress["negatives"], len(labels) - sum(labels))
+                report = calibrate.fit(c)
+                self.assertEqual(progress, {k: report[k] for k in progress})
+                c.execute("DELETE FROM visit_place_candidates WHERE visit_id=1 AND place_id=1")
+                with unittest.mock.patch("crumbs.locations._track", side_effect=AssertionError):
+                    self.assertEqual(calibrate.progress(c)["answers"], 0)
+                    self.assertEqual(calibrate.fit(c)["answers"], 0)
+                c.close()
+
+    def test_single_class_still_needs_evidence_after_minimum(self):
+        for label in (0, 1):
+            report = calibrate.fit(None, [({}, label)] * (calibrate.MIN_ANSWERS + 1))
+            self.assertFalse(report["ready"])
+            self.assertEqual(report["needed"], 1)
+            self.assertEqual(report["status"], "insufficient")
+
     def test_too_few_answers_changes_nothing(self):
         c = _store()
         self.assertEqual(calibrate.fit(c)["status"], "insufficient")
@@ -113,6 +145,8 @@ class CalibrateTests(unittest.TestCase):
             exs.append(({**base, "gps": 0.9}, 1 if i % 4 == 0 else 0))
         report = calibrate.fit(_store(), exs)
         self.assertEqual(report["status"], "fitted")
+        self.assertTrue(report["ready"])
+        self.assertEqual(report["needed"], 0)
         w = report["weights"]
         self.assertGreater(w["signage"], w["gps"])
         self.assertLess(w["gps"] * 0.9 + w["track"] + w["food"], w["weak_min"])  # GPS-only stays below "likely"

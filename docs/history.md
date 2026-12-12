@@ -21,6 +21,12 @@ Groups span at most 60 seconds with a known clock offset. All pairs must have DI
 
 Use the review form on a stop to confirm, reject, skip, or name the place when a question is open. The owner’s answer takes precedence in the title. The original map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
+## Calibrate place rankings
+
+`crumbs calibrate` reports how many stops have a confirmation or rejection of a specific directory candidate that still has evidence. A typed name may be an alias, so it supplies no yes or no judgment. Skips, sign readings and check-in answers also stay out of calibration. Each stop counts at most once.
+
+With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. Its accuracy is measured on those same answers. To use the fit, run `crumbs calibrate --apply` and then `crumbs reconcile`. To return to hand-set weights, run `crumbs calibrate --reset` and then `crumbs reconcile`. Neither option changes owner answers.
+
 ## Possible meals
 
 Open **See evidence** on a stop to look for a meal suggestion above its photos. `crumbs meals` counts tentative types and unknowns. `crumbs meals 2025-03-01` lists the suggestions, supporting photo IDs, local times and visible dish readings on one day.

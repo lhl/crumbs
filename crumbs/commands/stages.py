@@ -118,17 +118,19 @@ def evaluate_directory(conn, args):
 
 
 def calibrate(conn, args):
-    from .. import calibrate
+    from .. import calibrate, reconcile
 
     if args.reset:
         calibrate.reset(conn)
-        print("calibrate: hand-set weights active")
+        report = {"status": "reset", "active": "hand", "next": "crumbs reconcile"}
     else:
         with conn:
             conn.execute("BEGIN IMMEDIATE" if args.apply else "BEGIN")
             report = calibrate.fit(conn)
-            print("calibrate:", report)
-            if args.apply:
-                if not report["ready"]:
-                    return 1
-                print("calibrate: applied weight set", calibrate.apply(conn, report), "- rerun `crumbs reconcile`")
+            if args.apply and report["ready"]:
+                set_id = calibrate.apply(conn, report)
+                report.update(status="applied", active=f"set{set_id}", next="crumbs reconcile")
+            else:
+                report["active"] = reconcile.active_weights(conn)[1]
+    print(json.dumps(report, indent=2))
+    return int(args.apply and report["status"] == "insufficient")

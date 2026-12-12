@@ -56,7 +56,7 @@ Under **Recent answers**, expand **Review again** and choose **Reopen question**
 
 `crumbs calibrate` reports how many stops have a confirmation or rejection of a specific directory candidate that still has evidence. A typed name may be an alias, so it supplies no yes or no judgment. Skips, sign readings and check-in answers also stay out of calibration. Each stop counts at most once.
 
-With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. The top-level scores measure the same answers used for fitting.
+With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. The top-level scores measure the same answers used for fitting. The command prints a single JSON object. `active` identifies the weights for the next reconciliation. A report with `status: fitted` leaves those weights alone. If the sample is insufficient, `--apply` returns exit code 1 and keeps the active set.
 
 ### Compare with unseen listings
 

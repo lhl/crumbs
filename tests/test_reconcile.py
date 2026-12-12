@@ -100,6 +100,20 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(c.execute("SELECT COUNT(*) FROM review_questions WHERE visit_id=4 AND status='open'").fetchone()[0], 0)
 
 
+def add_judgments(c):
+    """Three rounds of balanced synthetic answers across ten listings."""
+    with c:
+        for pid in range(1, 11):
+            _place(c, pid, f"Example {pid}")
+        for vid in range(1, 31):
+            _visit(c, vid, 1)
+            pid = (vid - 1) % 10 + 1
+            confirmed = vid % 2
+            _cand(c, vid, pid, 15 if confirmed else 280)
+            c.execute("""INSERT INTO visit_resolutions(visit_id,top_place_id,status,tier,reasons_json,created_by)
+                         VALUES (?,?,?,'strong','{}','user')""", (vid, pid, "confirmed" if confirmed else "rejected"))
+
+
 class CalibrateTests(unittest.TestCase):
     def test_validation_keeps_each_listing_in_one_fold(self):
         # A repeated listing can have both confirmations and rejections.
@@ -119,16 +133,7 @@ class CalibrateTests(unittest.TestCase):
     def test_compare_held_out_answers_without_applying_weights(self):
         c = _store()
         self.addCleanup(c.close)
-        for pid in range(1, 11):
-            _place(c, pid, f"Example {pid}")
-        for vid in range(1, 31):
-            _visit(c, vid, 1)
-            pid = (vid - 1) % 10 + 1
-            confirmed = vid % 2
-            _cand(c, vid, pid, 15 if confirmed else 280)
-            c.execute("""INSERT INTO visit_resolutions(visit_id,top_place_id,status,tier,reasons_json,created_by)
-                         VALUES (?,?,?,'strong','{}','user')""", (vid, pid, "confirmed" if confirmed else "rejected"))
-        c.commit()
+        add_judgments(c)
         before = c.total_changes
         report = calibrate.fit(c)
         self.assertEqual(c.total_changes, before)

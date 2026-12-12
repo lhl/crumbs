@@ -1,6 +1,7 @@
 """Command registration, transaction lifetimes and isolation on generated stores."""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -37,6 +38,34 @@ class CommandTests(TestCase):
         with sqlite3.connect(config.DB_PATH) as conn:
             self.addCleanup(conn.close)
             self.assertEqual(pipeline.stale_stages(conn), [])
+
+    def test_calibration_reports_one_json_object_and_only_applies_on_request(self):
+        from test_reconcile import add_judgments
+
+        def report(*args, code=0):
+            with redirect_stdout(StringIO()) as out:
+                self.assertEqual(cli.main(["calibrate", *args]), code)
+            return json.loads(out.getvalue())
+
+        insufficient = report()
+        self.assertEqual(insufficient["status"], "insufficient")
+        self.assertEqual(insufficient["active"], "hand")
+        self.assertEqual(report("--apply", code=1), insufficient)
+        conn = db.connect(config.DB_PATH)
+        self.addCleanup(conn.close)
+        db.init_schema(conn)
+        with conn:
+            conn.execute("INSERT INTO source_imports(id,kind,scope,source_ref) VALUES(1,'photos','s','s')")
+        add_judgments(conn)
+        before = report()
+        self.assertEqual((before["active"], before["status"], before["held_out"]["answers"]), ("hand", "fitted", 30))
+        applied = report("--apply")
+        self.assertEqual((applied["active"], applied["status"]), ("set1", "applied"))
+        self.assertEqual(applied["weights"], before["weights"])
+        self.assertEqual(report()["active"], applied["active"])
+        reset = report("--reset")
+        self.assertEqual(reset, {"status": "reset", "active": "hand", "next": "crumbs reconcile"})
+        self.assertEqual(report(), before)
 
     def test_commands_close_connections_on_success_and_invalid_arguments(self):
         for arguments in (["stats"], ["run", "--workers", "0"]):

@@ -311,6 +311,10 @@ def _vision(conn, media_id, question, timeout=120):
     if not path.exists():
         from .label_server import ensure_preview  # local import: keeps agent import light
         path = ensure_preview(h[0])
+    return _read_image(path, question, timeout)
+
+
+def _read_image(path, question, timeout=120):
     image = model_image(path, model_endpoints.endpoint("vision"))
     messages = [{"role": "system", "content": "Describe only what is visible in the photo. Answer in one short "
                  "sentence. Copy any visible shop or restaurant name exactly; do not guess names."},

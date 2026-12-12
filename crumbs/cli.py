@@ -17,6 +17,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="show active models, coverage, pending work and failures")
+    sub.add_parser("check-models", help="exercise configured model endpoints on four generated images and synthetic Ask")
     p_run = sub.add_parser("run", help="process new photos and refresh stale derived stages")
     p_run.add_argument("root", nargs="?", type=Path, help="optional directory of photos to import first")
     p_run.add_argument("--no-inference", action="store_true", help="rebuild from stored evidence without calling models")
@@ -91,6 +92,17 @@ def main(argv=None) -> int:
     sub.add_parser("correlate", help="cross-correlate photo visits with location stays")
 
     args = ap.parse_args(argv)
+    if args.cmd == "check-models":
+        import json
+        from .model_check import check
+
+        try:
+            report = check()
+        except Exception as e:
+            # A provider exception can include a URL, request or response body.
+            ap.error(f"Model check failed ({type(e).__name__}). Check endpoint settings and image tools.")
+        print(json.dumps(report, indent=2))
+        return int(not report["ready"])
     if args.cmd == "serve":
         from .api import serve as api_serve
 

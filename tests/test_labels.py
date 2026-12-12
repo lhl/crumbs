@@ -18,7 +18,7 @@ class LabelTests(TestCase):
             c.execute("UPDATE classifications SET labels_json='{}' WHERE media_id=3")
         item = labels.form(c, None)["item"]
         self.assertEqual(item, {"media_id": 3, "revision": 0, "category": None, "dishes": [],
-                                "evidence": [], "place": ""})
+                                "evidence": [], "place": "", "visible_name": None})
         self.assertEqual(labels.form(c, None, 3)["item"]["media_id"], 1)
         self.assertIsNone(labels.form(c, None, 2)["item"])
         with self.assertRaises(LookupError):
@@ -46,3 +46,35 @@ class LabelTests(TestCase):
         out = score.compare_models(c)
         self.assertEqual((out["sample"], out["sample_food"]), (2, 1))
         self.assertEqual(out["runs"][0]["sample"]["food"]["fp"], 0)
+
+    def test_visible_name_is_distinct_from_memory_and_resets(self):
+        first = labels.save(self.c, 1, {"revision": 0, "category": "food", "visible_name": "Synthetic GRILL",
+                                        "place": "Remembered Place"}, method="viewer")
+        labels.save(self.c, 2, {"revision": 0, "category": "trip", "visible_name": ""}, method="sample")
+        labels.save(self.c, 3, {"revision": 0, "category": "food", "place": "Known"})
+        result = score.score_all(self.c)
+        self.assertEqual(result["visible_names"]["labeled"], 2)
+        self.assertEqual(result["visible_names"]["name_hits"], 1)
+        self.assertEqual(result["visible_names"]["transcribed"], 0)
+        self.assertEqual(result["visible_names"]["spurious_names"], 1)
+        self.assertEqual(result["by_method"]["sample"]["visible_names"]["absent"], 1)
+        self.assertEqual(labels.read(self.c, 2)["visible_name"], "")
+        labels.save(self.c, 1, {**first, "visible_name": None}, method="viewer")
+        self.assertNotIn("visible_name", score.latest_labels(self.c)[1])
+        self.assertEqual(labels.read(self.c, 1)["place"], "Remembered Place")
+        self.assertEqual(score.score_all(self.c)["visible_names"]["labeled"], 1)
+        for invalid in ("?", "  ", 1, ["name"]):
+            with self.assertRaises(ValueError):
+                labels.save(self.c, 1, {**labels.read(self.c, 1), "visible_name": invalid})
+
+    def test_missing_reads_get_no_abstention_credit(self):
+        readings = score.name_readings({1: "", 2: "", 3: "ＮＡＭＥ"}, {1: {}, 3: {"visible_text": "name"}})
+        self.assertEqual(readings["missing"], 1)
+        self.assertEqual(readings["correct_abstentions"], 1)
+        self.assertEqual(readings["abstention_recall"], .5)
+        self.assertEqual(readings["name_recall"], 0)
+        self.assertEqual(readings["transcription_recall"], 1)
+        self.assertEqual(readings["balanced_recall"], .25)
+        text = score.name_readings({1: "bar", 2: "麺屋"}, {1: {"visible_text": "barge"}, 2: {"visible_text": "麺屋本店"}})
+        self.assertEqual(text["transcribed"], 1)
+        self.assertIsNone(text["balanced_recall"])

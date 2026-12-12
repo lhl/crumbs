@@ -51,6 +51,9 @@ export function createLabeler() {
           <label>Other evidence <span class="muted">One per line</span><textarea rows="1" name="extra"></textarea></label>
           <label>Dishes <span class="muted">One per line</span><textarea rows="2" name="dishes"></textarea></label>
           <label>Place, if known<input name="place" maxlength="250"></label>
+          <label>Venue name visible in the photo <span class="muted">Copy one name exactly, or leave unscored.</span>
+            <input name="visible_name" maxlength="250"></label>
+          <label><input type="checkbox" name="no_name"> No legible venue name</label>
           <div class="muted">Labels stay local. Saving adds a revision and leaves model results and visit answers intact.</div>
           <div class="label-buttons"><button type="submit" class="on" disabled>${sample ? 'Save and next' : 'Save label'}</button>
           ${sample ? '<button type="button">Skip</button>' : ''}</div>
@@ -65,6 +68,10 @@ export function createLabeler() {
       form.elements.extra.value = item.evidence.filter(x => !data.evidence.includes(x)).join('\n');
       form.elements.dishes.value = item.dishes.join('\n');
       form.elements.place.value = item.place;
+      const visible = form.elements.visible_name, absent = form.elements.no_name;
+      visible.value = item.visible_name || '';
+      visible.disabled = absent.checked = item.visible_name === '';
+      absent.onchange = () => { visible.disabled = absent.checked; };
       if (sample) form.querySelector('[type=button]').onclick = () => load(null, item.media_id);
       form.onsubmit = async (e) => {
         e.preventDefault();
@@ -75,7 +82,8 @@ export function createLabeler() {
         const fields = new FormData(form);
         const lines = (key) => fields.get(key).split('\n').map(s => s.trim()).filter(Boolean);
         const body = { category: fields.get('category'), revision: item.revision, sample,
-          evidence: [...fields.getAll('evidence'), ...lines('extra')], dishes: lines('dishes'), place: fields.get('place') };
+          evidence: [...fields.getAll('evidence'), ...lines('extra')], dishes: lines('dishes'), place: fields.get('place'),
+          visible_name: absent.checked ? '' : visible.value.trim() || null };
         try {
           const result = await request(item.media_id, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

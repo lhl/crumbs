@@ -12,16 +12,17 @@ class StaleLabel(Exception):
 def read(conn, mid: int) -> dict:
     if not conn.execute("SELECT 1 FROM media_items WHERE id=?", (mid,)).fetchone():
         raise LookupError("no such photo")
-    result = {"media_id": mid, "revision": 0, "category": None, "evidence": [], "dishes": [], "place": ""}
+    result = {"media_id": mid, "revision": 0, "category": None, "evidence": [], "dishes": [], "place": "",
+              "visible_name": None}
     for row_id, field, value in conn.execute(
         """SELECT id, field, value FROM labels WHERE media_id=? AND source='user'
-           AND field IN ('category','evidence','dish','place') ORDER BY id""", (mid,)
+           AND field IN ('category','evidence','dish','place','visible_name') ORDER BY id""", (mid,)
     ):
         result["revision"] = row_id
         if field == "category":
-            result.update(category=value, evidence=[], dishes=[], place="")
-        elif field == "place":
-            result["place"] = value
+            result.update(category=value, evidence=[], dishes=[], place="", visible_name=None)
+        elif field in ("place", "visible_name"):
+            result[field] = value
         else:
             result["evidence" if field == "evidence" else "dishes"].append(value)
     return result
@@ -78,6 +79,13 @@ def save(conn, mid: int, data: dict, *, method: str = "assisted") -> dict:
     fields.extend(("dish", v) for v in _values(data, "dishes"))
     if place := _text(data.get("place", "")):
         fields.append(("place", place))
+    if data.get("visible_name") is not None:
+        from .names import normalize
+
+        name = _text(data["visible_name"])
+        if data["visible_name"] and not normalize(name):
+            raise ValueError("Enter a legible name or mark it absent.")
+        fields.append(("visible_name", name))
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         if read(conn, mid)["revision"] != data["revision"]:

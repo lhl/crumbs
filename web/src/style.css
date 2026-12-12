@@ -236,7 +236,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .label-choices label { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #ccd3e0; border-radius: 16px; padding: 5px 9px; cursor: pointer; }
 .label-choices label:has(:checked) { color: #143c92; background: #e6eeff; border-color: #82a2ec; }
 .label-choices input { margin: 0; }
-#labels textarea, #labels input[name=place] { display: block; width: 100%; font: 400 16px system-ui; padding: 5px; border: 1px solid #bbb; border-radius: 6px; margin-top: 4px; }
+#labels textarea, #labels input[name=place], #labels input[name=visible_name] { display: block; width: 100%; font: 400 16px system-ui; padding: 5px; border: 1px solid #bbb; border-radius: 6px; margin-top: 4px; }
 .label-buttons { display: flex; gap: 6px; }
 .label-buttons button { padding: 9px 16px; }
 .label-buttons button:disabled { opacity: .45; }

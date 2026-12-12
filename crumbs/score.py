@@ -31,6 +31,7 @@ def latest_labels(conn) -> dict:
             entry.pop("dish", None)  # a re-label starts a fresh pass:
             entry.pop("evidence", None)  # earlier sets do not leak into it
             entry.pop("place", None)
+            entry.pop("visible_name", None)
         else:
             entry.setdefault(field, []).append(value)
 
@@ -46,6 +47,37 @@ def _methods(conn):
         """SELECT media_id,coalesce(method,'unrecorded') FROM labels WHERE id IN (
            SELECT max(id) FROM labels WHERE source='user' AND field='category' GROUP BY media_id)"""
     ))
+
+
+def name_readings(truth, predictions):
+    """Only explicit visible-name judgments count. Missing reads never earn abstention credit."""
+    from .names import is_cjk, normalize
+
+    expected = sum(bool(v) for v in truth.values())
+    hits = transcribed = absent = guessed = missing = 0
+    for key, value in truth.items():
+        data = predictions.get(key)
+        if data is None:
+            missing += 1
+            continue
+        candidates = {normalize(p["name"]) for p in data.get("place_name_candidates", [])} - {""}
+        if value:
+            target = normalize(value)
+            hits += target in candidates
+            text = normalize(data.get("visible_text", ""))
+            if any(is_cjk(ch) for ch in target):
+                transcribed += target in text
+            else:
+                transcribed += f" {target} " in f" {text} "
+        else:
+            absent += not candidates
+            guessed += bool(candidates)
+    negatives = len(truth) - expected
+    return {"labeled": len(truth), "missing": missing, "present": expected, "absent": negatives,
+            "name_hits": hits, "name_recall": _ratio(hits, expected),
+            "transcribed": transcribed, "transcription_recall": _ratio(transcribed, expected),
+            "balanced_recall": round((hits / expected + absent / negatives) / 2, 3) if expected and negatives else None,
+            "correct_abstentions": absent, "spurious_names": guessed, "abstention_recall": _ratio(absent, negatives)}
 
 
 def _category(truth, predictions):
@@ -89,6 +121,11 @@ def score_all(conn) -> dict:
         predicted[mid] = category
         confidence[mid] = level if level in ("high", "medium", "low") else "unspecified"
     report["category"] = _category(cat_labels, predicted)
+    visible = {m: v["visible_name"][-1] for m, v in by_media.items() if "visible_name" in v}
+    readings = {m: json.loads(value) for m, value in conn.execute(
+        """SELECT media_id,data_json FROM current_extraction WHERE media_id IN
+           (SELECT media_id FROM labels WHERE source='user' AND field='visible_name')""")}
+    report["visible_names"] = name_readings(visible, readings)
     report["by_method"] = {}
     for method in sorted(set(methods.values())):
         truth = {m: t for m, t in cat_labels.items() if methods[m] == method}
@@ -99,6 +136,8 @@ def score_all(conn) -> dict:
                 buckets[level] = {"decided": len(group), "accuracy": _ratio(
                     sum(predicted[m] == truth[m] for m in group), len(group))}
         report["by_method"][method] = {"labeled": len(truth), "confidence": buckets, **_category(truth, predicted)}
+        report["by_method"][method]["visible_names"] = name_readings(
+            {mid: name for mid, name in visible.items() if mid in truth}, readings)
 
     ev_truth = {m: {x.lower() for x in v["evidence"]} for m, v in by_media.items() if "evidence" in v}
     if ev_truth:

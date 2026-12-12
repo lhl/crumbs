@@ -24,6 +24,7 @@ class Label(BaseModel):
     evidence: list[str] = Field(default_factory=list, max_length=64)
     dishes: list[str] = Field(default_factory=list, max_length=64)
     place: str = ""
+    visible_name: str | None = None
     sample: bool = False
 
 

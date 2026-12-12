@@ -83,3 +83,16 @@ The comparison is resumable. Its rows have the `comparator` role. They never sat
 Use `crumbs check-models` for your current profile or `crumbs-shisa check-models` for the hosted profile. This command contacts the configured endpoints and can incur charges. It needs ImageMagick and the DejaVu Sans font. It generates a menu, receipt, sign and blank JPEG in a temporary directory. An isolated in-memory database supplies an invented stop and dish. The command never opens your archive.
 
 The report checks routing into extraction, title transcription, place text, menu and receipt dish provenance, abstention on a blank, and two Ask tool flows. It runs extraction on all four inputs, even the blank. Each additional batch server receives the generated menu for a routing or reading check. The Ask checks require a dated citation to the right record and an empty result on an absent venue. The command exits nonzero on a failed expectation or unavailable endpoint. Model outputs can vary. This is an integration check on printed text, which is much easier than a real photograph. Use `compare-models` for saved predictions against owner labels.
+
+## Score visible venue names
+
+Use **Venue name visible in the photo** in either labeling tool to transcribe a single legible name. If several venues are visible, select the clearest intended target or skip scoring. A place you remember goes in **Place, if known**. The two answers can differ. Check **No legible venue name** only when you have checked the photo. Leaving both controls empty excludes the photo from this task.
+
+The owner label API uses `visible_name` with a string for the transcription, an empty string for explicitly absent, and null or omitted for unscored. A new full label revision replaces the previous judgment.
+
+`crumbs score` reports `visible_names` overall and by labeling method. It compares current extractions with the latest judgments.
+
+- Name recall asks whether any proposed name equals the transcription after Unicode normalization, case folding and punctuation handling. It does not test whether every additional candidate is correct.
+- Transcription recall checks whether the name appears in visible text, with word boundaries for non-CJK targets.
+- Abstention recall credits a read with no proposed name when none is legible. The report counts spurious names separately. Missing extractions never earn credit.
+- Balanced recall averages name and abstention recall equally. It requires both positive and negative labels.

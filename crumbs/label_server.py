@@ -85,6 +85,8 @@ PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="wi
    <label>New evidence labels (comma-separated)<input id="evnew" placeholder="e.g. pet, screenshot, ticket"></label>
    <label>Dishes (comma-separated, if any)<input id="dishes" placeholder="e.g. grilled fish set, tonkotsu ramen"></label>
    <label>Place name (if you know it)<input id="place" placeholder="e.g. Yudofu Sagana"></label>
+   <label>Venue name visible in the photo (copy exactly)<input id="visible-name" maxlength="250"></label>
+   <label><input type="checkbox" id="no-name" style="width:auto"> No legible venue name</label>
    <div class="row">
      <button id="back">\u2190 Back</button>
      <button class="good" id="save">Save + next (Enter)</button>
@@ -127,6 +129,10 @@ function show(d) {
     (L.nearest_place ? ` · nearest place: ${L.nearest_place} (${L.nearest_place_m} m)` : '') + ' · offline approx.';
   document.getElementById('dishes').value = cur.user_dishes.join(', ');
   document.getElementById('place').value = cur.user_place;
+  const visible = document.getElementById('visible-name'), absent = document.getElementById('no-name');
+  visible.value = cur.user_visible_name || '';
+  visible.disabled = absent.checked = cur.user_visible_name === '';
+  absent.onchange = () => { visible.disabled = absent.checked; };
   document.getElementById('evnew').value = '';
   renderCats(); renderEvs();
 }
@@ -183,7 +189,8 @@ function save() {
     const body = { media_id: cur.media_id, revision: cur.revision, category: chosen,
       evidence: [...new Set([...evSel, ...extra])],
       dishes: document.getElementById('dishes').value.split(',').map(s=>s.trim()).filter(Boolean),
-      place: document.getElementById('place').value.trim() };
+      place: document.getElementById('place').value.trim(),
+      visible_name: document.getElementById('no-name').checked ? '' : document.getElementById('visible-name').value.trim() || null };
     const r = await fetch('/api/label', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
     if (!r.ok) {
       const result = await r.json().catch(() => ({}));
@@ -260,7 +267,7 @@ def _build_item(conn, row):
     r["location"] = geolocate(conn, r["gps_lat"], r["gps_lon"]) if r["gps_lat"] is not None else None
     user = labels.read(conn, r["media_id"])
     r.update(revision=user["revision"], user_category=user["category"], user_evidence=user["evidence"],
-             user_dishes=user["dishes"], user_place=user["place"])
+             user_dishes=user["dishes"], user_place=user["place"], user_visible_name=user["visible_name"])
     del r["gps_lat"], r["gps_lon"]
     return r
 

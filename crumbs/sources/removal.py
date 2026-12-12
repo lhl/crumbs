@@ -20,7 +20,7 @@ OWNERS = {
 
 MEDIA_IDS = "(SELECT id FROM media_items WHERE import_id=?)"
 PHOTO_OUTPUTS = ("photo_place_matches", "photo_match_state", "extractions", "classifications",
-                 "photo_descriptions", "embeddings", "tz_estimates")
+                 "photo_descriptions", "photo_documents", "embeddings", "tz_estimates")
 
 
 def _count(conn, relation, batch_id):

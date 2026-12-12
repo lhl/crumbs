@@ -3,14 +3,13 @@
 One vision request can return both a short caption and multiple subject cues.
 These are model inferences. No table here feeds the production place scorer.
 """
-from functools import partial
 import json
 import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import model_batch, model_endpoints, runs
+from . import model_batch, model_endpoints
 from .images import model_image
 
 ALGO = "describe-v1(visible,multi-label,service-mode)"
@@ -79,18 +78,6 @@ def describe_one(path, *, target):
     return Description.model_validate_json(content).model_dump()
 
 
-def selection(values):
-    """Require an explicit whole-store request or a list of local photo IDs."""
-    if values == ["all"]:
-        return None
-    if not values or any(not re.fullmatch("[1-9][0-9]{0,18}", v) for v in values):
-        raise ValueError("Select one or more positive photo IDs or 'all'")
-    ids = sorted(set(map(int, values)))
-    if ids[-1] >= 2**63:
-        raise ValueError("Invalid photo ID")
-    return ids
-
-
 def _key(target):
     return target.storage_model, target.checkpoint, ALGO
 
@@ -111,42 +98,5 @@ def get(conn, mid, key):
 
 
 def describe(conn, values, workers=2):
-    ids = selection(values)
-    if workers < 1:
-        raise ValueError("workers must be at least 1")
-    servers = model_endpoints.batch_targets("vision")
-    model, checkpoint, algo = key = _key(servers[0])
-    selected = json.dumps(ids) if ids is not None else None
-    rows = conn.execute("""
-        SELECT m.id,m.content_hash,d.id AS existing FROM media_items m
-        LEFT JOIN photo_descriptions d ON d.media_id=m.id AND d.model=? AND d.checkpoint=? AND d.created_by=?
-        WHERE ? IS NULL OR m.id IN (SELECT value FROM json_each(?)) ORDER BY m.id
-    """, (*key, selected, selected)).fetchall()
-    if ids is not None and len(rows) != len(ids):
-        raise ValueError("Unknown photo ID in selection")
-    missing = [row for row in rows if row["existing"] is None]
-    summary = {"model": model, "checkpoint": checkpoint, "selected": len(rows),
-               "cached": len(rows) - len(missing), "described": 0}
-    if missing:
-        for server in servers:
-            server.key()
-        with runs.run(conn, "describe", algo, {"model": model, "checkpoint": checkpoint,
-                                               "workers": workers, "targets": len(missing)}) as run:
-            def save(mid, result):
-                with conn:
-                    conn.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
-                                    VALUES (?,?,?,?,?,?)
-                                    ON CONFLICT(media_id,model,checkpoint,created_by) DO NOTHING""",
-                                 (mid, *key, json.dumps(result, ensure_ascii=False), run.id))
-
-            readers = [partial(describe_one, target=server) for server in servers]
-            run.stats = model_batch.process(missing, workers, readers, save, "described")
-            if run.stats["failed"] or run.stats["unattempted"]:
-                raise ValueError("Descriptions incomplete. Check the vision endpoint and analysis files, then rerun.")
-            summary.update(run.stats)
-    if ids is not None:
-        summary["descriptions"] = {mid: json.loads(data) for mid, data in conn.execute("""
-            SELECT media_id,data_json FROM photo_descriptions
-            WHERE model=? AND checkpoint=? AND created_by=? AND media_id IN (SELECT value FROM json_each(?))
-        """, (*key, selected))}
-    return summary
+    ids = model_batch.selection(values, allow_all=True)
+    return model_batch.read_selected(conn, ids, workers, stage="describe", algo=ALGO, reader=describe_one)

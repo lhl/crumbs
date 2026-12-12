@@ -812,6 +812,20 @@ def m45_home_reviews(conn):
         END""")
 
 
+def m46_photo_documents(conn):
+    """Keep selected document fields out of the regular extraction and search views."""
+    conn.execute("""CREATE TABLE photo_documents(
+        id INTEGER PRIMARY KEY,
+        media_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+        model TEXT NOT NULL, checkpoint TEXT NOT NULL, created_by TEXT NOT NULL,
+        data_json TEXT NOT NULL CHECK(json_valid(data_json)), run_id INTEGER NOT NULL REFERENCES runs(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'inferred',
+        UNIQUE(media_id,model,checkpoint,created_by)
+    )""")
+    _track_revisions(conn, "photo_documents")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -857,6 +871,7 @@ MIGRATIONS = [
     (43, "stable place IDs and indexed file withdrawal", m43_place_ids),
     (44, "owner titles for trips with matching photos", m44_trip_names),
     (45, "owner decisions on private home periods", m45_home_reviews),
+    (46, "versioned document readings for selected photos", m46_photo_documents),
 ]
 
 

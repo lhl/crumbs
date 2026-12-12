@@ -36,6 +36,16 @@ Run `crumbs-shisa check-documents` to test the hosted vision endpoint or `crumbs
 
 The checks cover a boarding pass, a train ticket, a lodging confirmation, two receipts, a menu with misleading instructions and a blank card. The boarding pass has distinct boarding and departure times. One receipt has an ambiguous numeric date and a currency symbol without a currency code. Both fields should stay unknown. Clear generated text is a limited capability check. It cannot measure accuracy on real documents.
 
+### Read selected documents
+
+`crumbs read-documents 12 17` requests a structured reading for each listed photo ID. Use `crumbs-shisa` with the same arguments to send those analysis images to Shisa. Check the IDs in the intended store first. A hosted model sees the visible image, including any personal information on a ticket or receipt. Metadata removal and asking the model to omit names and booking references cannot protect text in the pixels. Only select images you want that provider to process.
+
+The command requires individual IDs. It rejects `all` and never runs as part of `crumbs run`. It reports counts and saves each validated result privately by photo, vision model, checkpoint and reader version. Rerun to resume a partial batch. A saved unknown is a completed reading. Removing a photo import also removes its readings.
+
+Use the same profile and store to inspect results offline. `crumbs documents` counts readings by kind. `crumbs documents 12` displays private inferred fields for a single photo, including any receipt total. Check the original before relying on a reading. Missing years, ambiguous numeric dates and currencies indicated only by symbols should stay unknown. A document does not establish travel, payment or attendance.
+
+These structured fields do not feed place ranking, ordinary photo search or Ask. Other photo readers can independently encounter the same visible text.
+
 ## Describe selected photos
 
 `crumbs describe 12 17` requests captions and multiple labels for those local media IDs from the configured vision model. It prints the stored result per photo. Try it on the [generated archive](development.md#build-a-synthetic-archive) first. The following example sends generated analysis images to Shisa.

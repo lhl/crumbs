@@ -38,6 +38,11 @@ def main(argv=None) -> int:
     p_desc = sub.add_parser("describe", help="caption selected photos and infer subject cues using the vision endpoint")
     p_desc.add_argument("photos", metavar="ID", nargs="+", help="one or more photo IDs or 'all' for the entire store")
     p_desc.add_argument("--workers", type=int, default=2)
+    p_read = sub.add_parser("read-documents", help="send selected photos to the vision model for private document readings")
+    p_read.add_argument("photos", metavar="ID", nargs="+", help="individual photo IDs only")
+    p_read.add_argument("--workers", type=int, default=2)
+    p_docs = sub.add_parser("documents", help="inspect stored document readings offline")
+    p_docs.add_argument("photo", metavar="ID", type=int, nargs="?", help="show private fields for one photo")
     p_eval = sub.add_parser("classify-labeled", help="evaluate the decision model on owner-labeled photos only")
     p_eval.add_argument("--workers", type=int, default=4)
     p_cls.add_argument("--workers", type=int, default=4)
@@ -243,6 +248,16 @@ def main(argv=None) -> int:
         from .group import group_all
 
         print("group:", group_all(conn))
+    elif args.cmd in ("read-documents", "documents"):
+        import json
+        from . import documents
+
+        try:
+            result = (documents.read(conn, args.photos, args.workers) if args.cmd == "read-documents"
+                      else documents.report(conn, args.photo))
+        except (ValueError, LookupError) as e:
+            ap.error(str(e))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.cmd == "describe":
         import json
         from .descriptions import describe

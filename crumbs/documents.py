@@ -1,12 +1,13 @@
 """Typed readings of selected travel documents. No inference of purchases or boarding."""
 
 from datetime import date, datetime
+import json
 import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import model_endpoints
+from . import model_batch, model_endpoints
 from .images import model_image
 
 ALGO = "document-v1(printed-date,typed-fields)"
@@ -107,3 +108,33 @@ PROMPT = (
 def read_one(path, *, target):
     content = model_endpoints.read_image_json(target, model_image(path, target), PROMPT, 560, Reading.model_json_schema())
     return Reading.model_validate_json(content).fields()
+
+
+def active_key():
+    target = model_endpoints.endpoint("vision")
+    return target.storage_model, target.checkpoint, ALGO
+
+
+def read(conn, values, workers=2):
+    ids = model_batch.selection(values)
+    return model_batch.read_selected(conn, ids, workers, stage="read-documents", algo=ALGO, reader=read_one)
+
+
+def report(conn, photo=None):
+    """Only the explicitly selected photo's private details reach the terminal."""
+    from .status import _display_name
+
+    model, checkpoint, algo = key = active_key()
+    result = {"model": _display_name(model), "checkpoint": _display_name(checkpoint), "version": algo}
+    if photo is None:
+        kinds = dict(conn.execute("""
+            SELECT coalesce(json_extract(data_json,'$.kind'),'unknown'),count(*) FROM photo_documents
+            WHERE model=? AND checkpoint=? AND created_by=? GROUP BY 1 ORDER BY 1""", key))
+        return {**result, "readings": sum(kinds.values()), "kinds": kinds}
+    if not 0 < photo < 2**63:
+        raise ValueError("Expected a positive photo ID")
+    row = conn.execute("""SELECT data_json,provenance FROM photo_documents
+        WHERE media_id=? AND model=? AND checkpoint=? AND created_by=?""", (photo, *key)).fetchone()
+    if not row:
+        raise LookupError("No saved document reading for this photo and vision model.")
+    return {**result, "media_id": photo, "provenance": row["provenance"], "fields": json.loads(row["data_json"])}

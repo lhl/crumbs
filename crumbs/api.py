@@ -29,6 +29,7 @@ section 8). Design rules from the bridge sketch:
 import hmac
 import ipaddress
 import json
+import math
 import os
 import re
 import sys
@@ -44,10 +45,32 @@ from .places import haversine_m, nearby as places_nearby, search_name
 
 
 def _tier_of(q) -> int:
-    try:
-        return max(0, min(2, int(q.get("tier", ["1"])[0])))
-    except ValueError:
-        return 1
+    values = q.get("tier", ["1"])
+    if len(values) != 1 or values[0] not in ("0", "1", "2"):
+        raise ValueError("invalid privacy tier")
+    return int(values[0])
+
+
+def _coordinates(q):
+    lat, lon = float(q["lat"][0]), float(q["lon"][0])
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("coordinates out of range")
+    return lat, lon
+
+
+def _positive(q, name, default):
+    value = int(q.get(name, [str(default)])[0])
+    if value < 1 or value > 2**31 - 1:
+        raise ValueError("invalid positive integer")
+    return value
+
+
+def _place_row(place, tier):
+    if tier >= 2:
+        return place
+    keep = ("id", "name", "kind", "cuisine", "source", "provenance", "sector", "distance_m")
+    return {k: place[k] for k in keep if k in place} | {
+        "lat": _round(place["lat"], tier), "lon": _round(place["lon"], tier)}
 
 
 def _round(coord, tier):
@@ -82,7 +105,8 @@ def _for_agent(out: dict) -> dict:
     """Keep an external agent's context small: no tool trace, at most AGENT_MAX_RESULTS cards.
     The owner token still gets the full response."""
     out = dict(out)
-    out["results"] = out.get("results", [])[:AGENT_MAX_RESULTS]
+    out["results"] = [{key: value for key, value in card.items() if key != "review"}
+                      for card in out.get("results", [])[:AGENT_MAX_RESULTS]]
     if isinstance(out.get("agent"), dict):
         a = out["agent"]
         out["agent"] = {k: a.get(k) for k in ("used", "latency_s", "error")} | {
@@ -128,18 +152,9 @@ def make_handler(conn):
                 return "owner"  # localhost dev: no tokens configured
             if token and hmac.compare_digest(supplied, f"Bearer {token}".encode()):
                 return "owner"
-            self._log_rejected(supplied.decode(errors="replace"))
+            # A malformed authorization header, path or query can itself be private.
+            print(f"{datetime.now().isoformat(timespec='seconds')} {self.command} auth rejected", file=sys.stderr)
             return None
-
-        def _log_rejected(self, header):
-            """One stderr line per rejected credential, without any token characters:
-            scheme, value length, and whether it is a platform placeholder ('word:...')."""
-            scheme, _, value = header.partition(" ")
-            m = re.match(r"([A-Za-z]{2,12}):", value)
-            kind = f"placeholder '{m.group(1)}:'" if m else ("empty" if not value else "unrecognized token")
-            sys.stderr.write(f"{datetime.now().isoformat(timespec='seconds')} auth rejected from {self.client_address[0]} "
-                             f"{self.command} {urlparse(self.path).path}: scheme={scheme or '-'} len={len(value)} {kind}\n")
-            sys.stderr.flush()
 
         def _authed(self):
             return self._role() is not None
@@ -155,7 +170,7 @@ def make_handler(conn):
 
         def do_GET(self):
             u = urlparse(self.path)
-            q = parse_qs(u.query)
+            q = parse_qs(u.query, keep_blank_values=True)
             path = u.path.rstrip("/")
             if not self._guard():
                 return
@@ -170,24 +185,30 @@ def make_handler(conn):
                 return self._bytes(doc.read_bytes(), AGENT_DOCS[path][1])
             if not self._authed():
                 return self._json({"error": "unauthorized"}, 401)
-            tier = _tier_of(q)
-            if self._role() == "agent":
-                tier = min(tier, 1)  # an external agent never gets exact coordinates or file paths
             try:
+                tier = _tier_of(q)
+                if self._role() == "agent":
+                    tier = min(tier, 1)
+                if tier == 0 and path not in ("/v1/search", "/v1/nearby", "/v1/visits", "/v1/places", "/v1/anchor"):
+                    return self._json({"error": "aggregate results unavailable for this route"}, 403)
                 if path == "/v1/search":
                     return self._json(self._search(q, tier))
                 if path == "/v1/nearby":
                     return self._json(self._nearby(q, tier))
                 if path == "/v1/visits":
                     return self._json(self._visits(q, tier))
-                if path.startswith("/v1/visit/"):
+                if re.fullmatch(r"/v1/visit/\d+", path):
                     return self._json(self._visit(int(path.split("/")[3]), tier))
                 if path == "/v1/map":
                     if self._role() == "agent":
                         return self._json({"error": "map data has exact coordinates; owner token only"}, 403)
                     return self._bytes(self._map(), "application/json")
                 if path == "/v1/places":
-                    return self._json({"places": search_name(conn, q.get("q", [""])[0])})
+                    name = q.get("q", [""])[0]
+                    if tier == 0:
+                        total = conn.execute("SELECT count(*) FROM places WHERE name LIKE ?", (f"%{name}%",)).fetchone()[0]
+                        return self._json({"count": total})
+                    return self._json({"places": [_place_row(p, tier) for p in search_name(conn, name)]})
                 if path == "/v1/anchor":
                     return self._json(self._anchor(q, tier))
                 similar = re.fullmatch(r"/v1/media/(\d+)/similar", path)
@@ -202,7 +223,7 @@ def make_handler(conn):
                         return self._json({"error": str(e)}, 404)
                     except (ValueError, OverflowError) as e:
                         return self._json({"error": str(e)}, 400)
-                if path.startswith("/v1/media/") and path.endswith("/preview"):
+                if re.fullmatch(r"/v1/media/\d+/preview", path):
                     return self._preview(int(path.split("/")[3]), q.get("size", ["small"])[0])
                 if path == "/v1/lodging":
                     if self._role() != "owner":
@@ -228,16 +249,18 @@ def make_handler(conn):
 
                     return self._json(inbox(conn))
                 if path == "/v1/review":
+                    if self._role() != "owner":
+                        return self._json({"error": "owner only"}, 403)
                     from .review import open_questions
 
-                    return self._json({"questions": open_questions(conn, limit=min(int(q.get("limit", ["20"])[0]), 100))})
+                    return self._json({"questions": open_questions(conn, limit=min(_positive(q, "limit", 20), 100))})
                 if path == "/v1/ask":
                     from .ask import ask as ask_engine
 
-                    near_current = q.get("near", [""])[0] == "current" and "lat" not in q
+                    supplied = "lat" in q or "lon" in q
+                    near_current = q.get("near", [""])[0] == "current" and not supplied
                     here = current.latest(conn) if near_current else None
-                    lat = float(q["lat"][0]) if "lat" in q else (here["lat"] if here else None)
-                    lon = float(q["lon"][0]) if "lon" in q else (here["lon"] if here else None)
+                    lat, lon = _coordinates(q) if supplied else ((here["lat"], here["lon"]) if here else (None, None))
                     if q.get("agent", ["0"])[0] in ("1", "true"):
                         from .agent import run_agent
 
@@ -250,8 +273,11 @@ def make_handler(conn):
                         out = _for_agent(out)
                     return self._json(out)
                 return self._json({"error": "not found"}, 404)
+            except (KeyError, ValueError, OverflowError):
+                return self._json({"error": "invalid request parameters"}, 400)
             except Exception as e:
-                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                print(f"GET handler failed ({type(e).__name__})", file=sys.stderr)
+                return self._json({"error": "request failed"}, 500)
 
         def _bytes(self, body, ctype, code=200):
             self.send_response(code)
@@ -274,25 +300,38 @@ def make_handler(conn):
             if not netguard.is_json(self.headers):
                 return self._json({"error": "writes must be sent as application/json"}, 415)
             try:
-                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-            except ValueError:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length < 0 or length > 65536:
+                    return self._json({"error": "invalid JSON body size"}, 413)
+                data = json.loads(self.rfile.read(length) or b"{}")
+            except (ValueError, RecursionError):
                 return self._json({"error": "body must be JSON"}, 400)
             if not isinstance(data, dict):
                 return self._json({"error": "body must be a JSON object"}, 400)
             if path == "/v1/current":
                 try:
+                    if any(isinstance(data[k], bool) for k in ("lat", "lon")):
+                        raise ValueError
                     lat, lon = float(data["lat"]), float(data["lon"])
-                except (KeyError, TypeError, ValueError):
+                except (KeyError, TypeError, ValueError, OverflowError):
                     return self._json({"error": "lat and lon must be numbers"}, 400)
                 if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                     return self._json({"error": "lat/lon out of range"}, 400)
                 acc = data.get("accuracy_m")
-                acc = float(acc) if isinstance(acc, (int, float)) and acc >= 0 else None
+                if acc is not None:
+                    try:
+                        if type(acc) not in (int, float) or not math.isfinite(acc) or acc < 0:
+                            raise ValueError
+                        acc = float(acc)
+                    except (ValueError, OverflowError):
+                        return self._json({"error": "invalid location accuracy"}, 400)
                 at = current.record(conn, lat, lon, acc)
                 return self._json({"ok": True, "current_set": True, "as_of": at})
             if path.startswith("/v1/review/"):
                 try:
-                    qid = int(path.split("/")[3])
+                    qid = int(path.removeprefix("/v1/review/"))
+                    if not 0 < qid < 2**63:
+                        raise ValueError
                 except ValueError:
                     return self._json({"error": "bad question id"}, 400)
                 from .review import answer_question
@@ -347,7 +386,7 @@ def make_handler(conn):
         def _search(self, q, tier):
             text = q.get("q", [""])[0]
             cat = q.get("category", [None])[0]
-            limit = min(int(q.get("limit", ["20"])[0]), 100)
+            limit = min(_positive(q, "limit", 20), 100)
             rows = conn.execute(
                 """SELECT m.id, m.rel_path, m.captured_local AS captured_at, m.gps_lat, m.gps_lon,
                           json_extract(c.labels_json, '$.category') AS category,
@@ -357,19 +396,21 @@ def make_handler(conn):
                    LEFT JOIN current_classification c ON c.media_id = m.id
                    LEFT JOIN current_extraction e ON e.media_id = m.id
                    ORDER BY m.captured_local"""
-            ).fetchall()
-            out = []
+            )
+            out, total = [], 0
             for r in rows:
                 if cat and r["category"] != cat:
                     continue
                 if text:
-                    hay = " ".join(filter(None, [r["rel_path"], r["extraction"] or ""])).lower()
+                    hay = " ".join(filter(None, [r["rel_path"] if tier >= 2 else "", r["extraction"]])).lower()
                     if text.lower() not in hay:
                         continue
-                out.append(_media_row(r, tier))
-            if tier == 0:
-                return {"count": len(out)}
-            return {"results": out[:limit]}
+                total += 1
+                if tier:
+                    out.append(_media_row(r, tier))
+                    if len(out) == limit:
+                        break
+            return {"results": out} if tier else {"count": total}
 
         def _nearby(self, q, tier):
             near = q.get("near", [""])[0]
@@ -377,15 +418,17 @@ def make_handler(conn):
                 here = current.latest(conn)
                 if here is None:
                     return {"error": "current location not set (owner device posts /v1/current)"}
-                lat, lon = here["lat"], here["lon"]
+                # Distance fields should not disclose more precision than the center.
+                lat, lon = _round(here["lat"], tier), _round(here["lon"], tier)
             else:
-                lat, lon = float(q["lat"][0]), float(q["lon"][0])
-            radius = int(q.get("radius_m", ["1000"])[0])
+                lat, lon = _coordinates(q)
+            if lat is None or lon is None:
+                return {"error": "current location unavailable"}
+            radius = _positive(q, "radius_m", 1000)
             places = places_nearby(conn, lat, lon, radius, q.get("kind", [None])[0])
             if tier == 0:
                 return {"count": len(places)}
-            for p in places:
-                p["lat"], p["lon"] = _round(p["lat"], tier), _round(p["lon"], tier)
+            places = [_place_row(p, tier) for p in places]
             here = _location_age(conn) if near == "current" else None
             return {"places": places, "current_location_at": here["as_of"] if here else None,
                     "current_location": here}
@@ -395,9 +438,9 @@ def make_handler(conn):
             rows = conn.execute("SELECT * FROM visits ORDER BY started_at").fetchall()
             out = []
             for v in rows:
-                if frm and v["ended_at"] < frm:
+                if frm and (not v["ended_at"] or v["ended_at"][:len(frm)] < frm):
                     continue
-                if to and v["started_at"] > to:
+                if to and (not v["started_at"] or v["started_at"][:len(to)] > to):
                     continue
                 d = dict(v)
                 d["center_lat"], d["center_lon"] = _round(d["center_lat"], tier), _round(d["center_lon"], tier)
@@ -432,7 +475,7 @@ def make_handler(conn):
             in the window whose center is within radius of the anchor, each
             with its candidate restaurants and photo categories."""
             name = q.get("name", [""])[0]
-            radius = int(q.get("radius_m", ["1500"])[0])
+            radius = _positive(q, "radius_m", 1500)
             if name:
                 hits = search_name(conn, name)
                 if not hits:
@@ -440,11 +483,13 @@ def make_handler(conn):
                 anchor = hits[0]
                 lat, lon = anchor["lat"], anchor["lon"]
             else:
-                lat, lon = float(q["lat"][0]), float(q["lon"][0])
+                lat, lon = _coordinates(q)
                 anchor = {"name": "coordinate anchor", "lat": lat, "lon": lon}
             frm, to = q.get("from", ["0000"])[0], q.get("to", ["9999"])[0]
             visits = []
             for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL ORDER BY started_at"):
+                if not v["started_at"] or not v["ended_at"]:
+                    continue
                 if not (frm <= v["started_at"][:10] and v["ended_at"][:10] <= to):
                     continue
                 d = haversine_m(lat, lon, v["center_lat"], v["center_lon"])
@@ -459,11 +504,13 @@ def make_handler(conn):
                        FROM visit_media vm JOIN current_classification c ON c.media_id = vm.media_id
                        WHERE vm.visit_id = ? GROUP BY cat""", (v["id"],)).fetchall()
                 visits.append({"visit_id": v["id"], "started_at": v["started_at"], "ended_at": v["ended_at"],
-                               "distance_to_anchor_m": round(d), "photo_count": v["photo_count"],
+                               "distance_to_anchor_m": round(d) if tier == 2 else round(d, -3), "photo_count": v["photo_count"],
                                "categories": {r["cat"]: r["n"] for r in cats},
                                "candidates": [dict(c) for c in cands]})
-            return {"anchor": anchor, "radius_m": radius, "window": [frm, to],
-                    "visits": visits if tier > 0 else [], "visit_count": len(visits)}
+            if tier == 0:
+                return {"visit_count": len(visits)}
+            return {"anchor": _place_row(anchor, tier), "radius_m": radius, "window": [frm, to],
+                    "visits": visits, "visit_count": len(visits)}
 
     return Handler
 

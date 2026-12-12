@@ -98,5 +98,5 @@ Fetch one only when the owner asks to see the photo, and show it only to the own
 
 - Writes are refused (HTTP 403). The owner answers Crumbs' review questions ("Was this
   X?") in the Crumbs app, not through you.
-- One request at a time: the local server is single-threaded, so a running `agent=1`
-  question delays other calls. Do not fire calls in parallel.
+- Review questions, map and history exports, and lodging details require owner access.
+- The server handles requests on separate threads. Model calls can still be slow.

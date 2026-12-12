@@ -85,7 +85,8 @@ class TokenlessApiGuardTests(unittest.TestCase):
         self.assertEqual(r.status, 415)
 
     def test_current_location_is_validated(self):
-        for body in (b"{}", b'{"lat": "x", "lon": 2}', b'{"lat": 91, "lon": 2}', b"[1, 2]"):
+        for body in (b"{}", b'{"lat": true, "lon": 2}', b'{"lat": 1, "lon": 2, "accuracy_m": -1}',
+                     b'{"lat": "x", "lon": 2}', b'{"lat": 91, "lon": 2}', b"[1, 2]"):
             with self.subTest(body=body):
                 r, _ = self.srv.request("POST", "/v1/current", {"Content-Type": "application/json"}, body)
                 self.assertEqual(r.status, 400)

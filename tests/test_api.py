@@ -207,7 +207,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(agent["lat"], 35.01)  # rounded: tier capped at 1
             self.assertNotIn("rel_path", agent)
             with patch("crumbs.agent.run_agent", return_value={
-                    "status": "answered", "answer": "synthetic", "results": [{"visit_id": i} for i in range(15)],
+                    "status": "answered", "answer": "synthetic", "results": [{"visit_id": i, "review": {}} for i in range(15)],
                     "agent": {"used": True, "latency_s": 1.0, "error": None,
                               "trace": [{"step": "tool", "tool": "search_dishes"}, {"step": "answer"}]}}):
                 a = get("/v1/ask?q=synthetic&agent=1&near=current", "synthetic-agent")
@@ -215,6 +215,8 @@ class ApiTests(unittest.TestCase):
             self.assertEqual((len(a["results"]), a["agent"]), (10, {"used": True, "latency_s": 1.0, "error": None, "lookups": 1}))
             self.assertEqual(a["current_location"], {"as_of": None, "age_s": None})  # phone never posted
             self.assertEqual((len(o["results"]), len(o["agent"]["trace"])), (15, 2))
+            self.assertNotIn("review", a["results"][0])
+            self.assertIn("review", o["results"][0])
             self.assertEqual(get("/v1/history", "synthetic-owner")["places"], [])
             for path in ("/v1/review/inbox", "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
                          "/v1/lodging"):
@@ -280,6 +282,67 @@ class ApiTests(unittest.TestCase):
         self.assertIn("CRUMBS_API_TOKEN is required", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         self.assertFalse((self.root / "cli.db").exists())
+
+
+class PrivacyTierTests(unittest.TestCase):
+    """Exercise authenticated requests through the actual HTTP handlers."""
+
+    def setUp(self):
+        from test_netguard import _conn, _Server
+
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        c = _conn(Path(root) / "fixture.db")
+        self.addCleanup(c.close)
+        with c:
+            c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES ('photos','fixture','fixture')")
+            c.execute("INSERT INTO media_items(content_hash,source_path,rel_path,import_id) "
+                      "VALUES ('synthetic','fixture','private-file.jpg',1)")
+            c.execute("INSERT INTO places(external_id,name,kind,lat,lon,source) "
+                      "VALUES ('external-example','Fixture','cafe',35.011634,135.768134,'fixture')")
+            c.execute("INSERT INTO visits(started_at,ended_at,center_lat,center_lon,created_by) "
+                      "VALUES ('2025-01-01 20:00:00','2025-01-01 21:00:00',35.011634,135.768134,'fixture')")
+            c.execute("INSERT INTO visits(center_lat,center_lon,created_by) VALUES (35,135,'fixture')")
+        with patch.dict(os.environ, CRUMBS_API_TOKEN="owner", CRUMBS_AGENT_TOKEN="agent"):
+            self.srv = _Server(api.make_handler(c))
+        self.addCleanup(self.srv.close)
+
+    def get(self, path, token="agent", status=200):
+        r, body = self.srv.request("GET", path, {"Authorization": "Bearer " + token})
+        self.assertEqual(r.status, status, (path, body))
+        return json.loads(body)
+
+    def test_places_and_named_anchors_obey_role_and_tier(self):
+        for path, key in (("/v1/places?q=Fixture", "places"), ("/v1/nearby?lat=35.01&lon=135.77", "places"),
+                          ("/v1/anchor?name=Fixture", "anchor")):
+            with self.subTest(path=path):
+                for token, tier in (("agent", 2), ("owner", 1), ("owner", 2)):
+                    item = self.get(f"{path}&tier={tier}", token)[key]
+                    item = item[0] if isinstance(item, list) else item
+                    if token == "owner" and tier == 2:
+                        self.assertEqual(item["lat"], 35.011634)
+                    else:
+                        self.assertEqual((item["lat"], item["lon"]), (35.01, 135.77))
+                        self.assertNotIn("external_id", item)
+                only_count = self.get(path + "&tier=0")
+                self.assertEqual(only_count, {"visit_count" if key == "anchor" else "count": 1})
+        self.assertEqual(self.get("/v1/visits?to=2025-01-01&tier=0"), {"count": 1})
+
+    def test_no_details_or_path_matches_when_redacted(self):
+        for route in ("/v1/review", "/v1/ask", "/v1/visit/1", "/v1/media/1/preview", "/v1/map"):
+            self.get(route + "?tier=0", "owner", 403)
+        self.get("/v1/review", "agent", 403)
+        self.assertEqual(self.get("/v1/search?q=private-file&tier=2"), {"results": []})
+        self.assertEqual(len(self.get("/v1/search?q=private-file&tier=2", "owner")["results"]), 1)
+
+    def test_bad_parameters_and_failures_never_echo_sensitive_input(self):
+        for path in ("search?tier=", "visits?tier=0&tier=1", "search?limit=-1", "ask?lat=1",
+                     "nearby?lat=nan&lon=12", "anchor?radius_m=0", "anchor?lat=private"):
+            self.assertEqual(self.get("/v1/" + path, status=400), {"error": "invalid request parameters"})
+        with patch.object(api, "search_name", side_effect=RuntimeError("private")):
+            self.assertEqual(self.get("/v1/places", status=500), {"error": "request failed"})
+        with patch("sys.stderr") as log:
+            self.srv.request("GET", "/v1/private", {"Authorization": "private"})
+            self.assertNotIn("private", str(log.write.call_args_list))
 
 
 if __name__ == "__main__":

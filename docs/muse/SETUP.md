@@ -23,20 +23,21 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # run twice
 - `CRUMBS_AGENT_TOKEN`: the Muse token. It is read-only and capped at privacy tier 1
   (coordinates rounded to about 1 km, file names stripped).
 
-Put both in the Crumbs machine's `.env` or environment, never in git.
+Set both variables in the server environment. If stored in an ignored `.env`, use a trusted launcher that loads them. The API does not load these tokens from a file. Keep credentials out of shell history and git.
+
+The agent can read named places, approximate locations, evidence cards and stripped photo previews. Image pixels and text may still identify people or places. Treat this as access to private records. At tier 1, nearby searches using the device position start at a rounded center. Searches of photo file names require owner access at tier 2. Tier 0 gives counts on search, visits, places, nearby and anchor routes. Detail routes reject tier 0.
 
 ## 3. Run Crumbs on the tailnet address
 
 ```bash
-CRUMBS_API_TOKEN=... CRUMBS_AGENT_TOKEN=... crumbs serve --host <tailnet IP of this machine>
+crumbs serve --host <tailnet IP of this machine>
 ```
 
 This can run alongside a token-free `crumbs serve` on 127.0.0.1 for the local PWA: the two
 bind different addresses and read the same database.
 
-If the agent platform injects credentials only on HTTPS requests (Muse does: on plain HTTP
-the request arrives with its placeholder instead of the token, logged by Crumbs as
-`placeholder '…:'`), put Tailscale Serve in front. It stays tailnet-only, with a valid certificate:
+If the agent platform injects credentials only on HTTPS requests, put Tailscale Serve in front.
+The API logs authentication failures without request paths, client addresses or authorization headers. It stays tailnet-only, with a valid certificate:
 
 ```bash
 sudo tailscale serve --bg --https=8443 http://<tailnet IP of this machine>:8770

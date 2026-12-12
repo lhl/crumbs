@@ -44,6 +44,12 @@ def calendar(conn, args):
     return import_calendar(conn, args.path.expanduser())
 
 
+def mail(conn, args):
+    from ..msgvault import import_mail
+
+    return import_mail(conn, args.path, args.rules, dry_run=args.dry_run)
+
+
 def flighty(conn, args):
     from ..flighty import import_flighty
 

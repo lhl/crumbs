@@ -99,7 +99,7 @@ Full numbers, engines and caveats are in [MODELS.md](MODELS.md).
 | Guide | Contents |
 |---|---|
 | [Processing](docs/pipeline.md) · [Development](docs/development.md) | Incremental runs, dependencies and tests |
-| [Foursquare](docs/foursquare.md) · [Itineraries](docs/itineraries.md) · [Places](docs/offline-places.md) | Source setup, provenance, limitations and evaluation |
+| [Foursquare](docs/foursquare.md) · [Itineraries](docs/itineraries.md) · [Booking mail](docs/msgvault.md) · [Places](docs/offline-places.md) | Source setup, provenance, limitations and evaluation |
 | [Web app](web/README.md) · [History](docs/history.md) · [Muse](docs/muse/SETUP.md) | Exploring evidence and connecting an agent |
 | [Endpoints](docs/model-endpoints.md) · [Saved SAM regions](docs/regions.md) · [Model measurements](MODELS.md) | Local and hosted roles, scoring, engines and benchmarks |
 | [Audit and roadmap](docs/AUDIT.md) · [Worklog](worklog/) | Current priorities and validated changes |

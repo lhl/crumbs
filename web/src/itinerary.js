@@ -5,6 +5,7 @@ import { apiFetch, setImg } from './api.js';
 const labels = {
   flight: 'Flight', lodging_in: 'Hotel check-in', lodging_out: 'Hotel checkout',
   car_pickup: 'Car pickup', car_dropoff: 'Car return', event: 'Calendar event',
+  lodging: 'Lodging reservation', train: 'Train', ticket: 'Event ticket', restaurant: 'Table reservation',
 };
 
 function flightClock(item, dateOnly) {
@@ -47,10 +48,11 @@ export function drawPlans(container, entries, esc) {
     const label = item.kind === 'flight'
       ? `${item.flight_number} · ${item.origin} → ${item.destination}` : (item.name || '');
     const timing = { timed: 'with UTC offset', floating: 'time zone unknown', date: 'all day · end date excluded' };
-    const provider = item.provider === 'calendar' ? 'iCalendar' : item.provider;
+    const provider = { calendar: 'iCalendar', msgvault: 'Booking email', tripit: 'TripIt' }[item.provider] || item.provider;
+    const note = item.provider === 'msgvault' ? ' · attendance unverified' : '';
     row.innerHTML = `<b>${esc(labels[item.kind] || item.kind)}${label ? ' · ' + esc(label) : ''}</b>
         <div>${esc(item.starts_at)}${item.ends_at ? ' → ' + esc(item.ends_at) : ''}</div>
-        <small>Plan · ${esc(provider)} · ${esc(item.status)} · ${esc(timing[item.time_kind])}</small>`;
+        <small>Plan · ${esc(provider)} · ${esc(item.status)} · ${esc(timing[item.time_kind])}${note}</small>`;
     container.append(row);
   }
 }

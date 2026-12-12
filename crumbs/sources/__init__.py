@@ -31,6 +31,12 @@ def _sync(parser):
     parser.add_argument("--full", action="store_true", help="revisit older pages to capture edits")
 
 
+def _mail(parser):
+    _file(parser)
+    parser.add_argument("rules", type=Path, help="local JSON list of sender domains and subject phrases")
+    parser.add_argument("--dry-run", action="store_true", help="preview counts without saving reservation plans")
+
+
 def _places(parser):
     parser.add_argument("paths", nargs="+")
     parser.add_argument("--covered-cells", help="CSV of fully covered grid cells (i,j), including empty cells")
@@ -87,6 +93,10 @@ SOURCES = (
     )),
     Source("calendar", "Calendar", "Active calendar events", "itinerary_events WHERE provider='calendar'", ("calendar",), (
         Reader("import-calendar", "read single events and private titles from a local iCalendar file", readers.calendar),
+    )),
+    Source("msgvault", "Booking email", "Active structured reservation plans",
+           "itinerary_events WHERE provider='msgvault'", ("msgvault",), (
+        Reader("import-msgvault", "read selected structured bookings from a local msgvault database", readers.mail, _mail),
     )),
     Source("flighty", "Flighty", "Flight records, including cancellations", "flights", ("flighty",), (
         Reader("import-flighty", "read a local Flighty flight history CSV", readers.flighty),

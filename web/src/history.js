@@ -158,8 +158,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (section === 'videos') return videoBrowser({ content, tools, status, more, read, esc, showPhoto });
     if (section === 'plans') {
       status.textContent = index.plans.length
-        ? `${count(index.plans.length, 'event')} · Calendar plans and flight records. Attendance is unverified.`
-        : 'No plans yet. Import an iCalendar file, TripIt calendar or Flighty CSV.';
+        ? `${count(index.plans.length, 'event')} · Plans, reservations and flight records. Attendance is unverified.`
+        : 'No plans yet. Import a calendar, Flighty CSV or selected booking emails.';
       documentBrowser(content, showPhoto);
       drawPlans(content, [...index.plans].reverse(), esc);
       return;

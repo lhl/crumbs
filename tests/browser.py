@@ -1,5 +1,5 @@
 """Run after npm run build with Playwright and Chromium. Only synthetic data."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,7 +17,7 @@ from asgi_server import live_api
 from crumbs.images import MAGICK
 from crumbs.timeutil import utc_ms
 from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
-from crumbs import documents, itinerary, videos
+from crumbs import documents, itinerary, msgvault, videos
 from scripts.make_fixture import _video
 from test_calendars import meeting
 from test_itinerary import calendar
@@ -27,6 +27,7 @@ from test_flighty import flight, write_csv
 from test_foursquare import checkin
 from test_history import add_trip
 from test_lodging import add_night
+from test_msgvault import booking, html, send, vault
 from test_place_links import attribute, source
 from test_similarity import add_vectors, put
 
@@ -76,6 +77,12 @@ def main(root):
     schedule = root / "calendar.ics"
     schedule.write_text(calendar(meeting("craft", "Paper <kite> workshop")))
     itinerary.import_calendar(conn, schedule)
+    local_mail = root / "messages.db"
+    with closing(vault(local_mail)) as sample:
+        send(sample, 1, html(booking()))
+    rules = root / "rules.json"
+    rules.write_text(json.dumps([{"domain": "reservations.example.invalid", "subject": "booking confirmed"}]))
+    msgvault.import_mail(conn, local_mail, rules)
     add_checkin(conn, key="before", name="Former Lodge", venue="old-id", when="2012-01-01 02:00:00")
     add_checkin(conn, key="before", name="Prior Inn", when="2012-01-01 02:00:00")
     for i in range(40):
@@ -224,7 +231,11 @@ def main(root):
         expect(page.locator(".stay-review summary")).to_contain_text("You confirmed · Fictional Cottage")
         expect(page.locator(".leg-list button")).to_contain_text("1 confirmed")
         page.locator("[data-section=plans]").click()
-        expect(page.locator("#history .plan")).to_have_count(5)
+        expect(page.locator("#history .plan")).to_have_count(6)
+        reservation = page.locator(".plan").filter(has_text="Blue Kite Inn")
+        expect(reservation).to_contain_text("Booking email · confirmed")
+        expect(reservation).to_contain_text("attendance unverified")
+        expect(reservation).not_to_contain_text("omit-")
         expect(page.locator("#history-content")).to_contain_text("Calendar event · Paper <kite> workshop")
         expect(page.locator("#history-content")).to_contain_text("Plan · iCalendar")
         expect(page.locator("#history-content kite")).to_have_count(0)
@@ -270,6 +281,7 @@ def main(root):
             page.locator("[data-section=days]").click()
             page.get_by_label("Month", exact=True).select_option("2025-03")
             page.locator("[data-day='2025-03-01'] .day-videos").click()
+            expect(page.locator(".day-events")).to_contain_text("Lodging reservation · Blue Kite Inn")
             expect(video).to_contain_text("View 4 private keyframes")
             assert [r.split("/frames/")[1] for r in requests if "/frames/" in r] == ["0", "3000"]
             expect(video).to_contain_text("Open paired photo 1")

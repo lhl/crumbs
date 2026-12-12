@@ -577,7 +577,8 @@ def m30_source_events(conn, extra_sources=""):
         UNION ALL
         SELECT provider,id,import_id,kind,substr(starts_at,1,10),
                CASE WHEN time_kind!='date' THEN starts_at END,starts_utc,
-               CASE WHEN time_kind='date' THEN 'day' ELSE 'second' END,'calendar',time_kind,'plan'
+               CASE WHEN time_kind='date' THEN 'day' ELSE 'second' END,
+               CASE WHEN provider='msgvault' THEN 'reservation' ELSE 'calendar' END,time_kind,'plan'
           FROM itinerary_events
         UNION ALL
         SELECT 'flighty',id,import_id,'flight',departure_day,NULL,NULL,'day','departure-day',NULL,'flight-record'
@@ -868,12 +869,16 @@ def m48_video_frames(conn):
     );
     DROP VIEW source_events
     """)
+    _events_with_videos(conn)
+    _track_revisions(conn, "videos", "video_frames")
+
+
+def _events_with_videos(conn):
     m30_source_events(conn, """
         UNION ALL
         SELECT 'videos',id,import_id,'video',substr(captured_local,1,10),
                CASE WHEN precision='second' THEN captured_local END,captured_utc,precision,time_source,
                CASE WHEN offset_min IS NOT NULL THEN 'recorded-offset' END,'observation' FROM videos""")
-    _track_revisions(conn, "videos", "video_frames")
 
 
 def m49_live_photos(conn):
@@ -893,6 +898,20 @@ def m49_live_photos(conn):
           AND NOT EXISTS (SELECT 1 FROM videos m WHERE m.asset_key=v.asset_key AND m.id!=v.id)
     """)
     _track_revisions(conn, "photo_asset_keys")
+
+
+def m50_mail_references(conn):
+    """Private links to structured booking messages. No raw mail in this archive."""
+    _script(conn, """
+    CREATE TABLE mail_references (
+        plan_id INTEGER PRIMARY KEY REFERENCES itinerary_observations(id) ON DELETE CASCADE,
+        vault_key TEXT NOT NULL, message_id INTEGER NOT NULL,
+        rule_number INTEGER NOT NULL, rule_key TEXT NOT NULL
+    );
+    DROP VIEW source_events
+    """)
+    _events_with_videos(conn)
+    _track_revisions(conn, "mail_references")
 
 
 MIGRATIONS = [
@@ -944,6 +963,7 @@ MIGRATIONS = [
     (47, "photo-anchored trip boundaries", m47_trip_boundaries),
     (48, "local video records and keyframes", m48_video_frames),
     (49, "unique Live Photo resource matches", m49_live_photos),
+    (50, "private msgvault plan references", m50_mail_references),
 ]
 
 

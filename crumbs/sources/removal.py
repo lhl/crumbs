@@ -11,6 +11,7 @@ OWNERS = {
     "flighty": {"flight_versions"},
     "tripit": {"plan_versions"},
     "calendar": {"plan_versions"},
+    "msgvault": {"plan_versions"},
     "sam": {"scans", "boxes"},
     "photo-locations": {"alternate_paths"},
     "wanderings": {"gps_points"},
@@ -115,7 +116,7 @@ def _replacement_versions(conn, kind, batch_id):
             AND EXISTS (SELECT 1 FROM region_scans b JOIN regions r ON b.id=r.scan_id
                         WHERE a.media_id=b.media_id AND a.model=b.model AND r.prompt=x.prompt
                         AND a.import_id!=b.import_id)""", batch_id)
-    if kind in ("tripit", "calendar"):
+    if kind in ("tripit", "calendar", "msgvault"):
         return _count(conn, """itinerary_latest a WHERE a.import_id=? AND EXISTS (
             SELECT 1 FROM itinerary_observations b WHERE b.event_key=a.event_key AND b.provider=a.provider
             AND b.import_id!=a.import_id)""", batch_id)
@@ -146,7 +147,7 @@ def _plan(conn, batch_id):
                                              "WHERE v.import_id=?", batch_id)
     elif kind in ("osm-extract", "overture"):
         directory_removal.preview(conn, kind, batch, effects, blockers)
-    elif kind in ("tripit", "calendar", "flighty", "sam"):
+    elif kind in ("tripit", "calendar", "msgvault", "flighty", "sam"):
         effects["current_replacements"] = _replacement_versions(conn, kind, batch_id)
     report = {"batch": batch, "effects": effects, "blocked": blockers}
     if not blockers:
@@ -177,6 +178,9 @@ def _delete(conn, kind, plan):
         conn.execute("DELETE FROM regions WHERE scan_id IN (SELECT id FROM region_scans WHERE import_id=?)", args)
     if kind == "videos":
         conn.execute("DELETE FROM video_frames WHERE video_id IN (SELECT id FROM videos WHERE import_id=?)", args)
+    if kind == "msgvault":
+        conn.execute("""DELETE FROM mail_references WHERE plan_id IN
+                        (SELECT id FROM itinerary_observations WHERE import_id=?)""", args)
     if kind == "photos" and plan["batch"]["retained"].get("photos"):
         # Release stop membership and derived questions before removing the
         # media. The regroup below runs under this same transaction.

@@ -29,7 +29,7 @@ class FixtureTests(TestCase):
             counts = {src["key"]: src["records"] for src in sources.inventory(c)}
             video_count = int(bool(shutil.which("ffmpeg") and shutil.which("ffprobe")))
             self.assertEqual(counts, {"photos": 4, "videos": video_count, "sam": 3, "wanderings": 32, "device": 0, "places": 3,
-                                      "foursquare": 3, "tripit": 2, "flighty": 1, "calendar": 1})
+                                      "foursquare": 3, "tripit": 2, "flighty": 1, "calendar": 1, "msgvault": 0})
             self.assertEqual(pipeline.run(c, inference=False), {})
             self.assertEqual(pipeline.status(c)["pending"]["classify"], 4)
             check = checkins.timeline(c, {"directory": ["linked"]})

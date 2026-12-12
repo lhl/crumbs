@@ -166,15 +166,19 @@ def _import(conn, path, provider, title):
                 changed += 1
             else:
                 added += 1
-            conn.execute(
-                """INSERT INTO itinerary_observations(provider,event_key,sequence,revised_utc,kind,status,
-                       starts_at,ends_at,time_kind,starts_utc,ends_utc,name,flight_number,origin,destination,lat,lon,import_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (provider, *row, source_id))
+            insert_plan(conn, provider, row, source_id)
     result = {"events": len(rows), "added": added, "revised": changed, "older": older,
               "kinds": dict(Counter(r[3] for r in rows)), "date_only": sum(r[7] == "date" for r in rows)}
     if provider == "calendar":
         result["skipped_recurring"] = len(items) - len(rows)
     return result
+
+
+def insert_plan(conn, provider, row, source_id):
+    return conn.execute(
+        """INSERT INTO itinerary_observations(provider,event_key,sequence,revised_utc,kind,status,
+               starts_at,ends_at,time_kind,starts_utc,ends_utc,name,flight_number,origin,destination,lat,lon,import_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (provider, *row, source_id)).lastrowid
 
 
 def events(conn):

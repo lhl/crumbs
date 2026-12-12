@@ -61,7 +61,36 @@ class AgentTests(unittest.TestCase):
         r = run_agent(self.conn, "what did I eat in Kyoto?", chat=fake)
         self.assertEqual(r["agent"]["grounding"]["unsupported_removed"], [999])
         self.assertNotIn("[v999]", r["answer"])
+        self.assertNotIn("famous place", r["answer"])
+        self.assertEqual(r["status"], "unknown")
         self.assertEqual([c["visit_id"] for c in r["results"]], [1])
+
+    def test_no_evidence_never_repeats_model_claims(self):
+        for text in ("Invented Place", "Invented Place [v1]", "Invented Place [p" + "1" * 5000 + "]"):
+            r = run_agent(self.conn, "where?", chat=FakeGlimmer({"content": text}))
+            self.assertEqual(r["status"], "unknown")
+            self.assertNotIn("Invented", r["answer"])
+            self.assertFalse(r["results"])
+
+    def test_records_without_citations_are_offered_separately(self):
+        for suffix in ("", "[p1]", "[v1] [v-2]", "[v1] [v" + "1" * 5000 + "]"):
+            fake = FakeGlimmer({"tool_calls": [call("search_dishes", terms="grilled fish")]},
+                               {"content": "Invented Place " + suffix})
+            r = run_agent(self.conn, "fish?", chat=fake)
+            self.assertEqual(r["status"], "unknown")
+            self.assertNotIn("Invented", r["answer"])
+            self.assertEqual(r["evidence"]["visits"], [1])
+
+    def test_references_are_limited_to_displayed_cards(self):
+        from unittest.mock import patch
+
+        fake = FakeGlimmer({"tool_calls": [call("visit_details", visit_id=1), call("visit_details", visit_id=2)]},
+                           {"content": "A claim with hidden evidence [v1] [v2]"})
+        with patch("crumbs.agent.MAX_CARDS", 1):
+            result = run_agent(self.conn, "what did I see?", chat=fake)
+        self.assertEqual(result["status"], "unknown")
+        self.assertNotIn("hidden evidence", result["answer"])
+        self.assertEqual(result["evidence"]["visits"], [1])
 
     def test_no_tool_results_is_unknown(self):
         fake = FakeGlimmer({"content": "", "tool_calls": [call("search_dishes", terms="croissant")]},
@@ -157,10 +186,31 @@ class AnchoredRecallTests(unittest.TestCase):
         self.assertEqual(timeline[1]["text_photo_ids"], [42])  # the sign, offered for a closer look
         self.assertEqual(r["agent"]["grounding"]["unsupported_photos_removed"], [99999])
         self.assertNotIn("[p99999]", r["answer"])
+        self.assertNotIn("SYNTH EEL", r["answer"])
         card = r["results"][0]
         self.assertEqual((card["moment"], card["text_names"], card["media"][0]), ("12:46–13:02", ["SYNTH EEL"], 43))
         self.assertIsNone(card["place"]["name"])  # a photo-text name is never promoted to a verified place
         self.assertIn("recall a meal", fake.sent[0]["messages"][0]["content"])  # the skill is in the prompt
+
+    def test_day_results_authorize_only_the_photo_ids_in_the_visible_moments(self):
+        from unittest.mock import patch
+
+        fake = FakeGlimmer({"tool_calls": [call("day_timeline", date="2025-11-26")]},
+                           {"content": "Invented visit [v4] [p44]"})
+        with patch("crumbs.agent.MAX_MOMENTS", 1):
+            result = run_agent(self.conn, "what happened?", chat=fake)
+        self.assertEqual(result["status"], "unknown")
+        self.assertNotIn("Invented", result["answer"])
+        self.assertEqual(result["agent"]["grounding"]["unsupported_removed"], [4])
+        self.assertEqual(result["agent"]["grounding"]["unsupported_photos_removed"], [44])
+        self.assertEqual([c["photo_id"] for c in result["results"]], [41])
+
+    def test_photo_lookup_can_also_cite_its_visible_visit_id(self):
+        fake = FakeGlimmer({"tool_calls": [call("find_photos", text="Synthetic Garden")]},
+                           {"content": "Photo text reads Synthetic Garden [v4]."})
+        result = run_agent(self.conn, "what did I see?", chat=fake)
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["results"][0]["media"][0], 41)
 
     def test_look_at_photos_only_for_returned_photos(self):
         looked = []

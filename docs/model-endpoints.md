@@ -30,6 +30,12 @@ Model requests retry a failed HTTP 502, 503 or 504 once after one second unless 
 
 Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines. Rerun `crumbs classify`, `crumbs extract`, `crumbs candidates`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
 
+## Check Ask evidence
+
+The Ask agent must cite visits or photos returned by its lookups. Crumbs can show up to six cited records. When a reply has no citations, includes an unavailable reference or exceeds the card limit, Crumbs reports an unknown answer and withholds the model's prose. You can still open the related records. The reference check cannot verify that every claim follows from the cited evidence.
+
+The local parser remains available without `--agent`. If the configured model fails before finding any records, Ask falls back to that parser. An explicit owner check-in or lodging query uses the [local lookup](foursquare.md#use-check-ins-in-ask) even with `--agent`.
+
 ## Check document reading
 
 Run `crumbs-shisa check-documents` to test the hosted vision endpoint or `crumbs check-documents` to test your configured vision model. The command generates seven fictional image cards locally and sends them to that endpoint. It opens no archive. The report lists failed field names and exits unsuccessfully if a card fails.

@@ -368,6 +368,27 @@ def m19_sync_coverage(conn):
         _add_column(conn, "sync_state", name, kind)
 
 
+def m20_flights(conn):
+    """Flighty exports have airport clocks and no reliable event revision time."""
+    _script(conn, """
+    CREATE TABLE flight_observations (
+        id INTEGER PRIMARY KEY,
+        event_key TEXT NOT NULL,
+        version_hash TEXT NOT NULL,
+        departure_day TEXT NOT NULL,
+        flight_number TEXT,
+        origin TEXT NOT NULL, destination TEXT NOT NULL, diverted_to TEXT,
+        cancelled INTEGER,
+        clocks_json TEXT NOT NULL,
+        import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        provenance TEXT NOT NULL DEFAULT 'observed',
+        UNIQUE(event_key,version_hash)
+    );
+    CREATE VIEW flights AS SELECT f.* FROM flight_observations f WHERE f.id=(
+        SELECT max(id) FROM flight_observations i WHERE i.event_key=f.event_key)
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -387,6 +408,7 @@ MIGRATIONS = [
     (17, "reverse place and candidate lookup", m17_place_lookup),
     (18, "versioned itinerary observations", m18_itineraries),
     (19, "last full source sync coverage", m19_sync_coverage),
+    (20, "versioned flight observations", m20_flights),
 ]
 
 

@@ -66,7 +66,7 @@ def status(conn):
     models = {role: model_endpoints.endpoint(role).storage_model for role in ("decision", "vision", "general")}
     counts = {name: conn.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in (
         "media_items", "current_classification", "current_extraction", "visits", "trips", "stays", "places",
-        "checkins", "visit_checkins", "corrections", "itinerary_events")}
+        "checkins", "visit_checkins", "corrections", "itinerary_events", "flights")}
     counts["open_questions"] = conn.execute("SELECT count(*) FROM review_questions WHERE status='open'").fetchone()[0]
     pending = {"classify": len(_pending_classifications(conn)), "extract": len(extract.extraction_targets(conn, active=True)),
                "embed": _pending_vectors(conn)}

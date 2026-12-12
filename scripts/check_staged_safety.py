@@ -75,6 +75,8 @@ ALLOWED_ENV_NAMES = {".env.example", ".env.sample", ".env.template"}
 
 # High-confidence secret patterns in text content.
 SECRET_PATTERNS = (
+    (re.compile(r'(?im)^\ufeff?"?(?:Date|Airline|From)"?,[^\r\n]*(?:Gate Departure \(Scheduled\)|Flight Flighty ID)'),
+     "Flighty export"),
     (re.compile(r"(?im)^\s*BEGIN:VCALENDAR\s*$"), "calendar export"),
     (re.compile(r"(?im)^\s*(?:export\s+)?(?:SHISA_API_KEY|FOURSQUARE_ACCESS_TOKEN|FOURSQUARE_CLIENT_SECRET)"
                 r"\s*=\s*['\"]?[a-zA-Z0-9_.~-]{16,}"), "provider credential assignment"),

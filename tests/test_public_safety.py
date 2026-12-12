@@ -14,7 +14,9 @@ class SafetyTests(TestCase):
             self.assertIsNone(guard.path_violation(path))
 
     def test_renamed_inputs_and_unquoted_assignments(self):
-        for raw in (b"SQLite format 3\0", b"BEGIN:" + b"VCALENDAR\r\n", b"SHISA_API_KEY=" + b"x" * 20,
+        for raw in (b"Date,Airline,Flight,From,To," + b"Gate Departure (Scheduled)\n",
+                    '\ufeff"From","To","Flight Flighty ID"'.encode(),
+                    b"SQLite format 3\0", b"BEGIN:" + b"VCALENDAR\r\n", b"SHISA_API_KEY=" + b"x" * 20,
                     b"export FOURSQUARE_ACCESS_TOKEN=" + b"y" * 20):
             with patch.object(guard, "index_blob", return_value=raw):
                 errors = guard.check(["other.txt"], True)

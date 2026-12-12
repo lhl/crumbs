@@ -7,10 +7,43 @@ const labels = {
   car_pickup: 'Car pickup', car_dropoff: 'Car return', event: 'Calendar event',
 };
 
+function flightClock(item, dateOnly) {
+  if (!item) return 'unknown';
+  if (dateOnly) return `${item.airport} ${item.local.slice(0, 10)} (time uncertain)`;
+  const basis = { gate_out: 'gate', gate_in: 'gate', takeoff: 'takeoff', landing: 'landing' };
+  return `${item.airport} ${item.local.replace('T', ' ')} (${basis[item.basis]})`;
+}
+
+function drawFlight(row, item, esc) {
+  const route = `${item.origin} → ${item.destination}`;
+  row.innerHTML = `<b>Flight · ${esc(item.flight_number || '')} ${esc(route)}</b>
+    ${item.diverted_to ? `<div>Diverted to ${esc(item.diverted_to)}</div>` : ''}`;
+  for (const type of ['scheduled', 'actual']) {
+    const clocks = item.times[type];
+    if (!clocks) continue;
+    const line = document.createElement('div');
+    const label = type === 'actual' ? 'Actual' : 'Scheduled';
+    const dep = flightClock(clocks.departure, clocks.date_only);
+    const arr = flightClock(clocks.arrival, clocks.date_only);
+    line.textContent = `${label} · ${dep} → ${arr}`;
+    row.append(line);
+  }
+  if (!Object.keys(item.times).length) row.append(document.createTextNode(' · ' + item.starts_at));
+  const info = document.createElement('small');
+  const resolved = item.starts_utc && item.ends_utc;
+  info.textContent = `Flighty · airport local times · ${resolved ? 'UTC estimated with ' + item.zone_source : 'UTC interval unknown'} · boarding unverified`;
+  row.append(info);
+}
+
 export function drawPlans(container, entries, esc) {
   for (const item of entries) {
     const row = document.createElement('article');
     row.className = 'plan';
+    if (item.provider === 'flighty') {
+      drawFlight(row, item, esc);
+      container.append(row);
+      continue;
+    }
     const label = item.kind === 'flight'
       ? `${item.flight_number} · ${item.origin} → ${item.destination}` : (item.name || '');
     const timing = { timed: 'with UTC offset', floating: 'time zone unknown', date: 'all day · end date excluded' };

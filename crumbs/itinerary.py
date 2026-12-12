@@ -142,14 +142,19 @@ def import_tripit(conn, path):
 
 def events(conn):
     """Plan details for an owner. Suppress local file metadata and exact positions."""
-    return [dict(r) for r in conn.execute(
+    from . import flighty
+
+    plans = [dict(r) for r in conn.execute(
         """SELECT id,provider,kind,status,starts_at,ends_at,time_kind,starts_utc,ends_utc,
                   name,flight_number,origin,destination FROM itinerary_events
            ORDER BY COALESCE(starts_utc,starts_at),id""")]
+    return sorted(plans + flighty.events(conn), key=lambda e: (e["starts_utc"] or e["starts_at"], e["provider"], e["id"]))
 
 
 def overlaps(event, trip):
     """Conservative time overlap with a photo trip. Never move trip boundaries."""
+    if event.get("time_kind") == "airport" and not (event["starts_utc"] and event["ends_utc"]):
+        return False
     if event["starts_utc"]:
         a, b = trip["started_utc"], trip["ended_utc"]
         start, end = event["starts_utc"], event["ends_utc"]

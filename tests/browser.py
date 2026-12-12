@@ -13,9 +13,10 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
 
 from crumbs.images import MAGICK
-from crumbs import api, config, db
+from crumbs import api, config, db, flighty
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
+from test_flighty import flight, write_csv
 from test_history import add_trip
 from test_lodging import add_night
 from test_similarity import add_vectors
@@ -49,6 +50,12 @@ def main(root):
     conn.execute("UPDATE review_questions SET priority=5 WHERE id=10")
     conn.commit()
     add_night(conn)
+    flights = root / "flights.csv"
+    write_csv(flights, flight(Date="2025-11-24", **{"Gate Departure (Scheduled)": "2025-11-24T01:00",
+                                                   "Gate Arrival (Scheduled)": "2025-11-24T14:00",
+                                                   "Gate Departure (Actual)": "2025-11-24T01:05",
+                                                   "Gate Arrival (Actual)": "2025-11-24T14:15"}))
+    flighty.import_flighty(conn, flights)
     add_checkin(conn, key="before", name="Prior Inn", when="2012-01-01 02:00:00")
     for i in range(40):
         add_checkin(conn, key=f"other{i}", name="Other café", venue="b", when="2010-01-01 02:00:00")
@@ -89,11 +96,15 @@ def main(root):
         page.locator(".history-tile").click()
         expect(page.locator("#history .ask-card")).to_have_count(2)
         page.locator(".trip-context > summary").click()
-        expect(page.locator(".trip-context .plan")).to_have_count(3)
+        expect(page.locator(".trip-context .plan")).to_have_count(4)
         expect(page.locator(".trip-context .overnight")).to_contain_text("Planned Inn")
         page.locator("[data-section=plans]").click()
-        expect(page.locator("#history .plan")).to_have_count(3)
+        expect(page.locator("#history .plan")).to_have_count(4)
         expect(page.locator("#history-content")).to_contain_text("AAA → BBB")
+        expect(page.locator("#history-content")).to_contain_text("JFK → LHR")
+        expect(page.locator("#history-content")).to_contain_text("Scheduled · JFK 2025-11-24 01:00")
+        expect(page.locator("#history-content")).to_contain_text("Actual · JFK 2025-11-24 01:05")
+        expect(page.locator("#history-content")).to_contain_text("boarding unverified")
         page.locator("[data-section=stays]").click()
         expect(page.locator(".overnight")).to_contain_text("Check-in Inn")
         page.locator(".overnight summary").click()

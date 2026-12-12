@@ -128,8 +128,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (section === 'checkins') return showCheckins(restore);
     if (section === 'plans') {
       status.textContent = index.plans.length
-        ? `${count(index.plans.length, 'event')} · Scheduled travel. Attendance is unverified.`
-        : 'No plans yet. Import a TripIt calendar with crumbs import-tripit.';
+        ? `${count(index.plans.length, 'event')} · Travel plans and flight records. Attendance is unverified.`
+        : 'No plans yet. Import a TripIt calendar or Flighty CSV.';
       drawPlans(content, [...index.plans].reverse(), esc);
       return;
     }

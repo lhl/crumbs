@@ -54,6 +54,8 @@ def main(argv=None) -> int:
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
     sub.add_parser("evaluate-places", help="compare offline place guesses against independent check-ins")
+    p_flight = sub.add_parser("import-flighty", help="read a local Flighty flight history CSV")
+    p_flight.add_argument("path", type=Path)
     p_trip = sub.add_parser("import-tripit", help="read a local TripIt iCalendar export")
     p_trip.add_argument("path", type=Path)
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
@@ -202,13 +204,15 @@ def main(argv=None) -> int:
             Path(args.out).write_text(text)
             print(f"wrote {args.out}: {len(data['features'])} features, "
                   f"{len(data['visits'])} visits, {len(data['trips'])} trips")
-    elif args.cmd == "import-tripit":
+    elif args.cmd in ("import-flighty", "import-tripit"):
+        from .flighty import import_flighty
         from .itinerary import import_tripit
 
+        reader = import_flighty if args.cmd == "import-flighty" else import_tripit
         try:
-            print("import-tripit:", import_tripit(conn, args.path))
+            print(args.cmd, reader(conn, args.path))
         except OSError:
-            ap.error("Cannot read the local TripIt calendar")
+            ap.error("Cannot read the local itinerary file")
         except ValueError as e:
             ap.error(str(e))
     elif args.cmd == "itinerary":

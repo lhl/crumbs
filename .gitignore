@@ -36,6 +36,7 @@ id_ed25519*
 *.kmz
 *.ics
 *.ical
+*[Ff]lighty*.csv
 *.db
 *.db-*
 *.sqlite

@@ -44,6 +44,8 @@ Run `crumbs lodging` for aggregate counts. The owner's `GET /v1/lodging` shows t
 
 **Check-ins** shows the most recent version of every imported Foursquare observation, including those with no photos or known venue. Search by venue, category or date, filter by year, and use **Older** or **Newer** for the next page. A repeat count opens all visits to that same Foursquare venue across all dates, even if its displayed name changed. Identically named branches with different provider IDs remain separate.
 
+Search also checks earlier recorded names for the same check-in. A result shows the current name and up to three earlier entries. The interface flags a differing venue ID. This documents a difference in the source records, which can happen for reasons other than a rename. Earlier names do not transfer to other visits. Repeat counts, dates, area and venue filters always use current observations.
+
 Use **All directory evidence** to filter on shared IDs, possible or ambiguous matches, conflicts and missing coordinates. Each row shows up to three local map entries and the distance between the venue positions. A match explains why the same place may appear under another name. It cannot establish that a photo was taken there.
 
 Times use the check-in's recorded offset. When it is missing, the page explicitly marks UTC and filters on that date. **Related photo stop** opens the evidence from a match in time and distance. Rejecting a link leaves the original check-in in this view. The header shows the last successful sync and any difference between the reported total and the last full scan.

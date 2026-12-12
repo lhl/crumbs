@@ -158,6 +158,22 @@ def _directory(conn, venue):
            ORDER BY l.state='conflict' DESC,l.distance_m,p.id LIMIT 3""", (venue,))]
 
 
+def _earlier_names(conn):
+    """Match only versions of this exact check-in. No aliasing across places or dates."""
+    names = defaultdict(list)
+    for mid, name, changed in conn.execute(
+            """SELECT c.id,h.venue_name,h.venue_id IS NOT c.venue_id
+               FROM checkins c JOIN checkin_observations h ON h.provider=c.provider
+                 AND h.external_id=c.external_id AND h.id<>c.id
+               WHERE c.provider='foursquare' AND h.venue_name IS NOT NULL
+                 AND h.venue_name IS NOT c.venue_name
+               ORDER BY h.historical,h.id DESC"""):
+        prior = {"name": name, "different_id": bool(changed)}
+        if prior not in names[mid]:
+            names[mid].append(prior)
+    return names
+
+
 def timeline(conn, params, *, first=False):
     conn.execute("SAVEPOINT checkin_read")
     try:
@@ -208,6 +224,7 @@ def _timeline(conn, params, first):
             raise LookupError("Venue no longer available. Refresh check-ins.")
         venue = row[0]
 
+    earlier = _earlier_names(conn)
     years, venues, page = set(), Counter(), []
     total = 0
     for r in conn.execute(
@@ -226,14 +243,17 @@ def _timeline(conn, params, first):
             continue
         if state and r["venue_id"] not in matches:
             continue
+        old = earlier.get(r["id"], [])
         if query and not any(query in (field or "").casefold() for field in (r["venue_name"], r["category"], stamp)):
-            continue
+            old = [v for v in old if query in v["name"].casefold()]
+            if not old:
+                continue
         if offset <= total < offset + PAGE_SIZE:
-            page.append(r)
+            page.append((r, old[:3]))
         total += 1
 
     results = []
-    for r in page:
+    for r, old in page:
         visit = r["visit_id"]
         if visit is not None:
             link = evidence(conn, visit)
@@ -243,7 +263,7 @@ def _timeline(conn, params, first):
                         "time": r["displayed"] or r["checked_utc"],
                         "offset_min": r["offset_min"] if r["displayed"] else None,
                         "at_venue": venues.get(r["venue_id"]), "visit_id": visit,
-                        "directory": _directory(conn, r["venue_id"])})
+                        "directory": _directory(conn, r["venue_id"]), "earlier_names": old})
     return {"sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
             "next": offset + PAGE_SIZE if offset + PAGE_SIZE < total else None,
             "previous": max(0, offset - PAGE_SIZE) if offset else None}
@@ -310,6 +330,11 @@ def answer(conn, question):
         header += " · approximate area"
     if first or last or count > len(items):
         header += " · " + ("earliest" if first else "latest" if last else "newest six")
-    lines = [f"- {_stamp(item)} · {item['name'] or 'Unknown venue'}" for item in items]
+    lines = []
+    for item in items:
+        name = item["name"] or "Unknown venue"
+        if earlier := item["earlier_names"]:
+            name += " · earlier record " + ", ".join(v["name"] for v in earlier)
+        lines.append(f"- {_stamp(item)} · {name}")
     return {**out, "status": "answered", "answer": "\n".join([header, *lines]),
             "checkins": items, "checkin_filters": params}

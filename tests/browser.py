@@ -58,6 +58,7 @@ def main(root):
                                                    "Gate Departure (Actual)": "2025-11-24T01:05",
                                                    "Gate Arrival (Actual)": "2025-11-24T14:15"}))
     flighty.import_flighty(conn, flights)
+    add_checkin(conn, key="before", name="Former Lodge", venue="old-id", when="2012-01-01 02:00:00")
     add_checkin(conn, key="before", name="Prior Inn", when="2012-01-01 02:00:00")
     for i in range(40):
         add_checkin(conn, key=f"other{i}", name="Other café", venue="b", when="2010-01-01 02:00:00")
@@ -248,12 +249,14 @@ def main(root):
         page.locator("#ask-q").fill("where did I have grilled fish?")
         page.locator("#ask-btn").click()
         expect(page.locator("#ask-answer")).to_contain_text("you confirmed")
-        page.locator("#ask-q").fill("When did I check in at Prior Inn in Kyoto in January 2012?")
+        page.locator("#ask-q").fill("When did I check in at Former Lodge in Kyoto in January 2012?")
         page.locator("#ask-btn").click()
         expect(page.locator(".ask-checkin")).to_contain_text("Prior Inn")
+        expect(page.locator(".ask-checkin")).to_contain_text("Earlier record · Former Lodge · venue ID differs")
         expect(page.locator(".ask-checkin")).to_contain_text("UTC+09:00")
         page.get_by_text("Open matching check-ins").click()
         expect(page.locator(".checkin-row")).to_have_count(1)
+        expect(page.locator(".checkin-row")).to_contain_text("Earlier record · Former Lodge")
         expect(page.get_by_label("Check-in area")).to_have_value("Kyoto")
         expect(page.get_by_label("Check-in month")).to_have_value("01")
         expect(page.get_by_label("Check-in year")).to_have_value("2012")

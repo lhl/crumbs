@@ -59,7 +59,7 @@ Links are inferred. They leave the original records, place rankings, stop associ
 
 ## Use check-ins in Ask
 
-For a direct history lookup, ask an explicit check-in question as the owner. These lookups work before grouping and can include years without any photos. The local parser handles them even when the Ask agent is enabled. The read-only agent token cannot access this route.
+For a direct history lookup, ask an explicit check-in question as the owner. Search includes prior names from the same check-in. Older names are marked separately. These lookups work before grouping and can include years without any photos. The local parser handles them even when the Ask agent is enabled. The read-only agent token cannot access this route.
 
 ```sh
 crumbs ask "When was my first Foursquare check-in?"

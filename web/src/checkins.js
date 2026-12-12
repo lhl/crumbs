@@ -12,6 +12,11 @@ const states = {
   conflict: 'Conflicting evidence', unlocated: 'Missing coordinates',
 };
 
+export function earlierNames(item) {
+  return (item.earlier_names || []).map((p) =>
+    `Earlier record · ${p.name}${p.different_id ? ' · venue ID differs' : ''}`).join(' / ');
+}
+
 function directory(row, entries) {
   if (!entries?.length) return;
   for (const e of entries) {
@@ -94,7 +99,8 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
       const row = document.createElement('div');
       row.className = 'checkin-row';
       row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong>
-        <small>${esc([item.category, localTime(item)].filter(Boolean).join(' · '))}</small></div>`;
+        <small>${esc([item.category, localTime(item)].filter(Boolean).join(' · '))}</small>
+        ${item.earlier_names?.length ? `<small>${esc(earlierNames(item))}</small>` : ''}</div>`;
       directory(row.firstElementChild, item.directory);
       if (item.at_venue > 1 && !filter.venue_at) {
         const repeats = document.createElement('button');

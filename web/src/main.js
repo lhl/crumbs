@@ -9,7 +9,7 @@ import { createInbox } from './review.js';
 import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
-import { localTime } from './checkins.js';
+import { earlierNames, localTime } from './checkins.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
@@ -567,6 +567,7 @@ async function runAsk() {
       box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
         <div class="muted">Local check-in history</div>
         ${d.checkins.map(item => `<div class="ask-checkin"><b>${esc(item.name || 'Unknown venue')}</b>
+          ${item.earlier_names?.length ? `<div class="muted">${esc(earlierNames(item))}</div>` : ''}
           <div class="muted">${esc(localTime(item))}</div></div>`).join('')}`;
       if (d.checkin_filters) {
         const more = Object.assign(document.createElement('button'), { textContent: 'Open matching check-ins' });

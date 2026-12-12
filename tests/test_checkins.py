@@ -124,6 +124,24 @@ class CheckinTimelineTests(TestCase):
             page = checkins.timeline(self.c, {**q, "offset": ["1"]})
             self.assertEqual((page["previous"], page["next"], page["items"][0]), (0, None, first))
 
+    def test_older_name_search_is_scoped_to_one_observation(self):
+        c = self.c
+        add(c, name="Current Grill", venue="current-secret")
+        add(c, key="second", name="Current Grill", venue="current-secret", when="2011-01-01 08:00:00")
+        old = {"id": "one", "createdAt": 1, "venue": {"id": "old-secret", "name": "Straße Tea"}}
+        with c:
+            foursquare._store(c, [foursquare._record(old)], 1, archive=True, historical=True)
+        page = checkins.timeline(c, {"q": ["STRASSE"]})
+        item, = page["items"]
+        self.assertEqual((item["name"], item["at_venue"], item["time"]), ("Current Grill", 2, "2025-11-24 11:30:00"))
+        self.assertEqual(item["earlier_names"], [{"name": "Straße Tea", "different_id": True}])
+        self.assertNotIn("secret", str(page))
+        self.assertEqual(checkins.timeline(c, {"year": ["1970"], "q": ["Straße"]})["total"], 0)
+        answer = checkins.answer(c, "When did I check in at Straße Tea?")
+        self.assertEqual(answer["evidence"]["checkins"], [item["id"]])
+        self.assertIn("Current Grill", answer["answer"])
+        self.assertIn("earlier record Straße Tea", answer["answer"])
+
     def test_rejections_hide_links_not_observations(self):
         from crumbs import reconcile, review
 

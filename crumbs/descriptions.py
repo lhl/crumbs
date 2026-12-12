@@ -74,17 +74,9 @@ PROMPT = (
 
 
 def describe_one(path, *, target):
-    body = model_endpoints.structured_body(target, [
-        {"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": model_image(path, target)}},
-            {"type": "text", "text": PROMPT},
-        ]}], 800, Description.model_json_schema())
-    choice = model_endpoints.chat(target, body, timeout=900)["choices"][0]
-    if choice.get("finish_reason") not in (None, "stop"):
-        raise ValueError("Description incomplete")
-    content = choice["message"]["content"].strip()
-    block = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, re.S)
-    return Description.model_validate_json(block[1] if block else content).model_dump()
+    content = model_endpoints.read_image_json(target, model_image(path, target), PROMPT, 800,
+                                              Description.model_json_schema())
+    return Description.model_validate_json(content).model_dump()
 
 
 def selection(values):

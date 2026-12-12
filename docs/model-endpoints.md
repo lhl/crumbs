@@ -30,6 +30,12 @@ Model requests retry a failed HTTP 502, 503 or 504 once after one second unless 
 
 Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines. Rerun `crumbs classify`, `crumbs extract`, `crumbs candidates`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
 
+## Check document reading
+
+Run `crumbs-shisa check-documents` to test the hosted vision endpoint or `crumbs check-documents` to test your configured vision model. The command generates seven fictional image cards locally and sends them to that endpoint. It opens no archive. The report lists failed field names and exits unsuccessfully if a card fails.
+
+The checks cover a boarding pass, a train ticket, a lodging confirmation, two receipts, a menu with misleading instructions and a blank card. The boarding pass has distinct boarding and departure times. One receipt has an ambiguous numeric date and a currency symbol without a currency code. Both fields should stay unknown. Clear generated text is a limited capability check. It cannot measure accuracy on real documents.
+
 ## Describe selected photos
 
 `crumbs describe 12 17` requests captions and multiple labels for those local media IDs from the configured vision model. It prints the stored result per photo. Try it on the [generated archive](development.md#build-a-synthetic-archive) first. The following example sends generated analysis images to Shisa.

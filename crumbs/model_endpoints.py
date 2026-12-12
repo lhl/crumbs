@@ -211,6 +211,22 @@ def chat(target, body, timeout):
     return data
 
 
+def read_image_json(target, image_url, prompt, max_tokens, schema):
+    """Return a complete JSON candidate for the caller's field validator."""
+    body = structured_body(target, [
+        {"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": image_url}},
+            {"type": "text", "text": prompt},
+        ]}], max_tokens, schema)
+    choice = chat(target, body, timeout=900)["choices"][0]
+    content = choice["message"].get("content")
+    if choice.get("finish_reason") not in (None, "stop") or not isinstance(content, str):
+        raise ValueError("Image reading incomplete")
+    content = content.strip()
+    block = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, re.S)
+    return block[1] if block else content
+
+
 def structured_body(target, messages, max_tokens, schema):
     if target.provider == "glimmer":
         return config.glimmer_body(messages, max_tokens, schema)

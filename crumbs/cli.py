@@ -20,6 +20,7 @@ def main(argv=None) -> int:
 
     sub.add_parser("status", help="show active models, coverage, pending work and failures")
     sub.add_parser("check-models", help="exercise configured model endpoints on four generated images and synthetic Ask")
+    sub.add_parser("check-documents", help="test the vision endpoint on generated travel and receipt cards")
     p_run = sub.add_parser("run", help="process new photos and refresh stale derived stages")
     p_run.add_argument("root", nargs="?", type=Path, help="optional directory of photos to import first")
     p_run.add_argument("--no-inference", action="store_true", help="rebuild from stored evidence without calling models")
@@ -126,6 +127,16 @@ def main(argv=None) -> int:
             ap.error(str(e))
         print("Foursquare user token imported" if added else "Foursquare user token already present")
         return 0
+    if args.cmd == "check-documents":
+        import json
+        from .document_check import check as check_documents
+
+        try:
+            report = check_documents()
+        except Exception as e:
+            ap.error(f"Document check failed ({type(e).__name__}). Check vision settings and image tools.")
+        print(json.dumps(report, indent=2))
+        return int(not report["ready"])
     if args.cmd == "check-models":
         import json
         from .model_check import check

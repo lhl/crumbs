@@ -13,6 +13,7 @@
         <strong>🥖 Crumbs</strong>
         <button id="btn-history" aria-controls="history" aria-expanded="false">History</button>
         <button id="btn-review" aria-controls="inbox" aria-expanded="false">Review places</button>
+        <button id="btn-status" aria-haspopup="dialog" aria-controls="archive">Status</button>
         <span class="muted">globe + flat map · photos · time trail</span>
         <span id="api-status" class="pill unknown">API …</span>
         <span id="glimmer-status" class="pill unknown">Ask model …</span>
@@ -87,7 +88,7 @@
               <input id="ask-q" type="text" placeholder="Ask: where did I have soup dumplings in Taipei?" />
               <button id="ask-btn">Ask</button>
             </div>
-            <label class="agent-toggle"><input id="ask-agent" type="checkbox" checked /> Use the Ask agent (plans lookups)<span id="agent-note"></span></label>
+            <label class="agent-toggle"><input id="ask-agent" type="checkbox" disabled /> Use the Ask agent<span id="agent-note"></span></label>
             <div id="ask-answer" class="muted">Ask answers come from the local Crumbs API (<code>crumbs serve</code>); evidence-linked, unknowns stay unknown.</div>
           </div>
           <div id="photo-card">Select a photo marker or press Play.</div>
@@ -101,6 +102,14 @@
       </footer>
     </div>
     <div id="viewer" hidden></div>
+    <dialog id="archive" aria-labelledby="archive-title">
+      <div class="archive-bar">
+        <h1 id="archive-title">Archive status</h1>
+        <button id="archive-refresh">Refresh</button>
+        <button id="archive-close" autofocus>Close</button>
+      </div>
+      <div id="archive-content" role="status"></div>
+    </dialog>
     <dialog id="labels" aria-labelledby="label-title">
       <div class="inbox-bar"><h1 id="label-title">Label photo</h1><button id="label-close">Close</button></div>
       <p id="label-summary"></p>

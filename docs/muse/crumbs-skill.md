@@ -27,7 +27,7 @@ This document is also served at `GET /v1/skill`.
 
 ## Always check health first
 
-`GET /v1/health` (no auth) returns `{"status": "ok", "counts": {...}}`.
+`GET /v1/health` (no auth) returns `{"status": "ok"}`.
 If it fails or times out, tell the owner "Crumbs is offline right now" and stop.
 Never answer a Crumbs question from memory or guesswork.
 
@@ -35,8 +35,9 @@ Never answer a Crumbs question from memory or guesswork.
 
 `GET /v1/ask?q=<url-encoded question>&agent=1`
 
-- Runs the owner's local Muse Glimmer agent over the history. It plans lookups,
-  can look again at the owner's photos, and writes a short cited answer.
+- Uses the owner's configured agent. It plans lookups, can inspect photos, and
+  writes a short cited answer. If the owner has configured remote models, this
+  can send the question, retrieved details and photos to those providers.
 - Takes **30 to 90 seconds**. Use a request timeout of at least 120 s. Tell the owner
   you're checking their history while it runs.
 - Without `agent=1` a fast deterministic parser answers (under a second). It handles

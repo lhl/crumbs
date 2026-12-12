@@ -40,7 +40,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import config, current, db, netguard
-from .status import glimmer_status
+from .status import glimmer_status, owner_status, remote_roles
 from .places import haversine_m, nearby as places_nearby, search_name
 
 
@@ -175,9 +175,12 @@ def make_handler(conn):
             if not self._guard():
                 return
             if path == "/v1/health":
+                if token_mode and (not self.headers.get("Authorization") or self._role() != "owner"):
+                    return self._json({"status": "ok"})
                 counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                           for t in ("media_items", "classifications", "extractions", "visits", "places", "stays")}
-                return self._json({"status": "ok", "counts": counts, "glimmer": glimmer_status()})
+                return self._json({"status": "ok", "counts": counts, "glimmer": glimmer_status(),
+                                   "remote_roles": remote_roles()})
             if path in AGENT_DOCS:  # how to use this API; no data, so no auth (like health)
                 doc = DOCS_DIR / AGENT_DOCS[path][0]
                 if not doc.exists():
@@ -191,6 +194,10 @@ def make_handler(conn):
                     tier = min(tier, 1)
                 if tier == 0 and path not in ("/v1/search", "/v1/nearby", "/v1/visits", "/v1/places", "/v1/anchor"):
                     return self._json({"error": "aggregate results unavailable for this route"}, 403)
+                if path == "/v1/status":
+                    if self._role() != "owner":
+                        return self._json({"error": "owner only"}, 403)
+                    return self._json(owner_status(conn))
                 if path == "/v1/search":
                     return self._json(self._search(q, tier))
                 if path == "/v1/nearby":

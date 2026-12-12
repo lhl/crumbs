@@ -314,6 +314,27 @@ class PrivacyTierTests(unittest.TestCase):
         self.assertEqual(r.status, status, (path, body))
         return json.loads(body)
 
+    def test_public_health_is_inert_and_archive_status_is_owner_only(self):
+        with patch.object(api, "glimmer_status", return_value={"state": "ready"}) as probe, patch.dict(
+                os.environ, CRUMBS_GENERAL_BASE_URL="https://private.invalid", CRUMBS_GENERAL_MODEL="/private/path",
+                CRUMBS_ALLOW_REMOTE_MODELS="1", CRUMBS_GENERAL_API_KEY_ENV="OMIT"):
+            response, body = self.srv.request("GET", "/v1/health")
+            self.assertEqual((response.status, json.loads(body)), (200, {"status": "ok"}))
+            self.assertEqual(self.get("/v1/health"), {"status": "ok"})
+            self.get("/v1/status", status=403)
+            self.get("/v1/status", "wrong", 401)
+            self.get("/v1/status?tier=0", "owner", 403)
+            report = self.get("/v1/status", "owner")
+            self.assertEqual(report["counts"]["media_items"], 1)
+            self.assertEqual(report["sources"][0]["records"], 1)
+            self.assertEqual(report["remote_roles"], ["general"])
+            self.assertEqual(report["models"]["general"], "custom")
+            for private in ("private", "fixture", "OMIT"):
+                self.assertNotIn(private, json.dumps(report))
+            probe.assert_not_called()
+            self.assertEqual(self.get("/v1/health", "owner")["remote_roles"], ["general"])
+            probe.assert_called_once()
+
     def test_places_and_named_anchors_obey_role_and_tier(self):
         for path, key in (("/v1/places?q=Fixture", "places"), ("/v1/nearby?lat=35.01&lon=135.77", "places"),
                           ("/v1/anchor?name=Fixture", "anchor")):

@@ -3,7 +3,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
 import { generatePhotos, loadRealData, photoThumb, TRIPS } from './data.js';
-import { API, apiFetch, apiSetting, setImg } from './api.js';
+import { apiFetch, setImg } from './api.js';
+import { createStatus } from './status.js';
 import { createInbox } from './review.js';
 import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
@@ -103,7 +104,7 @@ $('btn-stress').hidden = !sample;
 if (sample) {
   $('map-mode').href = './';
   $('map-mode').textContent = 'Return to my archive';
-  for (const id of ['btn-review', 'btn-history', 'ask-box', 'glimmer-status', 'api-status']) $(id).hidden = true;
+  for (const id of ['btn-review', 'btn-history', 'btn-status', 'ask-box', 'glimmer-status', 'api-status']) $(id).hidden = true;
   $('map-mode').hidden = false;
 }
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -436,44 +437,7 @@ function setPlaying(on) {
 }
 $('btn-play').addEventListener('click', () => setPlaying(!playing));
 
-// Ask panel: talks to the local Crumbs API (`crumbs serve`, port 8770; see api.js).
-// If it is not running, the panel says so plainly instead of faking an answer.
-
-// Enable the Ask agent only when the configured model is ready.
-let agentWanted = $('ask-agent').checked;
-$('ask-agent').addEventListener('change', (e) => { agentWanted = e.target.checked; });
-function pill(id, cls, text, title = '') {
-  const el = $(id);
-  el.className = `pill ${cls}`;
-  el.textContent = text;
-  el.title = title;
-}
-async function pollStatus() {
-  let g = null;
-  try {
-    const r = await apiFetch('/v1/health');
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error || String(r.status));
-    pill('api-status', 'ok', 'API ✓', `${API} · ${d.counts.media_items.toLocaleString()} photos`);
-    g = d.glimmer;
-  } catch (e) {
-    pill('api-status', 'down', 'API offline', e instanceof TypeError ? `${API} not reachable — start it with: python3 -m crumbs.cli serve` : String(e.message));
-  }
-  const ready = g?.state === 'ready';
-  if (!g) pill('glimmer-status', 'unknown', 'Ask model ?', 'unknown while the API is offline');
-  else if (ready) pill('glimmer-status', 'ok', `Ask model ✓${g.model ? ` ${g.model}` : ''}`, `ready · ${g.latency_ms} ms · checked ${g.checked_at}`);
-  else if (g.state === 'loading') pill('glimmer-status', 'warn', 'Ask model loading…', `checked ${g.checked_at}`);
-  else pill('glimmer-status', 'down', `Ask model ${g.state}`, `checked ${g.checked_at} · agent Ask unavailable`);
-  const toggle = $('ask-agent');
-  toggle.disabled = !ready;
-  toggle.checked = ready && agentWanted;
-  $('agent-note').textContent = ready ? '' : ' — model not ready; Ask uses the built-in parser';
-}
-if (!sample) {
-  pollStatus();
-  setInterval(pollStatus, 15000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
-}
+if (!sample) createStatus();
 
 function placeHtml(c) {
   const p = c.place;

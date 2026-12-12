@@ -242,3 +242,26 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   .label-preview img { max-height: 34dvh; }
   .label-buttons { position: sticky; bottom: -14px; padding: 10px 0; background: white; }
 }
+
+/* Private archive status is fetched on demand. */
+#btn-status { color: #14523f; border-color: #95bdae; font-weight: 600; }
+#archive { width: min(620px, 96vw); max-height: 90dvh; border: 0; border-radius: 18px; padding: 0; color: #192925; font-size: 14px; }
+#archive::backdrop { background: #10221e77; }
+.archive-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; position: sticky; top: 0; padding: 16px; background: white; border-bottom: 1px solid #dbe4df; }
+.archive-bar h1 { flex: 1; margin: 0; font-size: 20px; }
+#archive-close { color: white; background: #14523f; border-color: #14523f; }
+#archive-content { padding: 16px 20px; overflow-wrap: anywhere; }
+#archive h2 { font-size: 16px; margin: 20px 0 8px; }
+.archive-overview { display: grid; grid-template-columns: repeat(4, 1fr); padding: 15px 8px; background: #e8f4ed; border-radius: 12px; text-align: center; }
+.archive-overview strong { font-size: 18px; }
+.archive-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #e0e7e4; }
+#archive small, #archive p { display: block; color: #4c645c; line-height: 1.5; font-size: 13px; }
+#archive p { margin: 6px 0 12px; }
+#archive .archive-warning, #archive .archive-warning strong { color: #925716; }
+#archive code { display: block; margin-top: 4px; }
+#archive p.archive-warning { padding: 10px; border-radius: 8px; background: #fff4e7; }
+@media (max-width: 450px) {
+  .archive-bar h1 { font-size: 16px; }
+  #archive-content { padding: 12px; }
+  .archive-overview { grid-template-columns: 1fr 1fr; gap: 8px; }
+}

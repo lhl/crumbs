@@ -1,0 +1,156 @@
+import { apiFetch } from './api.js';
+
+const $ = (id) => document.getElementById(id);
+const amount = (value) => value.toLocaleString();
+const roles = { decision: 'Photo classification', vision: 'Photo reading', general: 'Ask agent' };
+
+function element(tag, text, className = '') {
+  return Object.assign(document.createElement(tag), { textContent: text, className });
+}
+
+function metric(title, count, detail = '') {
+  const row = element('div', '', 'archive-row');
+  const label = element('div', title);
+  if (detail) label.append(element('small', detail));
+  row.append(label, element('strong', count));
+  return row;
+}
+
+function report(body, data) {
+  const { counts, pending, stale, unfinished_runs: issues, foursquare, remote_roles: remote } = data;
+  const summary = element('div', '', 'archive-overview');
+  for (const [key, title] of [['media_items', 'Photos'], ['visits', 'Stops'], ['trips', 'Trips'], ['stays', 'GPS stays']]) {
+    const group = element('div', '');
+    group.append(element('strong', amount(counts[key])), element('small', title));
+    summary.append(group);
+  }
+  body.replaceChildren(summary, element('h2', 'Processing'));
+  if (stale.length) {
+    const names = { tz: 'photo times', group: 'stops and trips', stays: 'GPS stays', correlate: 'stay links',
+      candidates: 'place candidates', reconcile: 'place matches' };
+    const line = element('p', `Refresh needed for ${stale.map((name) => names[name] || name).join(', ')}.`, 'archive-warning');
+    line.append(element('code', 'crumbs run --no-inference'));
+    body.append(line);
+  }
+  for (const issue of issues) body.append(element('p', `${issue.stage} · ${issue.status} · check crumbs runs`, 'archive-warning'));
+  for (const [role, title, key] of [['decision', 'Classified', 'classify'], ['vision', 'Photos read', 'extract'], ['embed', 'Visual embeddings', 'embed']]) {
+    const total = role === 'decision' ? counts.current_classification : role === 'vision' ? counts.current_extraction : counts.active_embeddings;
+    body.append(metric(title, amount(total), pending[key] ? `${amount(pending[key])} pending` : 'No pending work'));
+  }
+  body.append(element('h2', 'Models and privacy'));
+  for (const [key, label] of Object.entries(roles)) {
+    const line = metric(label, remote.includes(key) ? 'Remote' : 'Local address', data.models[key]);
+    if (remote.includes(key)) line.classList.add('archive-warning');
+    body.append(line);
+  }
+  if (data.selected_evidence.some((name, i) => name !== data.models[['decision', 'vision'][i]])) {
+    body.append(element('p', `Using stored results from ${data.selected_evidence.join(' and ')}.`));
+  }
+  body.append(element('p', 'Remote models receive inputs off this server. A local address can also forward requests through a proxy. This report reads configuration and stored data only.'));
+  body.append(element('h2', 'Sources'));
+  for (const source of data.sources) {
+    const detail = [source.evidence, source.latest_import && `Import recorded ${source.latest_import} UTC`].filter(Boolean).join(' · ');
+    body.append(metric(source.title, amount(source.records), detail));
+    if (source.key !== 'foursquare' || !foursquare) continue;
+    body.append(element('p', `Last completed sync ${foursquare.completed_at} UTC`));
+    const full = foursquare.last_full;
+    if (full) {
+      let note = `Full scan on ${full.completed_at} UTC read ${amount(full.readable)} check-ins.`;
+      if (full.reported != null) note += ` Foursquare reported ${amount(full.reported)}.`;
+      if (full.reported_but_unavailable) note += ` ${amount(full.reported_but_unavailable)} were unavailable.`;
+      body.append(element('p', note, full.reported_but_unavailable ? 'archive-warning' : ''));
+    }
+  }
+  body.append(element('p', 'Run crumbs sources in the terminal for import and sync commands.'));
+}
+
+export function createStatus() {
+  const dialog = $('archive');
+  const content = $('archive-content');
+  const refresh = $('archive-refresh');
+  let request = 0;
+  async function load() {
+    const version = ++request;
+    refresh.disabled = true;
+    content.textContent = 'Checking your archive…';
+    try {
+      const r = await apiFetch('/v1/status');
+      if (version !== request) return;
+      if (r.status === 401 || r.status === 403) {
+        content.textContent = 'Owner access required. Check your API token.';
+        return;
+      }
+      if (!r.ok) throw new Error();
+      const data = await r.json();
+      if (version === request) report(content, data);
+    } catch {
+      if (version === request) content.textContent = 'Could not load archive status. Check that crumbs serve is running.';
+    } finally {
+      if (version === request) refresh.disabled = false;
+    }
+  }
+  $('btn-status').addEventListener('click', () => {
+    dialog.showModal();
+    load();
+  });
+  $('archive-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    request++;
+    content.replaceChildren();
+    dialog.scrollTop = 0;
+  });
+  refresh.addEventListener('click', load);
+  pollHealth();
+}
+
+function pollHealth() {
+  const toggle = $('ask-agent');
+  let preference = null;
+  let scope = null;
+  let checking = false;
+  toggle.addEventListener('change', () => { preference = toggle.checked; });
+  const pill = (id, cls, text, title = '') => {
+    Object.assign($(id), { className: `pill ${cls}`, textContent: text, title });
+  };
+
+  async function check() {
+    if (checking || document.hidden) return;
+    checking = true;
+    let g = null;
+    let remote = [];
+    try {
+      const r = await apiFetch('/v1/health');
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      if (!d.counts) {
+        pill('api-status', 'warn', 'Owner access required', 'Check your API token');
+      } else {
+        pill('api-status', 'ok', 'API ✓', `${amount(d.counts.media_items)} photos`);
+        g = d.glimmer;
+        remote = d.remote_roles?.filter((role) => role === 'general' || role === 'vision') ?? ['unknown'];
+      }
+    } catch {
+      pill('api-status', 'down', 'API offline', 'Start crumbs serve');
+    } finally {
+      checking = false;
+    }
+    const ready = g?.state === 'ready';
+    if (!g) pill('glimmer-status', 'unknown', 'Ask model ?');
+    else if (ready) pill('glimmer-status', 'ok', 'Ask model ✓', `${g.model || 'Ready'} · ${g.latency_ms} ms · checked ${g.checked_at}`);
+    else pill('glimmer-status', g.state === 'loading' ? 'warn' : 'down', `Ask model ${g.state}`);
+    const nextScope = g ? JSON.stringify([remote, g.model]) : scope;
+    if (scope !== nextScope) preference = null;
+    scope = nextScope;
+    toggle.disabled = !ready;
+    toggle.checked = ready && (preference ?? remote.length === 0);
+    const notes = [];
+    if (remote.includes('general')) notes.push('The agent sends questions and lookup results to a remote model.');
+    if (remote.includes('vision')) notes.push('The agent may send photos to a remote vision model.');
+    if (remote.includes('unknown')) notes.push('This API does not report whether models are remote.');
+    if (!ready) notes.push('Ask uses the built-in parser while the model is unavailable.');
+    $('agent-note').textContent = notes.length ? ' ' + notes.join(' ') : '';
+  }
+  check();
+  setInterval(check, 15000);
+  document.addEventListener('visibilitychange', check);
+}

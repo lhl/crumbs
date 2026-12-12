@@ -218,12 +218,14 @@ class ApiTests(unittest.TestCase):
             self.assertNotIn("review", a["results"][0])
             self.assertIn("review", o["results"][0])
             self.assertEqual(get("/v1/history", "synthetic-owner")["places"], [])
-            for path in ("/v1/review/inbox", "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
+            self.assertEqual(get("/v1/checkins", "synthetic-owner")["items"], [])
+            for path in ("/v1/checkins", "/v1/review/inbox", "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
                          "/v1/lodging"):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     get(path, "synthetic-agent")
                 self.assertEqual(err.exception.code, 403)
-            for path, code in (("/v1/history?visit=1", 404), ("/v1/history?offset=x", 400),
+            for path, code in (("/v1/checkins?year=x", 400), ("/v1/checkins?venue_at=1", 404),
+                               ("/v1/history?visit=1", 404), ("/v1/history?offset=x", 400),
                                ("/v1/media/1/similar", 404), ("/v1/media/1/similar?limit=-1", 400)):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     get(path, "synthetic-owner")

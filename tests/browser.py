@@ -15,6 +15,7 @@ from playwright.sync_api import sync_playwright, expect
 from crumbs.images import MAGICK
 from crumbs import api, config, db
 from test_ask_review import build_store
+from test_checkins import add as add_checkin
 from test_history import add_trip
 from test_lodging import add_night
 from test_similarity import add_vectors
@@ -48,6 +49,9 @@ def main(root):
     conn.execute("UPDATE review_questions SET priority=5 WHERE id=10")
     conn.commit()
     add_night(conn)
+    add_checkin(conn, key="before", name="Prior Inn", when="2012-01-01 02:00:00")
+    for i in range(40):
+        add_checkin(conn, key=f"other{i}", name="Other café", venue="b", when="2010-01-01 02:00:00")
     conn.close()
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
@@ -97,6 +101,24 @@ def main(root):
         page.locator(".stay-photo").click()
         expect(page.locator("#viewer")).to_be_visible()
         page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("[data-section=checkins]").click()
+        expect(page.locator(".checkin-row")).to_have_count(40)
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        page.get_by_text("Older", exact=True).click()
+        expect(page.locator(".checkin-row")).to_have_count(2)
+        page.get_by_text("Newer", exact=True).click()
+        expect(page.locator(".checkin-row")).to_have_count(40)
+        page.get_by_label("Check-in year").select_option("2012")
+        expect(page.locator(".checkin-row")).to_have_count(1)
+        expect(page.locator(".checkin-row")).to_contain_text("Prior Inn")
+        page.get_by_text("2 here", exact=True).click()
+        expect(page.locator(".checkin-row")).to_have_count(2)
+        page.get_by_label("Search check-ins").fill("hotel")
+        page.get_by_label("Search check-ins").press("Enter")
+        expect(page.locator(".checkin-row")).to_have_count(1)
+        expect(page.locator(".checkin-row")).to_contain_text("Check-in Inn")
+        page.set_viewport_size({"width": 1280, "height": 720})
         page.locator("[data-section=days]").click()
         page.locator("[data-day='2026-01-20']").click()
         page.get_by_text("See evidence", exact=True).click()

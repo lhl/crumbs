@@ -123,3 +123,78 @@ def evidence(conn, visit_id):
               SELECT 1 FROM review_questions q WHERE q.visit_id=l.visit_id
               AND json_extract(q.answer,'$.rejected_checkin')=c.id)""", (visit_id,)).fetchone()
     return dict(row) if row else None
+
+
+PAGE_SIZE = 40
+
+
+def timeline(conn, params):
+    conn.execute("SAVEPOINT checkin_read")
+    try:
+        return _timeline(conn, params)
+    finally:
+        conn.execute("RELEASE checkin_read")
+
+
+def _timeline(conn, params):
+    """Bounded owner-only pages, including observations outside the photo timeline.
+
+    Search casefolded text in one pass over the latest observations. Only local
+    IDs leave the database. Repeat counts use provider venue identity, never a
+    same-name guess about branches.
+    """
+    from .foursquare import coverage
+
+    if any(key not in ("offset", "year", "q", "venue_at") or len(values) != 1
+           for key, values in params.items()):
+        raise ValueError("Expected offset, year, q or venue_at")
+    query = params.get("q", [""])[0].strip().casefold()
+    year = params.get("year", [""])[0]
+    if len(query) > 200 or (year and (not year.isascii() or not year.isdigit() or len(year) != 4)):
+        raise ValueError("Expected a four-digit year and at most 200 search characters")
+    offset = int(params.get("offset", ["0"])[0])
+    if not 0 <= offset < 2**63:
+        raise ValueError("Invalid offset")
+    venue = None
+    if "venue_at" in params:
+        key = int(params["venue_at"][0])
+        if not 0 < key < 2**63:
+            raise ValueError("Invalid check-in ID")
+        row = conn.execute("SELECT venue_id FROM checkins WHERE provider='foursquare' AND id=?", (key,)).fetchone()
+        if not row or not row[0]:
+            raise LookupError("Venue no longer available. Refresh check-ins.")
+        venue = row[0]
+
+    years, venues, page = set(), Counter(), []
+    total = 0
+    for r in conn.execute(
+            """SELECT c.id,c.venue_id,c.venue_name,c.category,c.offset_min,c.checked_utc,l.visit_id,
+                      datetime(c.checked_utc,printf('%+d minutes',coalesce(c.offset_min,0))) AS displayed
+               FROM checkins c LEFT JOIN visit_checkins l ON l.checkin_id=c.id
+               WHERE c.provider='foursquare' ORDER BY c.checked_utc DESC,c.id DESC"""):
+        if r["venue_id"]:
+            venues[r["venue_id"]] += 1
+        stamp = r["displayed"] or r["checked_utc"]
+        years.add(stamp[:4])
+        if (venue and r["venue_id"] != venue) or (year and stamp[:4] != year):
+            continue
+        if query and not any(query in (field or "").casefold() for field in (r["venue_name"], r["category"], stamp)):
+            continue
+        if offset <= total < offset + PAGE_SIZE:
+            page.append(r)
+        total += 1
+
+    results = []
+    for r in page:
+        visit = r["visit_id"]
+        if visit is not None:
+            link = evidence(conn, visit)
+            if not link or link["id"] != r["id"]:
+                visit = None
+        results.append({"id": r["id"], "name": r["venue_name"], "category": r["category"],
+                        "time": r["displayed"] or r["checked_utc"],
+                        "offset_min": r["offset_min"] if r["displayed"] else None,
+                        "at_venue": venues.get(r["venue_id"]), "visit_id": visit})
+    return {"sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
+            "next": offset + PAGE_SIZE if offset + PAGE_SIZE < total else None,
+            "previous": max(0, offset - PAGE_SIZE) if offset else None}

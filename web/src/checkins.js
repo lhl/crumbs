@@ -1,0 +1,90 @@
+// The provider supplies a wall-clock offset for some observations. Never
+// substitute the viewer's current time zone when an offset is absent.
+function localTime(item) {
+  const m = item.offset_min;
+  if (m == null) return `${item.time.slice(0, 16)} UTC · local offset unknown`;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${item.time.slice(0, 16)} · UTC${m < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(m) / 60))}:${pad(Math.abs(m) % 60)}`;
+}
+
+export function checkinBrowser({ tools, content, panel, status, read, push, esc }) {
+  let filter = {}, offset = 0;
+
+  async function load(restore) {
+    tools.replaceChildren();
+    content.replaceChildren();
+    const page = await read({ ...filter, offset }, '/v1/checkins');
+    if (!page) return;
+    tools.innerHTML = `<form class="checkin-search">
+      <input type="search" aria-label="Search check-ins" placeholder="Place, category or date" maxlength="200">
+      <select aria-label="Check-in year"><option value="">All years</option>
+        ${page.years.map((y) => `<option>${esc(y)}</option>`).join('')}
+      </select><button>Search</button>
+      <button type="button" class="clear-filters">All check-ins</button>
+    </form>`;
+    const form = tools.querySelector('form');
+    const input = form.querySelector('input');
+    const year = form.querySelector('select');
+    input.value = filter.q || '';
+    year.value = filter.year || '';
+    form.querySelector('.clear-filters').hidden = !Object.keys(filter).length;
+    form.querySelector('.clear-filters').onclick = () => start();
+    function apply() {
+      const next = filter.venue_at ? { venue_at: filter.venue_at } : {};
+      if (input.value.trim()) next.q = input.value.trim();
+      if (year.value) next.year = year.value;
+      return start(next);
+    }
+    form.onsubmit = (e) => { e.preventDefault(); apply(); };
+    year.onchange = apply;
+    input.onsearch = () => { if (!input.value && filter.q) apply(); };
+    const full = page.sync?.last_full;
+    const sync = page.sync ? ` · Last synced ${page.sync.completed_at.slice(0, 16)} UTC` : '';
+    const gap = full?.reported_but_unavailable
+      ? ` · Last full sync returned ${full.readable.toLocaleString()} of ${full.reported.toLocaleString()} reported` : '';
+    const where = filter.venue_at ? ' at this venue' : '';
+    status.textContent = page.total
+      ? `Foursquare · ${offset + 1}–${offset + page.items.length} of ${page.total.toLocaleString()}${where}${sync}${gap}`
+      : Object.keys(filter).length ? 'No check-ins matched these filters.'
+        : 'No check-ins yet. Use crumbs sync-foursquare or crumbs import-foursquare.';
+    const list = document.createElement('div');
+    list.className = 'checkin-list';
+    content.append(list);
+    for (const item of page.items) {
+      const row = document.createElement('div');
+      row.className = 'checkin-row';
+      row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong>
+        <small>${esc([item.category, localTime(item)].filter(Boolean).join(' · '))}</small></div>`;
+      if (item.at_venue > 1 && !filter.venue_at) {
+        const repeats = document.createElement('button');
+        repeats.textContent = `${item.at_venue.toLocaleString()} here`;
+        repeats.onclick = () => start({ venue_at: item.id });
+        row.append(repeats);
+      }
+      if (item.visit_id != null) {
+        const link = document.createElement('button');
+        link.textContent = 'Related photo stop';
+        link.title = 'Matched by time and distance. Check the visit evidence.';
+        link.onclick = () => push('visit', item.visit_id, `Photo evidence · ${item.time.slice(0, 10)}`);
+        row.append(link);
+      }
+      list.append(row);
+    }
+    for (const [label, position] of [['Newer', page.previous], ['Older', page.next]]) {
+      if (position == null) continue;
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.onclick = () => { offset = position; load(); };
+      list.append(button);
+    }
+    panel.scrollTop = restore?.top || 0;
+  }
+
+  function start(params = {}) {
+    filter = params;
+    offset = 0;
+    return load();
+  }
+
+  return (restore) => restore ? load(restore) : start();
+}

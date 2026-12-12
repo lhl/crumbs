@@ -89,3 +89,53 @@ class EvidenceTests(TestCase):
         self.assertIsNone(checkins.evidence(c, 1))
         self.assertNotEqual(ask.visit_place(c, 1)["name"], "Synthetic Bell")
         self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 1)
+
+
+class CheckinTimelineTests(TestCase):
+    def setUp(self):
+        self.c = fixture()
+        self.addCleanup(self.c.close)
+
+    def test_outside_photo_history_dates_repeats_and_edits(self):
+        from unittest.mock import patch
+
+        add(self.c, key="omit-key", venue="omit-venue", name="Straße", when="2010-12-31 22:30:00")
+        add(self.c, key="two", venue="omit-venue", name="Updated", when="2012-04-29 12:00:00")
+        add(self.c, key="three", venue="other", name="Updated", when="2012-04-29 12:00:00")
+        add(self.c, key="three", venue="other", name="New label", when="2012-04-29 12:00:00")
+        with self.c:
+            foursquare._store(self.c, [foursquare._record({"id": "missing", "createdAt": 0})], 1)
+        data = checkins.timeline(self.c, {})
+        self.assertEqual((data["years"], data["total"]), (["2012", "2011", "1970"], 4))
+        self.assertNotIn("omit-", str(data))
+        unknown = data["items"][-1]
+        self.assertIsNone(unknown["name"])
+        self.assertIsNone(unknown["offset_min"])
+        self.assertIsNone(unknown["at_venue"])
+        first = checkins.timeline(self.c, {"year": ["2011"], "q": ["strasse"]})["items"][0]
+        self.assertEqual(first["time"], "2011-01-01 07:30:00")
+        self.assertEqual(first["at_venue"], 2)
+        self.assertIsNone(first["visit_id"])
+        self.assertEqual(checkins.timeline(self.c, {"q": ["2012-04"]})["total"], 2)
+        with patch.object(checkins, "PAGE_SIZE", 1):
+            q = {"venue_at": [str(first["id"])]}
+            page = checkins.timeline(self.c, q)
+            self.assertEqual((page["next"], page["items"][0]["name"]), (1, "Updated"))
+            page = checkins.timeline(self.c, {**q, "offset": ["1"]})
+            self.assertEqual((page["previous"], page["next"], page["items"][0]), (0, None, first))
+
+    def test_rejections_hide_links_not_observations(self):
+        from crumbs import reconcile, review
+
+        add(self.c, name="Synthetic Bell")
+        reconcile.reconcile_all(self.c)
+        self.assertEqual(checkins.timeline(self.c, {})["items"][0]["visit_id"], 1)
+        q = self.c.execute("SELECT id FROM review_questions WHERE kind='checkin'").fetchone()[0]
+        review.answer_question(self.c, q, "reject")
+        self.assertIsNone(checkins.timeline(self.c, {})["items"][0]["visit_id"])
+
+    def test_validates_filters(self):
+        for bad in ({"year": ["20"]}, {"q": ["x" * 201]}, {"offset": ["-2"]}, {"year": ["2019", "2021"]},
+                    {"venue_at": ["0"]}, {"provider": ["other"]}):
+            with self.assertRaises(ValueError):
+                checkins.timeline(self.c, bad)

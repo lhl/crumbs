@@ -35,3 +35,11 @@ The comparison uses stored DINOv3 vectors locally and needs no inference server.
 Evidence within 150 m is shown by source. A lodging-category check-in or a GPS photo classified as lodging can be linked up to 12 hours before or six hours after the overnight instant. Nearby map listings are alternatives, with at most three shown. Lodging plans pair adjacent check-in and checkout markers with the same normalized name, positions within 150 m and one to 60 nights between them. Known instants use the estimated time zone at the lodging coordinates for this pairing. The plan must include that night and be within 150 m of the dwell. None of these rules confirms a hotel. Other lodging check-ins during trips are shown separately.
 
 Run `crumbs lodging` for aggregate counts. The owner's `GET /v1/lodging` shows the evidence without home coordinates, file paths or provider account IDs. `GET /v1/history` includes plans. A trip's first page includes overlapping events and overnight evidence. These results are computed locally on demand and do not require another inference run.
+
+## Check-in history
+
+**Check-ins** shows the most recent version of every imported Foursquare observation, including those with no photos or known venue. Search by venue, category or date, filter by year, and use **Older** or **Newer** for the next page. A repeat count opens all visits to that same Foursquare venue across all dates, even if its displayed name changed. Identically named branches with different provider IDs remain separate.
+
+Times use the check-in's recorded offset. When it is missing, the page explicitly marks UTC and filters on that date. **Related photo stop** opens the evidence from a match in time and distance. Rejecting a link leaves the original check-in in this view. The header shows the last successful sync and any difference between the reported total and the last full scan.
+
+The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `year`, `offset` and optionally `venue_at` (a local observation ID) to filter. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response.

@@ -231,15 +231,16 @@ def make_handler(conn):
                     from .lodging import evidence
 
                     return self._json(evidence(conn))
-                if path == "/v1/history":
+                if path in ("/v1/history", "/v1/checkins"):
                     if self._role() != "owner":
                         return self._json({"error": "owner only"}, 403)
                     from .history import read
+                    from .checkins import timeline
 
                     try:
-                        return self._json(read(conn, parse_qs(u.query, keep_blank_values=True)))
-                    except ValueError as e:
-                        return self._json({"error": str(e)}, 400)
+                        return self._json(timeline(conn, q) if path == "/v1/checkins" else read(conn, q))
+                    except (ValueError, OverflowError):
+                        return self._json({"error": "invalid history parameters"}, 400)
                     except LookupError as e:
                         return self._json({"error": str(e)}, 404)
                 if path == "/v1/review/inbox":

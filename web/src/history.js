@@ -1,5 +1,6 @@
 // Owner-only drill-down. The map contains only geotagged photos, so the
 // visit inspector also builds viewer objects from the evidence response.
+import { checkinBrowser } from './checkins.js';
 import { apiFetch, setImg } from './api.js';
 import { drawLodging, drawPlans } from './itinerary.js';
 
@@ -116,12 +117,15 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     add(initial);
   }
 
+  const showCheckins = checkinBrowser({ tools, content, panel, status, read, push, esc });
+
   async function browse(restore) {
     request++;
     stack = [];
     reset('History');
     if (!index) return;
     if (section === 'days') return calendar();
+    if (section === 'checkins') return showCheckins(restore);
     if (section === 'plans') {
       status.textContent = index.plans.length
         ? `${count(index.plans.length, 'event')} · Scheduled travel. Attendance is unverified.`

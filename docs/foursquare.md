@@ -36,3 +36,7 @@ The report separates all linked stops from those with food photos. Candidate rec
 Run `crumbs reconcile` after syncing. It rebuilds the stop links using the same ambiguity rules as the comparison report. A single matched check-in supplies a tentative place name and the evidence card shows the distance and time gap. A competing map guess stays visible. Both Ask modes can retrieve these stops by name. The link is inferred, even though the source check-in is observed.
 
 The review inbox can ask about a link. Confirming records an owner-provided name. Rejecting suppresses that association while preserving the original check-in. New sync data takes effect on the next reconciliation. Hosted Ask can see matching place names when enabled.
+
+## Browse all observations
+
+Open [History → Check-ins](history.md#check-in-history) for a searchable timeline independent of photo coverage. You can browse immediately after a sync or import. Run `crumbs run --no-inference` to update the optional links to photo stops.

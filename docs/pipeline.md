@@ -120,7 +120,11 @@ The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` an
 
 Open **Status → Storage and backups** to estimate space for the database and the referenced analysis JPEGs on the server. The owner-only `GET /v1/storage` checks the default destination on demand and reports where the store is configured without returning paths. It identifies whether the database and backup destination share a volume.
 
-Use `crumbs storage` for the same report in the terminal, or `crumbs storage DIRECTORY` to check space on another device. These commands read the existing archive without migrating it and leave the destination untouched. A new directory uses the filesystem of its closest existing parent. Check that the intended drive is mounted first.
+Use `crumbs storage` for the space report in the terminal, or `crumbs storage DIRECTORY` to check space on another device. These commands read the existing archive without migrating it and leave the destination untouched. A new directory uses the filesystem of its closest existing parent. Check that the intended drive is mounted first.
+
+The owner API adds `database_backup` to the space report. Check `state` and `required_free_bytes` first. To create one database snapshot, send `POST /v1/backups` with `{"scope":"database","confirmation":"CODE"}` using the single-use code from `database_backup.confirmation`. The server only writes to its configured backup directory. It checks again for twice the live database size plus 64 MiB of available space to leave room for other writes. The code is absent or null during a backup or when space is low.
+
+The response gives the verified snapshot name, sizes and counts. After an interrupted request, reopen storage and check `state` and `last_verified` before retrying. The latter describes the last successful web backup during this server session. It does not recheck those files. A reused code or busy archive returns 409. A failed space check returns 507. Use the CLI for another destination or for analysis images.
 
 The estimate includes committed SQLite pages and the sizes of the referenced files. It excludes filesystem overhead and changes during copying. A compact snapshot can be smaller than the live database. A missing or linked JPEG makes the estimate with images incomplete. The space check does not decode images or verify a backup. `crumbs backup --with-analysis` stops early if copies are unavailable or the images alone exceed free space.
 

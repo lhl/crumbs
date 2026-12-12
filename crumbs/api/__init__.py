@@ -236,9 +236,11 @@ def create_app(conn) -> FastAPI:
 
     @owner.get("/storage")
     def storage():
-        from .. import backup
+        return updates.storage(conn)
 
-        return backup.storage(conn)
+    @owner.post("/backups")
+    def create_backup(item: contract.DatabaseBackup):
+        return updates.snapshot(conn, item.confirmation)
 
     @owner.get("/imports")
     def imports(source: str | None = None, before: int | None = None):

@@ -1,5 +1,6 @@
 """Check backup scope and integrity using only generated files."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
@@ -8,15 +9,17 @@ from pathlib import Path
 import sqlite3
 import stat
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
-from crumbs import backup, cli, config, db
+from crumbs import api, backup, cli, config, db
 from crumbs.sources import files
 from test_ask_review import build_store
 from test_foursquare import checkin
+from test_netguard import _Server
 
 
 class BackupTests(TestCase):
@@ -43,6 +46,89 @@ class BackupTests(TestCase):
             self.assertEqual(cli.main(list(map(str, args))), 0)
         self.assertNotIn("omit", out.getvalue())
         return json.loads(out.getvalue())
+
+    def web(self):
+        with patch.dict(os.environ, CRUMBS_AGENT_TOKEN="agent", CRUMBS_API_TOKEN="owner"):
+            self.server = _Server(api.create_app(db.ThreadLocalConnection(self.path)))
+        self.addCleanup(self.server.close)
+        return {"scope": "database", "confirmation": self.web_status()["confirmation"]}
+
+    def web_status(self):
+        response, body = self.server.request("GET", "/v1/storage", {"Authorization": "Bearer owner"})
+        self.assertEqual(response.status, 200)
+        self.assertNotIn(b"omit", body)
+        return json.loads(body)["database_backup"]
+
+    def post(self, data, expected=200, token="owner", path="/v1/backups"):
+        response, body = self.server.request("POST", path, {"Authorization": "Bearer " + token,
+                                            "Content-Type": "application/json"}, json.dumps(data))
+        self.assertEqual(response.status, expected, body)
+        self.assertNotIn(b"omit", body)
+        return json.loads(body)
+
+    def test_web_backs_up_the_served_connection_once_to_the_default_destination(self):
+        self.photos()
+        data = self.web()
+        self.post(data, 403, "agent")
+        self.post(data, 401, "wrong")
+        self.post(data, 403, path="/v1/backups?tier=0")
+        self.post({**data, "scope": "analysis"}, 400)
+        self.post({**data, "directory": "omit"}, 400)
+        self.post({"scope": "database"}, 400)
+        self.assertFalse(self.snapshots.exists())
+        with patch.object(config, "DB_PATH", self.root / "unused.db"):
+            record = self.post(data)
+        self.assertFalse(record["analysis_included"])
+        self.assertEqual(record["photos"], 3)
+        self.assertEqual(self.web_status()["last_verified"], record)
+        self.assertEqual(self.web_status()["state"], "done")
+        self.post(data, 409)
+        snap = self.snapshots / record["snapshot"]
+        self.assertEqual(list(self.snapshots.iterdir()), [snap])
+        self.assertEqual(self.invoke("verify-backup", snap), record)
+        self.assertFalse((snap / "analysis").exists())
+
+    def test_web_space_rechecked_and_partial_writes_cleaned_up(self):
+        data = self.web()
+        needed = self.web_status()["required_free_bytes"]
+        self.assertGreater(needed, self.invoke("storage")["database_bytes"])
+        with patch("crumbs.backup.shutil.disk_usage", return_value=Mock(free=needed - 1)):
+            self.assertIsNone(self.web_status()["confirmation"])
+            self.post(data, 507)
+            self.assertFalse(self.snapshots.exists())
+        self.post(data, 409)
+        data["confirmation"] = self.web_status()["confirmation"]
+        with patch("crumbs.backup._sync_directory", side_effect=OSError("omit")):
+            self.post(data, 503)
+        self.assertFalse(list(self.snapshots.iterdir()))
+        self.assertEqual(self.web_status()["state"], "failed")
+        self.assertIsNone(self.web_status()["last_verified"])
+        self.post(data, 409)
+        self.post({**data, "confirmation": self.web_status()["confirmation"]})
+
+    def test_web_snapshot_serializes_with_other_archive_operations(self):
+        data = self.web()
+        started, release = Event(), Event()
+        create = backup.create_database
+
+        def pause(c):
+            started.set()
+            self.assertTrue(release.wait(timeout=4))
+            return create(c)
+
+        with patch.object(backup, "create_database", pause), ThreadPoolExecutor(1) as pool:
+            first = pool.submit(self.post, data)
+            try:
+                self.assertTrue(started.wait(timeout=3))
+                self.assertEqual(self.web_status()["state"], "running")
+                self.assertIsNone(self.web_status()["confirmation"])
+                self.post(data, 409)
+                self.post({"scope": "derived"}, 409, path="/v1/rebuild")
+            finally:
+                release.set()
+            saved = first.result()
+        self.assertEqual(self.web_status()["last_verified"], saved)
+        self.assertEqual(len(list(self.snapshots.iterdir())), 1)
 
     def test_cli_sees_committed_wal_and_never_initializes_a_missing_store(self):
         self.assertTrue(self.path.with_name("live.db-wal").stat().st_size)

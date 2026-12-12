@@ -37,6 +37,12 @@ class RemoveImport(BaseModel):
     confirmation: str = Field(pattern=r"^[0-9a-f]{20}$")
 
 
+class DatabaseBackup(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    scope: Literal["database"]
+    confirmation: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
 class FoursquareSync(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     scope: Literal["checkins"]

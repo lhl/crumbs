@@ -18,7 +18,17 @@ MANIFEST = "crumbs-snapshot.json"
 
 
 class InsufficientSpace(ValueError):
-    """The image files alone exceed available destination space."""
+    """The destination does not have the requested backup space."""
+
+
+def database_budget(database_bytes):
+    """Leave working space for writes and compaction on the server volume."""
+    return 2 * database_bytes + 64 * 1024**2
+
+
+def _database_bytes(conn):
+    pages = conn.execute("PRAGMA main.page_count").fetchone()[0]
+    return pages * conn.execute("PRAGMA main.page_size").fetchone()[0]
 
 
 def _image_keys(conn):
@@ -49,8 +59,7 @@ def storage(conn, parent=None):
     """
     conn.execute("SAVEPOINT storage_read")
     try:
-        pages = conn.execute("PRAGMA main.page_count").fetchone()[0]
-        page_size = conn.execute("PRAGMA main.page_size").fetchone()[0]
+        db_bytes = _database_bytes(conn)
         db_path = next(r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main")
         keys = list(_image_keys(conn))
     finally:
@@ -63,7 +72,6 @@ def storage(conn, parent=None):
         kind = "shisa"
     target = _volume(parent if parent is not None else directory / "backups")
     free = shutil.disk_usage(target).free
-    db_bytes = pages * page_size
     missing = size = 0
     if config.ANALYSIS_DIR.is_symlink():
         missing = len(keys)
@@ -211,6 +219,19 @@ def create(parent: Path, with_analysis=False):
             raise ValueError("Missing analysis copies.")
         if report["analysis_bytes"] > report["destination_free_bytes"]:
             raise InsufficientSpace("The images alone exceed free space. Choose a larger backup destination.")
+    with _reader(config.DB_PATH) as live:
+        return _snapshot(live, parent, with_analysis)
+
+
+def create_database(conn):
+    """Snapshot the connected archive in the server's fixed backup directory."""
+    parent = config.DATA_DIR.resolve() / "backups"
+    if shutil.disk_usage(_volume(parent)).free < database_budget(_database_bytes(conn)):
+        raise InsufficientSpace("Check server space before backing up.")
+    return _snapshot(conn, parent, False)
+
+
+def _snapshot(live, parent, with_analysis):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"crumbs-{stamp}-", dir=parent))
@@ -218,8 +239,7 @@ def create(parent: Path, with_analysis=False):
         db_path = folder / "crumbs.db"
         with _create_file(db_path):
             pass
-        with _reader(config.DB_PATH) as live:
-            live.execute("VACUUM main INTO ?", (str(db_path.resolve()),))
+        live.execute("VACUUM main INTO ?", (str(db_path.resolve()),))
         with db_path.open("rb") as store:
             os.fsync(store.fileno())
         report = _inspect(folder, with_analysis, config.ANALYSIS_DIR)

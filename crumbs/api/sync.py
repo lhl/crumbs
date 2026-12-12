@@ -1,8 +1,9 @@
 """Owner-initiated archive updates. One writer per web server, no scheduler."""
 
+import secrets
 from threading import Lock
 
-from .. import clock_review, foursquare, home_review, pipeline, stop_boundaries, trip_boundaries, venue_preferences
+from .. import backup, clock_review, foursquare, home_review, pipeline, stop_boundaries, trip_boundaries, venue_preferences
 from ..sources import files, ledger, removal
 from .guard import error
 
@@ -12,6 +13,9 @@ class ArchiveUpdates:
         self._lock = Lock()
         self._editing = False
         self._states = {"checkin_sync": {"state": "idle"}, "rebuild": {"state": "idle"}}
+        self._backup_code = secrets.token_hex(16)
+        self._backup_state = "idle"
+        self._last_backup = None
 
     def progress(self):
         with self._lock:
@@ -19,6 +23,39 @@ class ArchiveUpdates:
 
     def _busy(self):
         return self._editing or any(job["state"] == "running" for job in self._states.values())
+
+    def storage(self, conn):
+        report = backup.storage(conn)
+        budget = backup.database_budget(report["database_bytes"])
+        with self._lock:
+            available = self._backup_state != "running" and report["destination_free_bytes"] >= budget
+            report["database_backup"] = {
+                "required_free_bytes": budget, "state": self._backup_state, "last_verified": self._last_backup,
+                "confirmation": self._backup_code if available else None,
+            }
+        return report
+
+    def snapshot(self, conn, confirmation):
+        def apply():
+            with self._lock:
+                if not secrets.compare_digest(self._backup_code, confirmation):
+                    return error(409, "Reopen storage to check the backup state.")
+                # One use across all tabs, including after a lost response.
+                self._backup_code = secrets.token_hex(16)
+                self._backup_state = "running"
+            result = None
+            try:
+                result = backup.create_database(conn)
+                return result
+            except backup.InsufficientSpace:
+                return error(507, "Insufficient space for a database backup.")
+            finally:
+                with self._lock:
+                    self._backup_state = "done" if result else "failed"
+                    if result:
+                        self._last_backup = result
+
+        return self._edit(apply, "the database backup")
 
     def review_home(self, conn, item):
         return self._edit(lambda: home_review.review(conn, **item.model_dump()), "home periods")

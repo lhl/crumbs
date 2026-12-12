@@ -37,6 +37,25 @@ class MomentTests(TestCase):
         self.assertEqual([(p["offset_min"], p["media"]) for p in detail["moments"]],
                          [(-240, [1]), (-300, [2, 3])])
 
+    def test_single_stop_keeps_untimed_photos_without_scanning_unrelated_times(self):
+        self.s.photo("2025-03-01 11:30:00")
+        self.s.photo("2025-03-01 11:25:00")
+        group.group_all(self.c)
+        untimed = self.s.photo(None)
+        self.c.execute("INSERT INTO visit_media VALUES (1,?)", (untimed,))
+        for _ in range(1000):
+            self.s.photo("2025-03-02 11:00:00")
+        # A full materialization of current_media_time would exceed this by
+        # several times. Count VM instructions rather than timing the host.
+        self.c.set_progress_handler(lambda: 1, 10000)
+        try:
+            self.assertEqual(ask._visit_media(self.c, 1), [untimed, 2, 1])
+            photos = history._inspect(self.c, 1, {})["photos"]
+            self.assertEqual([p["id"] for p in photos], [untimed, 2, 1])
+            self.assertIsNone(photos[0]["offset_min"])
+        finally:
+            self.c.set_progress_handler(None, 0)
+
     def test_snapshot_agrees_with_direct_partition_and_invalidates_on_edits(self):
         for clock in ("12:00:00", "12:19:00", "12:43:00"):
             self.s.photo("2025-05-01 " + clock)

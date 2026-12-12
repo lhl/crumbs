@@ -83,6 +83,7 @@ class QueueTests(unittest.TestCase):
         reads = [q for q in queries if "FROM current_extraction" in q]
         self.assertEqual(len(reads), 1)
         self.assertIn("WHERE visit_id IN", reads[0])
+        self.assertEqual(sum("current_media_time" in q for q in queries), len(cards))
         sign = next(q for q in cards if q["kind"] == "sign")
         self.assertEqual(sign["visit"]["media"][0], 400)
 

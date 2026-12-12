@@ -135,10 +135,22 @@ def _latest_extractions(conn, visit_ids=None):
     return out
 
 
+# Restrict time lookups before the outer join. Otherwise SQLite can materialize
+# the entire time view once per card. Untimed photos still belong on the card.
+VISIT_TIMES = """
+    WITH visit_times AS (
+        SELECT t.media_id, t.utc, t.local, t.offset_min, t.tz_source
+        FROM visit_media vm JOIN current_media_time t ON t.media_id=vm.media_id
+        WHERE vm.visit_id=?1
+    )
+"""
+
+
 def _visit_media(conn, visit_id):
     return [r[0] for r in conn.execute(
-        "SELECT vm.media_id FROM visit_media vm LEFT JOIN current_media_time t ON t.media_id=vm.media_id "
-        "WHERE vm.visit_id = ? ORDER BY coalesce(t.utc,t.local), vm.media_id", (visit_id,))]
+        VISIT_TIMES + """
+        SELECT vm.media_id FROM visit_media vm LEFT JOIN visit_times t ON t.media_id=vm.media_id
+        WHERE vm.visit_id=?1 ORDER BY coalesce(t.utc,t.local),vm.media_id""", (visit_id,))]
 
 
 def _food_media(conn, visit_id):
@@ -152,10 +164,9 @@ def dish_basis(dish):
     return BASIS.get(dish.get("basis"), dish.get("basis") or "unknown")
 
 
-def _visit_dishes(conn, visit_id, ex=None):
-    ex = ex if ex is not None else _latest_extractions(conn, [visit_id])
+def _visit_dishes(media, ex):
     dishes, seen = [], set()
-    for mid in _visit_media(conn, visit_id):
+    for mid in media:
         for d in (ex.get(mid) or {}).get("dish_candidates", []) or []:
             name = (d.get("name") or "").strip()
             key = (name.casefold(), dish_basis(d))
@@ -166,9 +177,9 @@ def _visit_dishes(conn, visit_id, ex=None):
     return sorted(dishes, key=lambda d: d["basis"] != "menu")
 
 
-def _visit_text_names(conn, visit_id, ex):
+def _visit_text_names(media, ex):
     names = []
-    for mid in _visit_media(conn, visit_id):
+    for mid in media:
         for p in (ex.get(mid) or {}).get("place_name_candidates", []) or []:
             n = (p.get("name") or "").strip()
             if n and n not in names:
@@ -222,14 +233,15 @@ def visit_place(conn, visit_id):
 
 def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
     ex = ex if ex is not None else _latest_extractions(conn, [visit_id])
-    dishes = _visit_dishes(conn, visit_id, ex)
+    media = _visit_media(conn, visit_id)
+    dishes = _visit_dishes(media, ex)
     if match:
         # Dishes that matched the question first, so the card shows why it is here.
         dishes.sort(key=lambda d: -sum(t in d["name"].lower() for t in match))
     v = conn.execute("SELECT * FROM visits WHERE id = ?", (visit_id,)).fetchone()
     food = _food_media(conn, visit_id)
     ordered = list(dict.fromkeys(list(matched_media) +
-                                 [m for m in _visit_media(conn, visit_id) if m in food or m in ex]))
+                                 [m for m in media if m in food or m in ex]))
     q = conn.execute("SELECT id, question, kind, subject, place_id, media_id FROM review_questions WHERE visit_id = ? AND status = 'open' "
                      "ORDER BY id LIMIT 1", (visit_id,)).fetchone()
     place = visit_place(conn, visit_id)
@@ -238,7 +250,7 @@ def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
         "date": (v["started_at"] or "")[:10] or None,
         "place": place,
         "checkin": checkins.evidence(conn, visit_id),
-        "text_names": _visit_text_names(conn, visit_id, ex)[:3],
+        "text_names": _visit_text_names(media, ex)[:3],
         "dishes": dishes[:6],
         "media": ordered[:4],
         "food_photos": len(food),

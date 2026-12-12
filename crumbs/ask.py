@@ -28,6 +28,8 @@ Families, in order:
   D. keyword fallback over extraction text.
 """
 
+from calendar import monthrange
+from datetime import date
 import json
 import re
 
@@ -56,20 +58,36 @@ CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯]+")
 # -- query parsing -----------------------------------------------------------
 
 def _window_from_query(q: str):
+    iso = re.search(r"\b(\d{4}-\d{1,2}(?:-\d{1,2})?)\b", q)
+    if iso:
+        return calendar_window(iso[1])
     m = re.search(r"(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})", q)
     if m:
         y, mo = int(m.group(2)), MONTHS[m.group(1)]
-        return (f"{y}-{mo:02d}-01", f"{y}-{mo:02d}-31")
+        return calendar_window(f"{y}-{mo:02d}")
     m = re.search(r"\b(20\d{2})\b", q)
     if m:
         return (f"{m.group(1)}-01-01", f"{m.group(1)}-12-31")
     return None
 
 
+def calendar_window(text):
+    parts = str(text).strip().split("-")
+    if not re.fullmatch(r"\d{4}(?:-\d{1,2}){0,2}", str(text).strip()):
+        raise ValueError("Invalid date")
+    start = date(*map(int, parts + ["1"] * (3 - len(parts)))).isoformat()
+    if len(parts) == 3:
+        return start, start
+    if len(parts) == 2:
+        return start, start[:7] + "-" + str(monthrange(int(parts[0]), int(parts[1]))[1])
+    return start, start[:4] + "-12-31"
+
+
 def _area_query(conn, q: str):
     """Resolve only explicit area phrases. Keep food words and venue names intact."""
     text = q.strip(" ?!.")
-    text = re.sub(r"\s+(?:(?:in|during)\s+)?(?:(?:" + "|".join(MONTHS) + r")\s+)?20\d\d$", "", text, flags=re.I)
+    text = re.sub(r"\s+(?:(?:on|in|during)\s+)?(?:(?:" + "|".join(MONTHS) +
+                  r")\s+)?20\d\d(?:-\d{1,2}){0,2}$", "", text, flags=re.I)
     # Try the whole phrase first so "in X, Y" can disambiguate cities.
     for match in re.finditer(r"\b(in|near|around|been to|visited|visit)\s+", text, re.I):
         part = text[match.end():].strip()
@@ -240,7 +258,8 @@ def _card_line(c):
     else:
         place = "unnamed place"
     dishes = ", ".join(f"{d['name']} [{d['basis']}]" for d in c["dishes"][:4])
-    return f"- {c['date'] or 'undated'} · {place}" + (f" — {dishes}" if dishes else "")
+    period = f" · {c['moment']}" if c.get("moment") else ""
+    return f"- {c['date'] or 'undated'}{period} · {place}" + (f" — {dishes}" if dishes else "")
 
 
 def _answer(header, cards, extra_evidence=None):
@@ -275,7 +294,8 @@ def _scope_text(area, window):
         text += " (approximate area)"
     if window:
         whole_year = window[0][5:] == "01-01" and window[1][5:] == "12-31"
-        text += f" ({window[0][:4]})" if whole_year else f" ({window[0][:7]})"
+        digits = 10 if window[0] == window[1] else (4 if whole_year else 7)
+        text += f" ({window[0][:digits]})"
     return text
 
 
@@ -412,13 +432,18 @@ def ask(conn, question: str, lat=None, lon=None, *, approximate=False) -> dict:
         ex = _latest_extractions(conn, rows)
         return _answer("Your past visits near here:", [visit_card(conn, vid, ex) for vid in rows])
 
-    window = _window_from_query(q)
+    try:
+        window = _window_from_query(q)
+    except ValueError:
+        return _unknown("Use a calendar date such as 2025-11-24.")
     try:
         area, content, prep = _area_query(conn, question)
     except areas.AmbiguousArea as err:
         return _unknown(str(err))
     been_to = re.search(r"\bbeen (?:to|in)\s+(.+?)[ ?!.]*$", q.strip())
     venue = _venue_query(content)
+    if venue in ("breakfast", "lunch", "dinner"):
+        venue = None
     if area and (prep in ("been to", "visit", "visited") or (been_to and not venue)):
         visits = [v["id"] for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL ORDER BY started_at,id")
                   if _in_scope(v, area, window)]
@@ -450,8 +475,20 @@ def ask(conn, question: str, lat=None, lon=None, *, approximate=False) -> dict:
             return _unknown("I need one known place or a current location to search nearby.")
         area = {**dict(anchors[0]), "radius_m": 2000}
 
-    # Family E: dish / menu-text search
+    from . import meals
+
+    # A time-of-day suggestion must not match a menu from elsewhere in the stop.
     ex = _latest_extractions(conn)
+    if meal := meals.query(content):
+        kind, words = meal
+        cards, total = meals.search(conn, kind, words, area, window, ex)
+        if not cards:
+            return _unknown(f"No matching photos suggest {kind}{_scope_text(area, window)}.")
+        scope = _scope_text(area, window)
+        return _answer(f"Possible {kind}{scope} · {total} matching stop{'s' if total != 1 else ''}. "
+                       "Photo clues alone cannot confirm what you ate.", cards)
+
+    # Family E: dish / menu-text search
     terms = _terms(content, drop=[area["name"]] if nearby and area else [])
     if terms:
         hits = _dish_search(conn, terms, area, window, ex)

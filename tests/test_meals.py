@@ -2,7 +2,8 @@
 import json
 from unittest import TestCase
 
-from crumbs import ask, group, history, meals, moments
+from crumbs import agent, ask, group, history, meals, moments
+from test_checkins import fixture
 from test_group import Store
 
 
@@ -74,3 +75,36 @@ class MealTests(TestCase):
         self.assertEqual(stop["evidence"]["moments"][0]["meal_hint"], m["meal_hint"])
         self.assertIsNone(stop["place"]["name"])
         self.assertEqual(meals.report(self.c, "2025-02-28")["possibilities"], [])
+
+    def test_ask_only_uses_the_requested_moment_and_visible_items(self):
+        self.add("2025-04-01 14:58:00", "noodles")
+        self.add("2025-04-01 15:01:00", "rice", basis="read_on_menu")
+        self.add("2025-04-01 15:29:00", "ice cream")
+        self.assertEqual(group.group_all(self.c)["visits"], 1)
+        result = ask.ask(self.c, "What did I have for lunch on 2025-04-01?")
+        card, = result["results"]
+        self.assertEqual(card["media"], [1])
+        self.assertIn("noodles [seen]", result["answer"])
+        self.assertNotIn("rice", result["answer"])
+        for question in ("Did I have rice for lunch?", "What did I eat for lunch on 2025-04-02?",
+                         "Where did I have ice cream for lunch?", "Lunch on 2025-02-29?"):
+            self.assertEqual(ask.ask(self.c, question)["status"], "unknown")
+        self.assertEqual(ask.ask(self.c, "Where did I have a snack in 2025-04?")["evidence"]["media"], [3])
+        self.assertIsNone(meals.query("what about breakfast burritos"))
+
+    def test_area_and_date_filter_work_in_agent_and_local_search(self):
+        c = fixture()
+        self.addCleanup(c.close)
+        tools = agent.Tools(c)
+        options = {"meal": "lunch", "terms": "", "city": "Kyoto", "month": "2025-11-24"}
+        summary, = tools.call("search_dishes", options)["visits"]
+        self.assertEqual(summary["dishes"], ["grilled fish (seen)"])
+        self.assertIn("Possible lunch", summary["moment"])
+        for partial in ({"month": "2025-11-25"}, {"city": "Taipei"}, {"meal": "dinner"}, {"terms": "miso soup"}):
+            self.assertFalse(tools.call("search_dishes", options | partial)["visits"])
+        for partial in ({"month": "2025-02-29"}, {"meal": "other"}, {"terms": {}}):
+            self.assertIn("error", tools.call("search_dishes", options | partial))
+        page = ask.ask(c, "Where did I have grilled fish for lunch in Kyoto on 2025-11-24?")
+        self.assertEqual(page["evidence"]["media"], [1])
+        self.assertEqual(ask.ask(c, "Where did I have grilled fish for lunch in Taipei?")["status"], "unknown")
+        self.assertEqual(ask.calendar_window("2024-02"), ("2024-02-01", "2024-02-29"))

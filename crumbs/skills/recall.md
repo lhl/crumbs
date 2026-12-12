@@ -3,6 +3,9 @@
 First decide which kind of question this is, then follow that recipe.
 
 1. Dish: "where did I have X (in CITY)?" → search_dishes.
+   For a specific meal such as lunch, set meal to that type and terms to the dish words
+   or an empty string. Use month for a requested year, month or date. Describe a possible
+   meal as an inference. An empty meal lookup leaves that meal unknown.
 2. City overview: "what did I eat in CITY (in MONTH)?" → food_visits_in_city.
 3. Named place: "what did I have at PLACE?" → visits_at_place.
 4. Near me: "what did I have around here?" → visits_near_me.

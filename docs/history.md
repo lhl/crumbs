@@ -25,6 +25,8 @@ The rule requires a food classification and a dish marked visible in the same ph
 
 These are heuristics. They can miss late meals, misinterpret an unfamiliar drink name, or inherit a bad camera clock. They do not establish an order, who ate the dish or the venue. They have no effect on place scores.
 
+Try asking “What did I have for lunch in Kyoto on 2025-11-24?” or “Where did I have noodles for dinner in 2025-03?” The built-in search can filter possible breakfasts, lunches, dinners, snacks or drinks by local date, month, year and approximate area. Use the meal after the dish name and put any area and date at the end. Results show the latest matching moment per stop. The dish words must match one visible dish. Menus alone cannot satisfy this filter. With agent mode selected, the model can request the same filter or inspect the timeline and explain its uncertainty.
+
 ## Owner API
 
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.

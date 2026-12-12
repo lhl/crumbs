@@ -31,8 +31,8 @@ from pathlib import Path
 import urllib.error
 
 from .images import model_image
-from . import areas, config, model_endpoints, owner_questions
-from .ask import (_dish_search, _latest_extractions, _terms, ask as parse_ask,
+from . import areas, config, meals, model_endpoints, owner_questions
+from .ask import (_dish_search, _latest_extractions, _terms, ask as parse_ask, calendar_window,
                   food_visit_cards, venue_cards, visit_card)
 from .moments import day_visits, find_photos, moment_card, moment_line, visit_moments
 from .geo import visits_within
@@ -57,6 +57,8 @@ Rules:
 - Keep dishes seen in a photo separate from names on menus and receipts. A menu alone shows availability.
   A receipt can support a purchase. None of these proves who ate a dish.
 - A possible_meal is a tentative clue from local time or visible food and drink, never a confirmed event.
+- For a question about whether a person ate a dish, menu-only or missing evidence means unknown.
+  Say "I can't tell whether you ate it." Avoid a negative guess from missing evidence.
 - If the tools return nothing relevant, say plainly that the history has no record of it. Unknown is a fine answer.
 - Search dishes with short English food words (e.g. "dumpling", "grilled fish"); try one alternative wording if the first search is empty.
 - Simple questions need one tool call; anchored questions need a few. Answer in 1-3 short sentences, \
@@ -66,12 +68,14 @@ in the user's language. No lists, no markdown.
 
 
 def _tool_specs(has_location: bool):
-    month = {"type": "string", "description": "optional month as YYYY-MM, or year as YYYY"}
+    month = {"type": "string", "description": "optional YYYY-MM-DD, YYYY-MM or YYYY"}
     city = {"type": "string", "description": "Approximate offline area filter (city, region or country). "
                                              "Use the requested name, optionally qualified as city, country."}
     specs = [
-        ("search_dishes", "Find past visits whose recognized dishes or menu/sign text match food words.",
-         {"terms": {"type": "string", "description": "food words, e.g. 'soup dumpling'"}, "city": city, "month": month},
+        ("search_dishes", "Find visits by dish or menu text. For meal questions set meal to restrict matches "
+         "to possible meals with visible dishes.",
+         {"terms": {"type": "string", "description": "dish words, or empty for all dishes in a meal"},
+          "city": city, "month": month, "meal": {"type": "string", "enum": list(meals.KINDS)}},
          ["terms"]),
         ("food_visits_in_city", "List food visits in a city, best-evidenced first.",
          {"city": city, "month": month}, ["city"]),
@@ -101,19 +105,13 @@ def _tool_specs(has_location: bool):
 
 
 def _window(month):
-    if not month:
-        return None
-    m = re.fullmatch(r"\s*(\d{4})(?:-(\d{1,2}))?\s*", str(month))
-    if not m:
-        return None
-    if m.group(2):
-        return (f"{m.group(1)}-{int(m.group(2)):02d}-01", f"{m.group(1)}-{int(m.group(2)):02d}-31")
-    return (f"{m.group(1)}-01-01", f"{m.group(1)}-12-31")
+    return calendar_window(month) if month is not None and month != "" else None
 
 
 def _compact(card):
     p = card["place"]
     return {"visit_id": card["visit_id"], "date": card["date"],
+            **({"moment": card["moment"]} if card.get("moment") else {}),
             "place": p["name"], "place_status": "confirmed" if p["status"] == "confirmed" else
             ("candidate" if p["name"] else None), "place_source": p["source"],
             "photo_text_names": card["text_names"][:2],
@@ -151,15 +149,21 @@ class Tools:
                                    "This does not establish whether the user visited it."}
         return area, None
 
-    def search_dishes(self, terms="", city=None, month=None):
+    def search_dishes(self, terms="", city=None, month=None, meal=None):
         if isinstance(terms, list):
             terms = " ".join(map(str, terms))
+        if not isinstance(terms, str) or (meal is not None and meal not in meals.KINDS):
+            return {"error": "Expected dish words and an optional meal type."}
         words = _terms(f" {terms.lower()} ")
-        if not words:
+        if not words and (not meal or terms.strip()):
             return {"error": "no searchable food words"}
         area, err = self._area(city)
         if err:
             return err
+        if meal:
+            cards, total = meals.search(self.conn, meal, words, area, _window(month), self.ex, MAX_CARDS)
+            return self._keep(cards) | {"total_found": total,
+                                        "note": "Possible meals only. Clock and visual clues cannot prove consumption."}
         hits = _dish_search(self.conn, words, area, _window(month), self.ex)
         return self._keep([visit_card(self.conn, vid, self.ex, matched_media=m, match=words) for vid, m in hits[:MAX_CARDS]]
                           ) | {"total_found": len(hits)}
@@ -290,6 +294,11 @@ class Tools:
                                                   "day_timeline", "similar_photos", "look_at_photos"} else None
         if fn is None:
             return {"error": f"unknown tool {name}"}
+        if name in ("search_dishes", "food_visits_in_city", "find_photos") and isinstance(args, dict):
+            try:
+                _window(args.get("month"))
+            except ValueError:
+                return {"error": "Use a valid YYYY-MM-DD, YYYY-MM or YYYY."}
         try:
             return fn(**(args or {}))
         except TypeError as e:

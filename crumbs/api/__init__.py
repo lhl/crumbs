@@ -298,6 +298,19 @@ def create_app(conn) -> FastAPI:
         except LookupError:
             return error(404, "no such photo")
 
+    @owner.post("/trip-name")
+    def rename_trip(item: contract.TripName):
+        from ..trip_names import StaleTrip, rename
+
+        try:
+            return rename(conn, **item.model_dump())
+        except StaleTrip:
+            return error(409, "The trip or its name changed. Reopen Trips to edit it again.")
+        except ValueError as e:
+            return error(400, str(e))
+        except sqlite3.Error:
+            return error(503, "Could not save the name. Please try again.")
+
     @owner.get("/lodging")
     def lodging():
         from ..lodging import evidence

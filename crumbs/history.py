@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, descriptions, events, itinerary, lodging, moments, names, places, segments
+from . import ask, descriptions, events, itinerary, lodging, moments, names, places, segments, trip_names
 
 PAGE_SIZE = 16
 
@@ -27,7 +27,7 @@ def _identity(place, row):
     return "n" + sha256(place["name"].casefold().encode()).hexdigest()[:24], "same label"
 
 
-def _stops(conn, kind="", value=None):
+def _stops(conn, titles, kind="", value=None):
     where = {"trip": "t.id", "visit": "v.id", "day": "COALESCE(v.local_date,substr(v.started_at,1,10))"}.get(kind)
     sql = """SELECT v.id,v.started_at,v.ended_at,v.photo_count,v.local_date,t.id AS trip_id,t.name AS trip,
                     c.provider,c.venue_id,c.id AS checkin_id,pl.place_id AS linked_place,p.name AS linked_name,
@@ -52,7 +52,8 @@ def _stops(conn, kind="", value=None):
             continue
         yield {"visit_id": row["id"], "start": row["started_at"], "end": row["ended_at"],
                "date": row["local_date"] or (row["started_at"] or "")[:10] or None,
-               "trip_id": row["trip_id"], "trip": row["trip"], "place_key": key, "basis": basis,
+               "trip_id": row["trip_id"], "trip": titles.get(row["trip_id"], {}).get("name", row["trip"]),
+               "place_key": key, "basis": basis,
                "directory_name": row["linked_name"] if basis == "shared venue ID" else None,
                "place": place, "photos": row["photo_count"], "cover": row["cover"]}
 
@@ -60,7 +61,8 @@ def _stops(conn, kind="", value=None):
 def index(conn):
     groups = {"days": {}, "trips": {}, "places": {}}
     unknown = 0
-    for stop in _stops(conn):
+    titles = trip_names.titles(conn)
+    for stop in _stops(conn, titles):
         p = stop["place"]
         unknown += not p["name"]
         for section, key, name in (("days", stop["date"], stop["date"]),
@@ -83,6 +85,11 @@ def index(conn):
     result: dict = {name: sorted(items.values(), key=lambda g: g["last"] or "", reverse=True)
               for name, items in groups.items()}
     result["places"].sort(key=lambda g: -g["count"])
+    for trip in result["trips"]:
+        if title := titles.get(trip["key"]):
+            trip["name_source"] = title["source"]
+            trip["suggested"] = title["suggested"]
+    result["detached_trip_names"] = trip_names.detached(conn, titles)
     result["unknown_places"] = unknown
     result["plans"] = itinerary.events(conn)
     return result
@@ -179,7 +186,8 @@ def read(conn, params):
             segment = conn.execute("SELECT * FROM current_trip_segments WHERE id=?", (value,)).fetchone()
             if segment is None:
                 raise LookupError("No matching trip segment")
-        stops = list(_stops(conn, kind, value))
+        titles = trip_names.titles(conn, value if kind == "trip" else None)
+        stops = list(_stops(conn, titles, kind, value))
         daily = events.on_day(conn, value) if kind == "day" and not offset else None
         if not stops and segment is None and not (daily and any(daily.values())):
             raise LookupError("No matching visits")
@@ -199,6 +207,7 @@ def read(conn, params):
             out["events"] = daily
         if kind == "trip" and not offset:
             trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
+            out["trip_name"] = titles.get(trip["id"])
             out["plans"] = [event for event in itinerary.events(conn) if itinerary.overlaps(event, trip)]
             out["lodging"] = lodging.evidence(conn, trip["id"])
             out["segments"] = segments.outline(conn, trip["id"])

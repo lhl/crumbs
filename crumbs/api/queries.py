@@ -57,6 +57,7 @@ class MapData:
 def _map(conn, map_cache, map_lock):
     """Photo points + visits + trips for the PWA map (owner only), the
     same shape as `crumbs export-spike`. Cached until the store changes."""
+    from .. import trip_names
     from ..export_spike import export_geojson
 
     with map_lock:
@@ -67,13 +68,18 @@ def _map(conn, map_cache, map_lock):
                 conn.execute(
                     """SELECT dataset, revision FROM revisions WHERE dataset IN
                    ('media_items','tz_estimates','classifications','visits',
-                    'visit_media','trips','trip_visits') ORDER BY dataset"""
+                    'visit_media','trips','trip_visits','trip_names') ORDER BY dataset"""
                 )
             )
             view = conn.execute("SELECT sql FROM sqlite_temp_master WHERE name='current_classification'").fetchone()
             key = (revisions, view)
             if key not in map_cache:
-                body = json.dumps(export_geojson(conn), ensure_ascii=False, separators=(",", ":")).encode()
+                data = export_geojson(conn)
+                titles = trip_names.titles(conn)
+                for trip in data["trips"]:
+                    if title := titles.get(trip["id"]):
+                        trip.update(name=title["name"], name_source=title["source"], name_key=title["key"])
+                body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
                 map_cache.clear()
                 map_cache[key] = body
             return map_cache[key]

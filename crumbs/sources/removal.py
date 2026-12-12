@@ -47,6 +47,10 @@ def _photos(conn, batch, effects, blockers):
         WHERE media_id IN {MEDIA_IDS}""", (i,)).fetchone()[0]
     if effects["labeled_photos"]:
         blockers.append("Saved photo labels depend on this import.")
+    effects["named_trips"] = _count(conn, f"""latest_trip_names t WHERE t.name IS NOT NULL AND EXISTS(
+        SELECT 1 FROM json_each(t.media_ids_json) m WHERE m.value IN {MEDIA_IDS})""", i)
+    if effects["named_trips"]:
+        blockers.append("Owner trip names depend on these photos.")
     visits = f"(SELECT visit_id FROM visit_media WHERE media_id IN {MEDIA_IDS})"
     effects["corrections"] = _count(conn, f"""corrections c WHERE EXISTS(
         SELECT 1 FROM json_each(c.media_ids_json) m WHERE m.value IN {MEDIA_IDS})""", i)

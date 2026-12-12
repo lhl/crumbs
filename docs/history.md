@@ -59,6 +59,14 @@ The `source_events` view links each current fact to its source record and import
 
 Use `crumbs events` for an aggregate inventory or `crumbs events 2025-03-01` for private details. The owner’s `GET /v1/events` adds the daily counts. The first page of `GET /v1/history?day=2025-03-01` includes `events` alongside the paged visits. Refresh Calendar after an import. Source records appear before any model processing.
 
+## Trip names
+
+Crumbs suggests a title using the most frequently observed towns and countries on away stops. An owner name takes precedence in History, Stays and the private map. It leaves the original suggestion, trip boundaries, source data and scoring untouched. The read-only agent and `export-spike` do not receive owner names.
+
+The first page of `GET /v1/history?trip=5` includes `trip_name` with `name`, `suggested` and `source`. To save a title, send its `trip_id`, `key` and `revision` to `POST /v1/trip-name` with `name` set to a printable string up to 160 characters. Send `name: null` to restore the generated name. The server returns 409 if the trip or answer changed.
+
+Names follow the exact photo set across rebuilds. A split, merge or other membership change can leave a saved name unmatched. `GET /v1/history` lists these under `detached_trip_names`. To clear one, send its `key` and `revision` with `trip_id: null` and `name: null`. Changes append to local history. An active owner name protects its photos from import removal, even while unmatched.
+
 ## Trip legs
 
 Open **History → Trips** and select a trip. Expand **Trip legs** to open an approximate area and see just its visits and overnight evidence. Longer outlines have a filter for area names and displayed dates. A GPS night means the location track covered 03:00. Confirmed stays have a separate count. A leg with no photos can still have a GPS night.

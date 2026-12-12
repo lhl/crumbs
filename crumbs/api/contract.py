@@ -27,6 +27,14 @@ class LocalRebuild(BaseModel):
     scope: Literal["derived"]
 
 
+class TripName(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    trip_id: int | None = Field(gt=0, lt=2**63)
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    revision: int = Field(ge=0, lt=2**63)
+    name: str | None = Field(max_length=160)
+
+
 class LodgingReview(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     key: str = Field(pattern=r"^[0-9a-f]{64}$")

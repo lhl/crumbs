@@ -769,6 +769,23 @@ def m43_place_ids(conn):
     conn.execute("CREATE INDEX resolutions_by_place ON visit_resolutions(top_place_id)")
 
 
+def m44_trip_names(conn):
+    """Owner names follow a distinct set of photos, independent of regenerated trip IDs."""
+    _script(conn, """
+        CREATE TABLE trip_names (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, trip_key TEXT NOT NULL,
+            media_ids_json TEXT NOT NULL CHECK(json_valid(media_ids_json)),
+            name TEXT CHECK(name IS NULL OR length(name) BETWEEN 1 AND 160),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            provenance TEXT NOT NULL DEFAULT 'user'
+        );
+        CREATE INDEX names_by_trip ON trip_names(trip_key,id);
+        CREATE VIEW latest_trip_names AS SELECT * FROM trip_names
+            WHERE id IN (SELECT max(id) FROM trip_names GROUP BY trip_key)
+    """)
+    _track_revisions(conn, "trip_names")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -812,6 +829,7 @@ MIGRATIONS = [
     (41, "preserve photo IDs after source withdrawal", m41_photo_ids),
     (42, "prior directory listings and complete cell attribution", m42_directory_versions),
     (43, "stable place IDs and indexed file withdrawal", m43_place_ids),
+    (44, "owner titles for trips with matching photos", m44_trip_names),
 ]
 
 

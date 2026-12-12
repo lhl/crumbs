@@ -126,6 +126,39 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(fetch()["geometry"]["coordinates"], [2, 3])
             self.assertEqual(export.call_count, 3)
 
+    def test_owner_can_rename_and_reset_a_trip_without_stale_writes_or_map_cache(self):
+        from test_ask_review import build_store
+        from test_history import add_trip
+
+        c = api.db.connect(self.root / "synthetic.db")
+        api.db.init_schema(c)
+        build_store(c)
+        add_trip(c)
+        c.close()
+        base = self.start_server()
+        auth = {"Authorization": "Bearer synthetic-test-token", "Content-Type": "application/json"}
+
+        def request(path, body=None):
+            data = json.dumps(body).encode() if body else None
+            req = urllib.request.Request(base + path, headers=auth, data=data)
+            with urllib.request.urlopen(req, timeout=3) as response:
+                return json.load(response)
+
+        before = request("/v1/history?trip=5")["trip_name"]
+        self.assertEqual(request("/v1/map")["trips"][0]["name_key"], before["key"])
+        body = {"trip_id": 5, "key": before["key"], "revision": 0, "name": "  Tea & 湯  "}
+        saved = request("/v1/trip-name", body)
+        self.assertEqual((saved["name"], saved["source"], saved["suggested"]), ("Tea & 湯", "owner", "Tea trail"))
+        self.assertEqual(request("/v1/map")["trips"][0]["name"], saved["name"])
+        for extra, code in (({}, 409), ({"name": ""}, 400), ({"name": "x" * 161}, 400),
+                            ({"revision": False}, 400), ({"secret": "omit"}, 400)):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                request("/v1/trip-name", body | extra)
+            self.assertEqual(err.exception.code, code)
+        reset = request("/v1/trip-name", body | {"revision": saved["revision"], "name": None})
+        self.assertEqual((reset["name"], reset["source"]), ("Tea trail", "inferred"))
+        self.assertEqual(request("/v1/map")["trips"][0]["name"], reset["name"])
+
     def test_review_submission_cannot_be_replayed(self):
         from test_ask_review import build_store
 
@@ -221,7 +254,7 @@ class ApiTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     get(path, "synthetic-owner")
                 self.assertEqual(err.exception.code, code)
-            for path in ("/v1/review/1", "/v1/current", "/v1/labels/1", "/v1/lodging"):
+            for path in ("/v1/review/1", "/v1/current", "/v1/labels/1", "/v1/lodging", "/v1/trip-name"):
                 req = urllib.request.Request(base + path, method="POST", data=b'{"lat": 1, "lon": 2}',
                                              headers={"Authorization": "Bearer synthetic-agent"})
                 with self.subTest(path=path):

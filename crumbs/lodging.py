@@ -125,7 +125,13 @@ def _evidence(conn, trip_id, area):
     Check-ins and hotel photos may predate a dwell. Look from the preceding
     afternoon to the following morning. The relationship remains inferred.
     """
-    trips = list(conn.execute("SELECT * FROM trips WHERE started_utc IS NOT NULL AND ended_utc IS NOT NULL"))
+    from . import trip_names
+
+    trips = [dict(r) for r in conn.execute("SELECT * FROM trips WHERE started_utc IS NOT NULL AND ended_utc IS NOT NULL")]
+    titles = trip_names.titles(conn, trip_id)
+    for trip in trips:
+        if title := titles.get(trip["id"]):
+            trip["name"] = title["name"]
     homes = home.HomeIndex(list(conn.execute("SELECT * FROM home_periods")))
     if not homes.periods:
         return {"nights": [], "other_checkins": [], "has_home": False}

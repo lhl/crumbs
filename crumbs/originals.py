@@ -6,7 +6,10 @@ from pathlib import Path
 
 from . import config
 
-IMAGE_EXTS = {".heic", ".jpg", ".jpeg", ".png"}
+IMAGE_CODERS = {
+    ".heic": "heic", ".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp", ".dng": "dng",
+}
+IMAGE_EXTS = frozenset(IMAGE_CODERS)
 
 
 def content_hash(path: Path) -> str:

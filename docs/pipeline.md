@@ -31,6 +31,11 @@ The `moments` stage stores ordered membership within each stop. The [moment boun
 
 The `segments` stage uses grouped stops, trips, home periods and overnight GPS dwells to build [trip legs](history.md#trip-legs). Owner stay answers update the confirmation counts when you read a trip. They do not change the movement observations.
 
+Photo imports recognize JPEG, PNG, HEIC, WebP and DNG, including uppercase extensions. ExifTool reads the recorded image dimensions and available time and GPS fields. Analysis images are oriented for display.
+
+- [WebP](https://developers.google.com/speed/webp/docs/riff_container) uses Pillow with WebP support. Only the first displayed frame is imported. Alpha is composited onto white. The decoder accepts up to 65 million pixels and 128 MiB per WebP file. Region crops use the same decoding path.
+- [DNG](https://www.adobe.com/support/downloads/dng/dng_sdk.html) requires a working ImageMagick raw decoder. Compatibility and color rendering can vary by camera and local tools. The format check uses a generated uncompressed color filter array.
+
 Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its size, metadata markers and ability to decode. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Importing the same original again can repair a missing, truncated or undecodable analysis image without creating another photo record.
 
 ## Inspect import batches

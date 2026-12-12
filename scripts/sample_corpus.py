@@ -21,8 +21,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-IMAGE_EXTS = {".heic", ".jpg", ".jpeg", ".png"}
-
 
 def exif_for(files):
     """Batch-read EXIF for a list of files via exiftool JSON output."""
@@ -39,6 +37,9 @@ def exif_for(files):
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from crumbs.originals import IMAGE_EXTS
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source", required=True, help="Year directory (YYYY) containing MM/DD folders")
     ap.add_argument("--dest", required=True, help="Destination (ignored) directory")

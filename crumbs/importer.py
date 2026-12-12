@@ -3,8 +3,8 @@ and render downscaled analysis JPEGs that local models can read.
 
 Originals are never modified or copied. Analysis images (long edge 1024 px)
 are the only derived media, written under CRUMBS_DATA_DIR/analysis/<hash>.jpg.
-HEIC and every other source format go through ImageMagick, which the dev and
-processing boxes both have; EXIF comes from exiftool in batch.
+WebP uses Pillow to handle orientation on animated frames. Other photos
+use ImageMagick. ExifTool supplies metadata in batches.
 """
 
 import math
@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .images import MAGICK, jpeg_status
+from .images import MAGICK, jpeg_status, scaled_jpeg, webp_frame
 from . import config, originals
 from .capture import capture_fields
 from .exif import TIME_TAGS, read_exif
@@ -37,16 +37,20 @@ def make_analysis_image(src: Path, dest: Path) -> bool:
             output = Path(tmp) / "frame.jpg"
             # Select frame zero for multi-image HEICs. Publish only a
             # complete JPEG after conversion succeeds, even on concurrent scans.
-            subprocess.run(
-                [MAGICK, f"{src.absolute()}[0]", "-auto-orient", "-resize", "1024x1024>",
-                 "-strip", "-quality", "85", str(output)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=True,
-            )
+            if src.suffix.lower() == ".webp":
+                with src.open("rb") as stream:
+                    output.write_bytes(scaled_jpeg(webp_frame(stream), 85))
+            else:
+                subprocess.run(
+                    [MAGICK, f"{src.absolute()}[0]", "-auto-orient", "-resize", "1024x1024>",
+                     "-strip", "-quality", "85", str(output)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=True,
+                )
             if jpeg_status(output, 1024) != "ok":
                 return False
             output.chmod(0o600)
             output.replace(dest)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return False
     return True
 

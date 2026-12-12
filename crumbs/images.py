@@ -1,6 +1,7 @@
 """JPEG handling shared by ingestion, previews and model requests."""
 
 import base64
+import io
 import re
 import shutil
 import tempfile
@@ -8,13 +9,39 @@ import subprocess
 import struct
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from . import config
 
 
 # ImageMagick 7 and 6 use different executable names.
 MAGICK = shutil.which("magick") or shutil.which("convert") or "magick"
+
+
+def webp_frame(stream):
+    """Decode the oriented first frame, including animated WebP EXIF and transparency."""
+    try:
+        stream.seek(0, 2)
+        if stream.tell() > 128 * 1024**2:
+            raise ValueError("WebP file too large")
+        stream.seek(0)
+        with Image.open(stream, formats=["WEBP"]) as image:
+            if image.width * image.height > 65_000_000:
+                raise ValueError("WebP frame too large")
+            image.seek(0)
+            ImageOps.exif_transpose(image, in_place=True)
+            clean = Image.new("RGB", image.size, "white")
+            clean.paste(image, mask=image.getchannel("A") if "A" in image.getbands() else None)
+            return clean
+    except (SyntaxError, KeyError, IndexError, TypeError, struct.error, Image.DecompressionBombError) as exc:
+        raise ValueError("Cannot read WebP frame") from exc
+
+
+def scaled_jpeg(frame: Image.Image, quality: int):
+    frame.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+    result = io.BytesIO()
+    frame.save(result, format="JPEG", quality=quality)
+    return result.getvalue()
 
 
 def model_image(path: Path, target) -> str:

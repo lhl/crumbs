@@ -1,11 +1,12 @@
 """Owner-only, on-demand crops from immutable region and photo identities."""
 from hashlib import sha256
+import io
 import math
 import re
 import subprocess
 
 from . import config, originals
-from .images import MAGICK
+from .images import MAGICK, scaled_jpeg, webp_frame
 
 
 def list_regions(conn, media_id):
@@ -33,11 +34,15 @@ def _render(data, coder, row, *, center=False):
         return subprocess.run([*cmd, *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               check=True, timeout=30).stdout
 
-    # A metadata-only read does not apply -auto-orient to JPEG dimensions.
-    width, height, orientation = convert("-ping", source[0], "-format", "%w %h %[orientation]", "info:").split()
-    w, h = int(width), int(height)
-    if orientation in (b"RightTop", b"RightBottom", b"LeftBottom", b"LeftTop"):
-        w, h = h, w
+    frame = webp_frame(io.BytesIO(data)) if coder == "webp" else None
+    if frame is not None:
+        w, h = frame.size
+    else:
+        # A metadata-only read does not apply -auto-orient to JPEG dimensions.
+        width, height, orientation = convert("-ping", source[0], "-format", "%w %h %[orientation]", "info:").split()
+        w, h = int(width), int(height)
+        if orientation in (b"RightTop", b"RightBottom", b"LeftBottom", b"LeftTop"):
+            w, h = h, w
     if min(w, h) < 1 or w * h > 65_000_000:
         return None
     if abs(w * row["height"] - h * row["width"]) > max(w, h):
@@ -46,6 +51,8 @@ def _render(data, coder, row, *, center=False):
     y, height = _bounds(row["y0"], row["y1"], row["height"], h)
     if center:
         x, y, width, height = w // 4, h // 4, max(1, w // 2), max(1, h // 2)
+    if frame is not None:
+        return scaled_jpeg(frame.crop((x, y, x + width, y + height)), 92)
     jpeg = convert(*source, "-crop", f"{width}x{height}+{x}+{y}", "+repage",
                    "-resize", "1024x1024>", "-strip", "-quality", "92", "jpeg:-")
     if jpeg.startswith(b"\xff\xd8") and jpeg.endswith(b"\xff\xd9"):
@@ -65,7 +72,7 @@ def crop(conn, media_id, region_id, *, center=False):
     paths = [(p, "original") for p in originals.candidates(row["source_path"], extras[media_id])]
     paths.append((preview, "analysis"))
     for path, origin in paths:
-        coder = {".jpg": "jpeg", ".jpeg": "jpeg", ".heic": "heic", ".png": "png"}.get(path.suffix.lower())
+        coder = originals.IMAGE_CODERS.get(path.suffix.lower())
         if not coder:
             continue
         try:

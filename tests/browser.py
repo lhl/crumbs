@@ -32,6 +32,7 @@ from test_history import add_trip
 from test_lodging import add_night
 from test_msgvault import booking, html, send, vault
 from test_place_links import attribute, source
+from test_plan_checkins import observation
 from test_similarity import add_vectors, put
 
 
@@ -69,6 +70,7 @@ def main(root):
     conn.commit()
     add_night(conn)
     with conn:
+        conn.execute("UPDATE itinerary_observations SET status='tentative' WHERE kind='flight'")
         conn.execute("UPDATE visits SET started_utc=datetime(started_at,'-9 hours'), ended_utc=datetime(ended_at,'-9 hours')")
     segments.build(conn)
     flights = root / "flights.csv"
@@ -260,6 +262,21 @@ def main(root):
         expect(page.locator("#history-content")).to_contain_text("Scheduled · JFK 2025-11-24 01:00")
         expect(page.locator("#history-content")).to_contain_text("Actual · JFK 2025-11-24 01:05")
         expect(page.locator("#history-content")).to_contain_text("boarding unverified")
+        assert not any("/v1/plans/" in r for r in requests)
+        expect(reservation.locator(".plan-checkins")).to_have_count(0)
+        hotel = page.locator(".plan").filter(has_text="Hotel checkout").locator(".plan-checkins")
+        hotel.locator("summary").press("Enter")
+        expect(hotel).to_contain_text("Check-in Inn · Hotel")
+        expect(hotel).to_contain_text("Stay unverified")
+        expect(hotel).to_contain_text("Names differ")
+        expect(hotel).to_contain_text("0 of 1 match")
+        expect(hotel).to_contain_text("21:30 · UTC+09:00")
+        hotel.locator("summary").press("Enter")
+        expect(hotel.locator("[role=status]")).to_be_empty()
+        invalid = page.locator(".plan").filter(has_text="AAA → BBB").locator(".plan-checkins")
+        invalid.locator("summary").click()
+        expect(invalid).to_contain_text("Comparison unavailable")
+        invalid.locator("summary").click()
         assert not any("/v1/documents" in r for r in requests)
         page.set_viewport_size({"width": 390, "height": 844})
         readings = page.locator(".document-browser")
@@ -558,6 +575,9 @@ def main(root):
         expect(flight_card).to_contain_text("Flighty date · 2025-11-24")
         expect(flight_card).to_contain_text("Actual · JFK")
         expect(flight_card).to_contain_text("boarding unverified")
+        flight_card.locator(".plan-checkins summary").click()
+        expect(flight_card).to_contain_text("Before departure · JFK · 0 check-ins")
+        expect(flight_card).to_contain_text("After arrival · LHR · 0 check-ins")
         page.locator("#ask-q").fill("My latest trip to Kyoto in November 2025?")
         page.locator("#ask-btn").click()
         expect(page.locator(".ask-trip")).to_contain_text("Tea trail")
@@ -1000,6 +1020,27 @@ def main(root):
             expect(route_page.locator(".day-events")).to_contain_text("Whisk <tea> bakery")
             route_page.locator("#history-back").click()
             expect(buttons.nth(2)).to_be_focused()
+            with closing(db.connect(route_db)) as check:
+                db.init_schema(check)
+                observation(check, "airport", "2025-06-01 20:30:00", flighty.airport_point("JFK"), -240,
+                            "Paper <magazine> stand")
+            route_page.locator("[data-section=plans]").click()
+            compare = route_page.locator(".plan").filter(has_text="JFK → LHR").locator(".plan-checkins")
+            assert not any("/v1/plans/" in r for r in route_requests)
+            summary = compare.locator("summary")
+            route_page.route("**/v1/plans/flighty/*/checkins", lambda r: r.fulfill(status=404, json={}), times=1)
+            summary.click()
+            expect(compare).to_contain_text("This plan changed")
+            summary.click()
+            expect(compare.locator("[role=status]")).to_be_empty()
+            summary.click()
+            expect(compare).to_contain_text("Before departure · JFK · 1 check-in")
+            expect(compare).to_contain_text("Paper <magazine> stand")
+            expect(compare.locator("magazine")).to_have_count(0)
+            expect(compare).to_contain_text("16:30 · UTC−04:00")
+            expect(compare).to_contain_text("60 min gap")
+            expect(compare).to_contain_text("After arrival · LHR · 0 check-ins")
+            assert route_page.locator("#history").evaluate("el => el.scrollWidth <= el.clientWidth")
             route_page.close()
 
         quick = root / "quick.db"

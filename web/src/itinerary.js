@@ -1,6 +1,7 @@
 // Planned travel and the observations that may indicate an overnight stop.
 // No proximity match is presented as a confirmed booking or a visit.
 import { apiFetch, setImg } from './api.js';
+import { planCheckins } from './plan-checkins.js';
 
 const labels = {
   flight: 'Flight', lodging_in: 'Hotel check-in', lodging_out: 'Hotel checkout',
@@ -82,6 +83,7 @@ export function drawPlans(container, entries, esc) {
     if (item.provider === 'flighty') {
       drawFlight(row, item, esc);
       if (departure) row.insertAdjacentHTML('afterbegin', departure);
+      planCheckins(row, item);
       container.append(row);
       continue;
     }
@@ -93,6 +95,7 @@ export function drawPlans(container, entries, esc) {
     row.innerHTML = `${departure}<b>${esc(labels[item.kind] || item.kind)}${label ? ' · ' + esc(label) : ''}</b>
         <div>${esc(item.starts_at)}${item.ends_at ? ' → ' + esc(item.ends_at) : ''}</div>
         <small>Plan · ${esc(provider)} · ${esc(item.status)} · ${esc(timing[item.time_kind])}${note}</small>`;
+    planCheckins(row, item);
     container.append(row);
   }
 }

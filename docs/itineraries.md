@@ -67,6 +67,8 @@ Ask counts source records and displays up to six, newest first. “First” and 
 
 ## Check-ins near flight times
 
+In **History → Plans**, open **Compare nearby check-ins** under a flight or TripIt lodging marker. The same control appears in Calendar, in a trip's plans and on flight cards in Ask. Opening it loads the comparison from the owner API. Close it to clear the details and reopen it to check for updates.
+
 `crumbs itinerary` shows private plans and nearby Foursquare observations. The comparison works offline without a photo or trip. It uses the latest uncancelled records on each read and never changes a stop or assigns a flight to a trip.
 
 For a flight with known airports and a complete UTC interval of up to 24 hours, Crumbs checks for nearby observations in two windows. An observation must fall within 3 km of the corresponding airport reference point and be closer to that airport than to the other end of the flight.

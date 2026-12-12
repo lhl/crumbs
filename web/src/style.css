@@ -302,6 +302,12 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .other-stays > div { padding: 8px 0; border-top: 1px solid #ddd; }
 #history .overnight, #history .plan { font-size: 14px; line-height: 1.55; }
 #history .plan b, .night-head b { font-size: 16px; }
+.plan-checkins { margin-top: 6px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.plan-checkins summary { cursor: pointer; padding: 6px 0; color: #14523f; font-weight: 650; }
+.plan-checkins > div { background: #edf4f0; border-radius: 8px; padding: 10px 12px; color: #26453c; }
+.plan-window { margin: 10px 0; }
+.plan-window > div { margin-top: 6px; border-left: 2px solid #79a28f; padding-left: 8px; }
+.plan-window:last-child { margin-bottom: 0; }
 .document-browser { max-width: 720px; margin: 14px auto; line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
 .document-browser summary { color: #14523f; font-weight: 650; }
 .document-browser [role=status], .document-browser > p { color: #52665d; }

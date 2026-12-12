@@ -136,6 +136,10 @@ The comparison uses stored DINOv3 vectors locally and needs no inference server.
 
 **Plans** lists [imported itinerary events](itineraries.md), including events outside the photo timeline. Trips show overlapping plans. Timed overlap uses UTC. Date-only or floating entries are compared with the trip's local dates or clock times. This association is inferred. Plans cannot change a trip’s dates.
 
+**Possible flight connections** links a trip to the photo stops just before departure and after arrival. Open either stop to inspect its evidence. The times are local to each airport, with a UTC offset. A Flighty record with actual times takes precedence over its schedule, and diversions require actual times. Separate reports remain separate. These links cannot establish that you boarded.
+
+To suggest a connection, Crumbs looks for consecutive stops in UTC bracketing a flight of at most 24 hours. Each stop must be within 12 hours of its end of the flight and within 50 km of that airport, closer to it than the opposite airport. One stop can fall outside the trip if it belongs to no other trip. Conflicting stops, missing locations, uncertain times, cancellations and tentative bookings can prevent a link. There is no change to trip boundaries or source records.
+
 **Stays** shows overnight stops more than 75 km from the [active home baseline](#private-home-periods) for that night. A dwell must span 03:00 in a known time zone. Its label is the previous evening's date. Each such night is counted separately, even in a multiday dwell. The location track can contain gaps, so this does not establish that anyone slept there. A night appears on a trip only if that instant falls inside exactly one inferred trip.
 
 Evidence within 150 m is shown by source. A lodging-category check-in or a GPS photo classified as lodging can be linked up to 12 hours before or six hours after the overnight instant. Nearby map listings are alternatives, with at most three shown. Other lodging check-ins during trips are shown separately.

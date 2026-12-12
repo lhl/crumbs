@@ -23,6 +23,7 @@ from test_calendars import meeting
 from test_itinerary import calendar
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
+from test_flight_links import airport_stops
 from test_flighty import flight, write_csv
 from test_foursquare import checkin
 from test_history import add_trip
@@ -695,6 +696,34 @@ def main(root):
         expect(page.locator("#btn-status")).to_be_hidden()
         expect(page.locator("#ask-box")).to_be_hidden()
         assert not any("/v1/" in u for u in requests)
+        route_db = root / "route.db"
+        with closing(db.connect(route_db)) as route:
+            db.init_schema(route)
+            build_store(route)
+            airport_stops(route)
+            write_csv(flights, flight())
+            flighty.import_flighty(route, flights)
+        with live_api(api.create_app(db.ThreadLocalConnection(route_db))) as base:
+            route_page = browser.new_page(viewport={"width": 390, "height": 844})
+            route_page.on("pageerror", lambda e: errors.append(str(e)))
+            route_page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+            route_page.goto(web)
+            expect(route_page.locator("#stats")).to_contain_text("No mapped photos")
+            route_page.locator("#btn-history").click()
+            route_page.locator("[data-section=trips]").click()
+            route_page.locator(".history-tile").click()
+            links = route_page.locator(".trip-flights")
+            expect(links).to_contain_text("JFK → LHR")
+            expect(links).to_contain_text("scheduled airport times · boarding unverified")
+            expect(links).to_contain_text("1 h 30 min gap")
+            assert route_page.locator("#history").evaluate("el => el.scrollWidth <= el.clientWidth")
+            for label in ("Before departure", "After arrival"):
+                links.get_by_role("button", name=label).click()
+                expect(route_page.locator("#history-content")).to_contain_text("Place evidence")
+                route_page.locator("#history-back").click()
+            expect(links).to_contain_text("45 min gap")
+            route_page.close()
+
         quick = root / "quick.db"
         conn = db.connect(quick)
         db.init_schema(conn)

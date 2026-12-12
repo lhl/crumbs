@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, descriptions, events, itinerary, lodging, moments, names, places, segments, trip_names
+from . import ask, descriptions, events, flight_links, itinerary, lodging, moments, names, places, segments, trip_names
 
 PAGE_SIZE = 16
 
@@ -211,7 +211,9 @@ def read(conn, params):
             trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
             out["trip_name"] = titles.get(trip["id"])
             out["boundary_source"] = trip["boundary_source"]
-            out["plans"] = [event for event in itinerary.events(conn) if itinerary.overlaps(event, trip)]
+            plans = itinerary.events(conn)
+            out["plans"] = [event for event in plans if itinerary.overlaps(event, trip)]
+            out["flight_connections"] = flight_links.connections(conn, trip["id"], plans)
             out["lodging"] = lodging.evidence(conn, trip["id"])
             out["segments"] = segments.outline(conn, trip["id"])
             by_night = dict(conn.execute("""SELECT night_key,segment_id FROM segment_nights n

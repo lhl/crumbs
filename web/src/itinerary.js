@@ -8,6 +8,44 @@ const labels = {
   lodging: 'Lodging reservation', train: 'Train', ticket: 'Event ticket', restaurant: 'Table reservation',
 };
 
+const providers = { calendar: 'iCalendar', msgvault: 'Booking email', tripit: 'TripIt', flighty: 'Flighty' };
+
+export function drawConnections(container, connections, push) {
+  const panel = document.createElement('details');
+  panel.className = 'trip-flights';
+  panel.open = connections.length <= 3;
+  const summary = document.createElement('summary');
+  summary.textContent = `${connections.length} possible flight connection${connections.length === 1 ? '' : 's'}`;
+  panel.append(summary);
+  for (const f of connections) {
+    const row = document.createElement('article');
+    const route = document.createElement('b');
+    route.textContent = [f.flight_number, `${f.origin} → ${f.destination}`, f.diverted && 'diverted'].filter(Boolean).join(' · ');
+    const info = document.createElement('small');
+    info.textContent = `${providers[f.provider] || f.provider} · ${f.basis} airport times · boarding unverified`;
+    const pair = document.createElement('div');
+    function link(label, airport, stamp, stop) {
+      const btn = document.createElement('button');
+      const minutes = Math.round(stop.gap_seconds / 60);
+      btn.textContent = `${airport} · ${stamp}`;
+      const title = document.createElement('b');
+      title.textContent = label;
+      const detail = document.createElement('small');
+      const gap = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+      detail.textContent = `Photo stop · ${gap} gap · ${stop.distance_km} km from ${airport}${stop.in_trip ? '' : ' · outside trip'}`;
+      btn.prepend(title);
+      btn.append(detail);
+      btn.onclick = () => push('visit', stop.visit_id, `Photo stop · ${label}`);
+      pair.append(btn);
+    }
+    link('Before departure', f.origin, f.departure, f.before);
+    link('After arrival', f.destination, f.arrival, f.after);
+    row.append(route, info, pair);
+    panel.append(row);
+  }
+  container.append(panel);
+}
+
 function flightClock(item, dateOnly) {
   if (!item) return 'unknown';
   if (dateOnly) return `${item.airport} ${item.local.slice(0, 10)} (time uncertain)`;
@@ -48,7 +86,7 @@ export function drawPlans(container, entries, esc) {
     const label = item.kind === 'flight'
       ? `${item.flight_number} · ${item.origin} → ${item.destination}` : [item.train_number, item.name].filter(Boolean).join(' · ');
     const timing = { timed: 'with UTC offset', floating: 'time zone unknown', date: 'all day · end date excluded' };
-    const provider = { calendar: 'iCalendar', msgvault: 'Booking email', tripit: 'TripIt' }[item.provider] || item.provider;
+    const provider = providers[item.provider] || item.provider;
     const note = item.provider === 'msgvault' ? ' · attendance unverified' : '';
     row.innerHTML = `<b>${esc(labels[item.kind] || item.kind)}${label ? ' · ' + esc(label) : ''}</b>
         <div>${esc(item.starts_at)}${item.ends_at ? ' → ' + esc(item.ends_at) : ''}</div>

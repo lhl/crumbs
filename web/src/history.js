@@ -2,7 +2,7 @@
 // visit inspector also builds viewer objects from the evidence response.
 import { checkinBrowser } from './checkins.js';
 import { apiFetch, setImg } from './api.js';
-import { drawLodging, drawPlans } from './itinerary.js';
+import { drawConnections, drawLodging, drawPlans } from './itinerary.js';
 import { dayCell, drawEvents, legend } from './events.js';
 import { photoBrowser, descriptionMarkup } from './photo-search.js';
 import { tripNameEditor, unmatchedNames } from './trip-names.js';
@@ -345,6 +345,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' ? 'source dates' : 'camera local time'}`;
     if (page.events) drawEvents(content, page.events, { esc, showPhotos, showPhoto });
     const onReview = page.segments?.length ? outline(page.segments) : null;
+    if (page.flight_connections?.length) drawConnections(content, page.flight_connections, push);
     if (kind === 'segment' && page.lodging) {
       drawLodging(content, page.lodging, { esc, push, showPhoto, inTrip: true });
     } else if (page.plans?.length || page.lodging?.nights.length || page.lodging?.other_checkins.length) {

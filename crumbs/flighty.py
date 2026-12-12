@@ -118,14 +118,24 @@ def _airports():
 
 def departure_day(origin, starts_utc):
     """Resolve a calendar instant at its departure airport, or leave the day unknown."""
-    zone = _airports().get(origin, {}).get("tz")
+    local = airport_clock(origin, starts_utc)
+    return local[:10] if local else None
+
+
+def airport_clock(code, stamp):
+    zone = _airports().get(code, {}).get("tz")
     if not zone:
         return None
     try:
-        instant = datetime.fromisoformat(starts_utc).replace(tzinfo=timezone.utc)
-        return instant.astimezone(ZoneInfo(zone)).date().isoformat()
+        instant = datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc)
+        return instant.astimezone(ZoneInfo(zone)).isoformat(" ", timespec="minutes")
     except (ValueError, ZoneInfoNotFoundError, OverflowError):
         return None
+
+
+def airport_point(code):
+    row = _airports().get(code)
+    return (row["lat"], row["lon"]) if row and row["lat"] is not None and row["lon"] is not None else None
 
 
 def _clock(text, airport, basis, date_only):

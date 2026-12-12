@@ -257,8 +257,12 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   .v-related button { flex-basis: 44px; height: 44px; }
   .v-meta { max-height: 50px; overflow: auto; }
 }
-.other-stays, .trip-context, .trip-legs { max-width: 720px; margin: 12px auto; font-size: 14px; }
-.trip-legs summary { cursor: pointer; font-weight: 650; }
+.other-stays, .trip-context, .trip-legs, .trip-flights { max-width: 720px; margin: 12px auto; font-size: 14px; }
+.trip-legs summary, .trip-flights summary { cursor: pointer; font-weight: 650; }
+.trip-flights article > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(248px,100%), 1fr)); gap: 8px; margin-top: 12px; }
+.trip-flights small { display: block; color: #42665d; font-size: 13px; margin-top: 4px; }
+#history .trip-flights button { border-radius: 12px; text-align: left; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.trip-flights button b { display: block; font-size: 14px; }
 .trip-legs p { line-height: 1.5; }
 .trip-legs input { max-width: 100%; margin-bottom: 8px; }
 .leg-list { display: grid; gap: 6px; max-height: 46vh; overflow: auto; }

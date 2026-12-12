@@ -8,12 +8,14 @@ from playwright.sync_api import expect
 from asgi_server import live_api
 from crumbs import api, db, text_encoder, text_index
 from test_checkins import fixture
+from test_history import add_trip
 from test_text_index import Encoder
 
 
 def recurring_dishes(browser, root, web, errors):
     store = root / "repeated.db"
     with closing(fixture()) as c, closing(db.connect(store)) as target:
+        add_trip(c)
         with c:
             for mid in range(1, 4):
                 c.execute("UPDATE extractions SET data_json=? WHERE media_id=?", (json.dumps({
@@ -66,6 +68,38 @@ def recurring_dishes(browser, root, web, errors):
         scope.select_option("all")
         expect(page.get_by_label("Group similar shots")).to_be_visible()
         expect(page.locator(".repeated-dish")).to_have_count(0)
+        page.locator("#history-close").click()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("scrollTo(0,0)")
+        page.locator("#ask-q").fill("Which dishes appear most often in 2025-11 on my last trip?")
+        page.locator("#ask-btn").click()
+        responses = page.locator(".ask-dish")
+        expect(responses).to_have_count(2)
+        assert responses.first.evaluate("""el => el.getBoundingClientRect().top >= 0 &&
+            el.getBoundingClientRect().bottom <= document.querySelector('#timeline').getBoundingClientRect().top""")
+        expect(page.locator("#ask-answer parfait")).to_have_count(0)
+        expect(responses.first).to_contain_text("2 dates · View 2 photos")
+        for width in (320, 390, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.locator("#ask-answer").evaluate("el => el.scrollWidth <= el.clientWidth")
+        responses.filter(has_text="Parfait").click()
+        expect(status).to_contain_text("Tea trail · 2025-11 · <Parfait> with tea · 2 dates")
+        expect(cards).to_have_count(2)
+        page.get_by_text("Back to dish names").click()
+        expect(cards).to_have_count(2)
+        query.fill("Parfait")
+        query.press("Enter")
+        expect(cards).to_have_count(1)
+        expect(status).to_contain_text("Tea trail · 2025-11")
+        expect(cards).to_contain_text("2 dates")
+        page.get_by_text("All dates and trips").click()
+        expect(cards).to_contain_text("3 dates")
+        expect(status).not_to_contain_text("Tea trail")
+        page.locator("#history-close").click()
+        page.get_by_text("Open matching dish names").click()
+        expect(cards).to_have_count(2)
+        expect(query).to_have_value("")
+        expect(status).to_contain_text("Tea trail · 2025-11")
         page.close()
 
 

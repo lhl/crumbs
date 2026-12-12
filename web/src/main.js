@@ -567,6 +567,28 @@ async function runAsk() {
     const d = await r.json();
     if (request !== askRequest) return;
     if (!r.ok) throw new Error(d.error || r.status);
+    if (d.dishes) {
+      box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>`;
+      if (!d.dishes.length) return;
+      box.insertAdjacentHTML('beforeend', '<div class="muted">From your archive · Model readings can’t show who ate or liked a dish.</div>');
+      for (const dish of d.dishes) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'ask-dish';
+        row.innerHTML = `<img alt=""><span><b>${esc(dish.name)}</b>
+          <small>${dish.dates} dates · View ${dish.photos} photos</small>
+          <small>${esc(dish.first)} – ${esc(dish.latest)}</small></span>`;
+        setImg(row.querySelector('img'), dish.media_id, 'thumb');
+        row.onclick = () => archive.openDishes(d.dish_filters, dish.id);
+        box.append(row);
+      }
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.textContent = 'Open matching dish names';
+      more.onclick = () => archive.openDishes(d.dish_filters);
+      box.append(more);
+      return;
+    }
     if (d.trips) {
       const evidenceCounts = row => [['checkins', 'check-in'], ['nights', 'GPS night']]
         .filter(([key]) => row[key])
@@ -662,6 +684,15 @@ async function runAsk() {
     box.textContent = e instanceof TypeError
       ? 'Local API offline — start it with: python3 -m crumbs.cli serve'
       : `Ask failed: ${e.message}`;
+  } finally {
+    // On phones the map precedes Ask and the playback bar covers the bottom.
+    // Reveal the response only while the question is still in view.
+    if (request === askRequest && box.offsetHeight && matchMedia('(max-width: 720px)').matches) {
+      const form = $('ask-box');
+      const { top, bottom } = form.getBoundingClientRect();
+      const limit = Math.min(innerHeight, $('timeline').getBoundingClientRect().top);
+      if (top >= 0 && top < limit && bottom > limit) form.scrollIntoView({ block: 'start' });
+    }
   }
 }
 $('ask-btn').addEventListener('click', runAsk);

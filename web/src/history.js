@@ -522,6 +522,11 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     open(null, { filters });
   }
 
+  function openDishes(dishFilters, dish) {
+    section = 'photos';
+    open(null, { dishFilters, dish });
+  }
+
   function openNight(night) {
     section = 'stays';
     open(null, { night });
@@ -550,5 +555,5 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   };
   toggle.onclick = () => panel.hidden ? open() : close();
   get('history-close').onclick = close;
-  return { open, close, refresh, openCheckins, openNight, openPlan, openTrip };
+  return { open, close, refresh, openCheckins, openDishes, openNight, openPlan, openTrip };
 }

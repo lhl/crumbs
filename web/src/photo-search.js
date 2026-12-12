@@ -58,18 +58,24 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     grid.className = 'photo-results';
     content.replaceChildren(grid);
     const dish = page.selected_dish;
-    if (dish) {
-      status.textContent = `${dish.name} · ${dish.dates} dates · ${range} photos · Visible dish readings`;
+    if (dish || current.period || current.trip) {
       const bar = document.createElement('div');
       bar.className = 'result-pages';
-      bar.append(button('Back to dish names', () => {
+      if (dish) bar.append(button('Back to dish names', () => {
         input.value = dishList.filter.q;
         results(dishList.filter, dishList.top);
       }));
+      if (current.period || current.trip) bar.append(button('All dates and trips', () =>
+        results({ scope: 'recurring', q: input.value.trim(), grouped: '0', offset: 0 })));
       grid.before(bar);
+    }
+    if (dish) {
+      status.textContent = `${dish.name} · ${dish.dates} dates · ${range} photos · Visible dish readings`;
     } else if (recurring) {
       status.textContent = `${range} · Dish names seen on two or more dates. Model readings can’t show who ate or liked a dish.`;
     }
+    const restrictions = [page.trip_name || (current.trip && 'Selected trip'), current.period].filter(Boolean);
+    if (restrictions.length) status.textContent = `${restrictions.join(' · ')} · ${status.textContent}`;
     for (const [i, p] of items.entries()) {
       const cell = document.createElement('div');
       cell.className = 'photo-match';
@@ -143,7 +149,12 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
   }
 
   return function browse(restore) {
-    const state = restore && filter || { scope: 'all', q: '', grouped: '0', offset: 0 };
+    let state = restore && filter || { scope: 'all', q: '', grouped: '0', offset: 0 };
+    if (restore?.dishFilters) {
+      state = { q: '', grouped: '0', offset: 0, ...restore.dishFilters };
+      dishList = { filter: state, top: 0 };
+      if (restore.dish) state = { ...state, dish: restore.dish };
+    }
     tools.innerHTML = `<form class="photo-search">
       <input type="search" aria-label="Search photos" placeholder="Caption, label, text, dish or date" maxlength="160">
       <select aria-label="Photo scope">
@@ -171,7 +182,12 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     form.onsubmit = e => {
       e.preventDefault();
       const grouped = group.checked && !['related', 'recurring'].includes(scope.value) ? '1' : '0';
-      results({ q: input.value.trim(), scope: scope.value, grouped, offset: 0 });
+      const next = { q: input.value.trim(), scope: scope.value, grouped, offset: 0 };
+      if (next.scope === 'recurring' && filter?.scope === 'recurring') {
+        if (filter.period) next.period = filter.period;
+        if (filter.trip) next.trip = filter.trip;
+      }
+      results(next);
     };
     scope.onchange = () => form.requestSubmit();
     group.onchange = () => form.requestSubmit();

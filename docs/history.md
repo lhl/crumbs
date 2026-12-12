@@ -66,6 +66,8 @@ The owner API accepts `/v1/photos?scope=recurring` with optional `q` and `offset
 
 Try asking “Which dishes appear most often?”, “Repeated dishes in 2025-11” or “What dishes did I photograph most often on my last trip?”. These owner lookups run locally even with agent mode enabled. Ask returns up to six names and cites the earliest and latest supporting photos for each. A question about eating still gets photo evidence only.
 
+Choose a dish in Ask to open the supporting photos or **Open matching dish names** to see the full ranked list. The period and trip stay in effect while searching the list. **All dates and trips** clears those limits and keeps the words in the search field.
+
 Use the returned `dish_filters` with `/v1/photos` to see the complete selection. `period` accepts YYYY or YYYY-MM. `trip` is the current trip membership key. Crumbs counts distinct local dates after filtering by period and trip stops. A regrouped trip with different members requires a fresh lookup.
 
 ## Possible meals

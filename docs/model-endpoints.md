@@ -33,3 +33,15 @@ Changing the decision or vision model selects its stored results rather than reu
 For each role (`DECISION`, `VISION`, `GENERAL`), set `CRUMBS_<ROLE>_BASE_URL` and `CRUMBS_<ROLE>_MODEL` independently. Base URLs accept the prefix with or without `/v1`; Crumbs adds it when absent. `CRUMBS_<ROLE>_API_KEY_ENV` names an environment variable containing a bearer token. The default protocol for custom endpoints in the local profile is OpenAI-compatible chat completions. Set `CRUMBS_DECISION_PROVIDER=shisa-de` for a server hosting Shisa DE and `CRUMBS_DECISION_PROVIDER=openai` for a chat model. Vision and decision chat models must accept image data URLs; the general model must support tool calls. The Ask health indicator checks the general model through `GET /v1/models` on custom endpoints.
 
 Custom non-loopback endpoints require `CRUMBS_ALLOW_REMOTE_MODELS=1`; endpoints sending credentials off-machine must use HTTPS. Overrides of the Shisa base URL do not implicitly send `SHISA_API_KEY` to the new URL. `CRUMBS_PRODUCTION_MODEL` remains a legacy override that pins both database views to the same stored model; leave it unset to follow the configured roles.
+
+## Compare saved decisions offline
+
+`crumbs score` scores the active decision model against the latest owner labels. `crumbs compare-models` compares all stored decision checkpoints. To include saved JSONL prediction files without writing to the store, give each one a name.
+
+```sh
+crumbs compare-models hosted=data/crumbs/compare/de21.jsonl local=data/crumbs/compare/de21-local.jsonl
+```
+
+Each JSON line contains `file` (the analysis JPEG named by content hash) and `category`, `pred` or `parsed.category`. Only the filename stem is used to join the prediction to a label. Conflicting predictions for the same photo in one file are rejected. Database comparisons take the latest category within each model and checkpoint. Neither command calls a model.
+
+The report includes all labeled photos and the intersection with predictions from every compared system. Missing reads are distinct from explicit `unknown` abstentions. Both reduce food recall if the owner labeled the photo as food. Decided-only category accuracy excludes both. Metrics with no denominator are null. Treat suggested labels cautiously because they can favor the model that supplied the suggestions. The historical sample's food positives were individually reviewed. See [model measurements](../MODELS.md) for context.

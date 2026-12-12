@@ -75,6 +75,8 @@ def main(argv=None) -> int:
     p_api.add_argument("--host", default="127.0.0.1",
                        help="bind address; outside localhost requires CRUMBS_API_TOKEN")
     sub.add_parser("score", help="score model output against user labels (DAT-06)")
+    p_compare = sub.add_parser("compare-models", help="compare stored decisions on shared owner labels, offline")
+    p_compare.add_argument("files", nargs="*", metavar="NAME=FILE", help="optional saved classification JSONL")
     p_rec = sub.add_parser("reconcile", help="evidence-score visits and build the ranked review queue (REC-02)")
     p_rec.add_argument("--budget", type=int, default=50, help="open review questions to keep (highest priority first)")
     p_cal = sub.add_parser("calibrate", help="fit reconcile weights from owner answers (report only unless --apply)")
@@ -268,6 +270,14 @@ def main(argv=None) -> int:
         if token:
             print("token required: open that exact URL once per device (it sets a cookie)")
         serve(host=args.host, port=args.port, token=token)
+    elif args.cmd == "compare-models":
+        import json
+        from .score import compare_models
+
+        try:
+            print(json.dumps(compare_models(conn, args.files), indent=2, ensure_ascii=False))
+        except (OSError, ValueError) as e:
+            ap.error(str(e))
     elif args.cmd == "score":
         import json as _json
 

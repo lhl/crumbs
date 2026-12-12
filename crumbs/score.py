@@ -15,10 +15,11 @@ photo: the latest category wins and dish/evidence sets reset with it.
 """
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
+from pathlib import Path
 
 
-def score_all(conn) -> dict:
+def latest_labels(conn) -> dict:
     labels = conn.execute(
         "SELECT media_id, field, value FROM labels WHERE source = 'user' ORDER BY id"
     ).fetchall()
@@ -32,6 +33,36 @@ def score_all(conn) -> dict:
         else:
             entry.setdefault(field, []).append(value)
 
+    return by_media
+
+
+def _ratio(a, b):
+    return round(a / b, 3) if b else None
+
+
+def _category(truth, predictions):
+    """Report missing reads separately. Both unknowns and missing positives
+    are false negatives for a router that only routes a positive decision."""
+    confusion = Counter((target, predictions.get(mid) or "missing") for mid, target in truth.items())
+    abstained = sum(n for (_, p), n in confusion.items() if p == "unknown")
+    missing = sum(n for (_, p), n in confusion.items() if p == "missing")
+    decided = len(truth) - abstained - missing
+    correct = sum(n for (t, p), n in confusion.items() if t == p and p not in ("missing", "unknown"))
+    tp = confusion[("food", "food")]
+    positives = sum(t == "food" for t in truth.values())
+    routed = sum(n for (_, p), n in confusion.items() if p == "food")
+    return {
+        "accuracy_all": _ratio(correct, len(truth)), "accuracy_when_decided": _ratio(correct, decided),
+        "decided": decided, "abstentions_on_labeled": abstained, "missing": missing,
+        "food": {"tp": tp, "fp": routed - tp, "fn": positives - tp,
+                 "precision": _ratio(tp, routed), "recall": _ratio(tp, positives),
+                 "f1": _ratio(2 * tp, routed + positives)},
+        "confusion": {f"{t}->{p}": n for (t, p), n in sorted(confusion.items())},
+    }
+
+
+def score_all(conn) -> dict:
+    by_media = latest_labels(conn)
     cat_labels = {m: v["category"][0] for m, v in by_media.items() if "category" in v}
     report: dict = {"labeled_media": len(by_media), "category_labels": len(cat_labels)}
     if not cat_labels:
@@ -41,25 +72,9 @@ def score_all(conn) -> dict:
         )
         return report
 
-    confusion: Counter = Counter()
-    correct = abstained = 0
-    for media_id, truth in cat_labels.items():
-        row = conn.execute(
-            "SELECT json_extract(labels_json, '$.category') FROM current_classification WHERE media_id = ?", (media_id,),
-        ).fetchone()
-        pred = row[0] if row else None
-        confusion[(truth, pred)] += 1
-        if pred == "unknown" and truth != "unknown":
-            abstained += 1
-        elif pred == truth:
-            correct += 1
-    decided = sum(n for (t, p), n in confusion.items() if p != "unknown")
-    report["category"] = {
-        "accuracy_all": round(correct / len(cat_labels), 3),
-        "accuracy_when_decided": round(correct / decided, 3) if decided else None,
-        "abstentions_on_labeled": abstained,
-        "confusion": {f"{t}->{p}": n for (t, p), n in sorted(confusion.items())},
-    }
+    report["category"] = _category(cat_labels, dict(conn.execute(
+        "SELECT media_id,json_extract(labels_json,'$.category') FROM current_classification "
+        "WHERE media_id IN (SELECT media_id FROM labels WHERE source='user')")))
 
     ev_truth = {m: {x.lower() for x in v["evidence"]} for m, v in by_media.items() if "evidence" in v}
     if ev_truth:
@@ -100,8 +115,69 @@ def score_all(conn) -> dict:
                 got = [d["name"].lower() for d in json.loads(row[0]).get("dish_candidates", [])]
             for t in truths:
                 checked += 1
-                if any(t in g or g in t for g in got):
+                if any(g and t and (t in g or g in t) for g in got):
                     hits += 1
         report["dishes"] = {"labeled_dishes": checked, "found_in_extraction": hits,
                             "recall": round(hits / checked, 3) if checked else None}
     return report
+
+
+def _from_file(path, by_hash):
+    """Historical JSONL classifiers identify analysis JPEGs by content hash.
+    Only use the stem for the join. Never open any path named by a record."""
+    predictions = {}
+    with Path(path).expanduser().open(encoding="utf-8") as f:
+        for i, line in enumerate(f, start=1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                mid = by_hash.get(Path(row["file"]).stem)
+                if mid is None:
+                    continue
+                value = row.get("category") or row.get("pred") or (row.get("parsed") or {}).get("category")
+                if value is None and row.get("error"):
+                    continue
+                if value not in ("food", "trip", "sightseeing", "personal", "other", "unknown"):
+                    raise ValueError
+            except (TypeError, AttributeError, KeyError, ValueError):
+                raise ValueError(f"Invalid comparison row on line {i}") from None
+            if mid in predictions and predictions[mid] != value:
+                raise ValueError(f"Conflicting predictions for one photo on line {i}")
+            predictions[mid] = value
+    if not predictions:
+        raise ValueError("No predictions matched labeled photos in this store")
+    return predictions
+
+
+def compare_models(conn, files=()):
+    """Evaluate saved reads on the same photos without touching model selection."""
+    truth = {m: v["category"][0] for m, v in latest_labels(conn).items() if "category" in v}
+    models = defaultdict(dict)
+    for mid, model, checkpoint, label in conn.execute(
+            """SELECT media_id,model,checkpoint,json_extract(labels_json,'$.category')
+               FROM classifications WHERE media_id IN
+               (SELECT media_id FROM labels WHERE source='user' AND field='category') ORDER BY id"""):
+        # Later successful reads supersede earlier ones only within a checkpoint.
+        if label:
+            models[model, checkpoint][mid] = label
+    if files:
+        by_hash = dict(conn.execute("SELECT content_hash,id FROM media_items WHERE id IN "
+                                    "(SELECT media_id FROM labels WHERE source='user' AND field='category')"))
+        for spec in files:
+            name, _, path = spec.partition("=")
+            if not name or not path or (name, None) in models:
+                raise ValueError("Use a distinct NAME=FILE for each comparison JSONL")
+            models[name, None] = _from_file(path, by_hash)
+    common = set(truth).intersection(*models.values()) if models else set()
+    shared = {m: truth[m] for m in common}
+
+    def stats(target, output):
+        values = _category(target, output)
+        del values["confusion"]
+        return values
+
+    runs = [{"model": name, "checkpoint": checkpoint, "all": stats(truth, output), "common": stats(shared, output)}
+            for (name, checkpoint), output in models.items()]
+    return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
+            "common": len(common), "common_food": sum(t == "food" for t in shared.values()), "runs": runs}

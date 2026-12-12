@@ -8,6 +8,7 @@ import { photoBrowser, descriptionMarkup } from './photo-search.js';
 import { tripNameEditor, unmatchedNames } from './trip-names.js';
 import { homeReview } from './home-review.js';
 import { documentBrowser } from './documents.js';
+import { boundaryReview } from './trip-boundaries.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -102,7 +103,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
     status.textContent = isPlace
       ? `${count(items.length, 'place')} · ${count(index.unknown_places, 'stop')} still unnamed. Suggestions need your review.`
-      : `${count(items.length, 'trip')} · inferred from visits away from home`;
+      : `${count(items.length, 'trip')} · based on visits away from home and your edits`;
     content.innerHTML = '<div class="history-grid"></div>';
     const grid = content.firstElementChild;
     if (!isPlace) {
@@ -121,6 +122,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
           <small>${esc(dateRange(item.first, item.last))}</small>
           <small>${count(item.count, 'visit')} · ${count(item.photos, 'photo')}</small>
           ${item.name_source === 'owner' ? '<small class="origin">Named by you</small>' : ''}
+          ${item.boundary_source === 'owner' ? '<small class="origin">Boundaries edited by you</small>' : ''}
           ${isPlace ? `<small class="origin">${esc(item.basis)} · ${state}</small>` : ''}</span>`;
         b.onclick = () => push(isPlace ? 'place' : 'trip', item.key, item.title);
         grid.append(b);
@@ -134,6 +136,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
 
   const showCheckins = checkinBrowser({ tools, content, panel, status, read, push, esc });
   const showHomes = homeReview();
+  const boundaryButton = boundaryReview();
   const showSearch = photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos });
 
   async function browse(restore) {
@@ -185,7 +188,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       button.setAttribute('aria-haspopup', 'dialog');
       button.setAttribute('aria-controls', 'home-periods');
       button.onclick = showHomes;
-      tools.append(button);
+      tools.append(button, boundaryButton());
     }
     results(restore?.tiles);
     if (restore) panel.scrollTop = restore.top;
@@ -330,7 +333,10 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (!offset) reset(heading);
     const page = await read({ [kind]: key, offset });
     if (!page) return;
-    if (page.trip_name) editTitle(page.trip_name);
+    if (page.trip_name) {
+      editTitle(page.trip_name);
+      tools.append(boundaryButton(page.trip_name.key, page.boundary_source));
+    }
     status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' ? 'source dates' : 'camera local time'}`;
     if (page.events) drawEvents(content, page.events, { esc, showPhotos });
     const onReview = page.segments?.length ? outline(page.segments) : null;

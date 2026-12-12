@@ -519,6 +519,8 @@ def main(root):
         conn = db.connect(store)
         with conn:
             conn.execute("DELETE FROM home_periods WHERE created_by='synthetic'")
+            conn.execute("UPDATE trips SET created_by='group-synthetic'")
+            conn.execute("UPDATE media_items SET gps_lat=25.03,gps_lon=121.56 WHERE id=3")
             batch = conn.execute("INSERT INTO source_imports(kind,scope,source_ref) "
                                  "VALUES ('wanderings','synthetic','synthetic')").lastrowid
             for day in range(1, 15):
@@ -558,6 +560,41 @@ def main(root):
         expect(homes).to_contain_text("1 active")
         with page.expect_navigation():
             page.get_by_text("Close and reload app", exact=True).click()
+        expect(page.locator("#stats")).to_contain_text("Live from the local API")
+        page.locator("#btn-history").click()
+        page.locator("[data-section=trips]").click()
+        expect(page.locator(".history-tile")).to_have_count(2)
+        page.locator(".history-tile").last.click()
+        page.get_by_text("Split or join trips", exact=True).click()
+        edits = page.locator("#trip-boundaries")
+        expect(edits.locator("article")).to_have_count(2)
+        expect(edits).to_contain_text("near Taipei")
+        filters = edits.get_by_label("Filter by date, place or trip")
+        filters.fill("2026-01")
+        expect(edits.locator("article")).to_have_count(1)
+        edits.get_by_text("Join trips", exact=True).click()
+        expect(edits).to_contain_text("Stops outside these trips stay outside")
+        edits.get_by_text("Cancel", exact=True).click()
+        filters.fill("")
+        edits.get_by_text("Split here", exact=True).click()
+        expect(edits).to_contain_text("Saved names stay with their original photo groups")
+        assert page.evaluate("document.querySelector('#trip-boundaries').scrollWidth <= innerWidth")
+        edits.get_by_text("Apply and rebuild trips", exact=True).click()
+        expect(edits).to_contain_text("Your archive has 3 trips")
+        with page.expect_navigation():
+            edits.get_by_text("Close and reload app", exact=True).click()
+        expect(page.locator("#stats")).to_contain_text("Live from the local API")
+        page.locator("#btn-history").click()
+        page.locator("[data-section=trips]").click()
+        expect(page.locator(".history-tile")).to_have_count(3)
+        expect(page.get_by_text("Boundaries edited by you", exact=True)).to_have_count(2)
+        page.get_by_role("button", name="Trip edits", exact=True).click()
+        edits.get_by_text("Undo edit", exact=True).click()
+        edits.get_by_text("Apply and rebuild trips", exact=True).click()
+        expect(edits).to_contain_text("Your archive has 2 trips")
+        expect(edits).to_contain_text("No saved boundary edits")
+        with page.expect_navigation():
+            page.keyboard.press("Escape")
         expect(page.locator("#stats")).to_contain_text("Live from the local API")
         page.route("**/v1/health", lambda r: r.fulfill(json={
             "status": "ok", "counts": {"media_items": 3}, "remote_roles": ["general", "vision"],

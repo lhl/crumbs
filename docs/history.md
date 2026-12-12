@@ -88,6 +88,10 @@ Names follow the exact photo set across rebuilds. A split, merge or other member
 
 ## Trip boundaries
 
+In **History → Trips**, open a trip and choose **Split or join trips**. If you've changed the trip, choose **Review edited boundaries**. Filter by date, place or trip name. Compare the photos, local times and elapsed gap. Select **Split here**, **Join trips** or **Undo edit** to see the effect. **Cancel** leaves everything as it was. **Apply and rebuild trips** saves the change. Close the dialog to reload the app and its map.
+
+From the Trips list, **Trip edits** shows active changes and earlier decisions that no longer match. You can undo a change here even after the original trip disappears. A long gap alone cannot tell you whether trips belong together. Check the dates before joining them.
+
 The owner-only `GET /v1/trip-boundaries?trip=KEY` uses the current `trip_name.key` to list possible edits. Each row shows the adjacent stops in camera local time, their approximate nearby towns when known and the gap in seconds measured in UTC. An edit never divides a stop. A split creates separate trip intervals. A join combines consecutive trips and can include intervening nights or plans. Visits previously outside those trips stay outside.
 
 To apply an option, send the response's `state`, the option's `key` and its `action` as `decision` to `POST /v1/trip-boundaries`. Actions are `split`, `join` and `clear`. A successful change rebuilds trips and legs in the same transaction. Trip IDs, names and map groupings can change. History returns `boundary_source` to distinguish edits from inferred groups. A pending rebuild affecting trips, a concurrent update or an old view can return 409.

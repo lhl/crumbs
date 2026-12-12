@@ -23,6 +23,8 @@ The first run after migration rebuilds derived records. Later runs use database 
 
 A directory scan rereads metadata and hashes files. There is no persistent directory watcher. Run again after adding photos, importing places, syncing check-ins or changing models.
 
+In `crumbs run`, the `group` stage builds photo stops. The `trips` stage then uses the stored stops, photo times and location observations to reconstruct home periods and trips. Changes confined to trip grouping refresh trips and legs without replacing stop IDs, place candidates or review questions. The standalone `crumbs group` command still rebuilds stops and trips together in one transaction.
+
 The `moments` stage stores ordered membership within each stop. The [moment boundaries](history.md) depend only on photo times, offsets and visit membership. History and Ask use the same grouping rule on demand if the snapshot is missing or stale. They read the selected model’s evidence at query time. Rebuilding moments never changes a place or a correction.
 
 The `segments` stage uses grouped stops, trips, home periods and overnight GPS dwells to build [trip legs](history.md#trip-legs). Owner stay answers update the confirmation counts when you read a trip. They do not change the movement observations.

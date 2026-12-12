@@ -17,7 +17,7 @@ function metric(title, count, detail = '') {
 }
 
 const stages = {
-  tz: 'photo times', group: 'stops and trips', moments: 'moments', stays: 'GPS stays',
+  tz: 'photo times', group: 'stops', trips: 'home periods and trips', moments: 'moments', stays: 'GPS stays',
   segments: 'trip legs', correlate: 'stay links', 'place-links': 'venue identities',
   candidates: 'place candidates', reconcile: 'place matches',
 };

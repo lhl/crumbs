@@ -22,7 +22,8 @@ class PipelineTests(TestCase):
 
     def test_noop_then_only_affected_stages(self):
         c = self.c
-        expected = ["tz", "group", "moments", "stays", "segments", "correlate", "place-links", "candidates", "reconcile"]
+        expected = ["tz", "group", "trips", "moments", "stays", "segments", "correlate",
+                    "place-links", "candidates", "reconcile"]
         self.assertEqual(pipeline.status(c)["stale"], expected)
         with patch("crumbs.classify.classify_one", side_effect=AssertionError("reused previous checkpoint")):
             self.assertEqual(list(pipeline.run(c)), expected)
@@ -71,6 +72,44 @@ class PipelineTests(TestCase):
         self.c.rollback()
         self.assertEqual(pipeline.status(self.c)["stale"], [])
         self.assertEqual(pipeline.run(self.c), {})
+
+    def test_trip_refresh_preserves_stop_evidence_and_owner_names(self):
+        from crumbs import trip_names
+        from test_group import HOME, Store, TAIPEI
+
+        store = Store()
+        c = store.c
+        self.addCleanup(c.close)
+        for day in range(2, 14):
+            store.photo(f"2025-01-{day:02d} 23:00:00", HOME)
+        store.photo("2025-01-18 13:00:00", TAIPEI, offset=480)
+        c.commit()
+        pipeline.run(c, inference=False)
+        title, = trip_names.titles(c).values()
+        saved = trip_names.rename(c, title["trip_id"], title["key"], 0, "Weekend")
+        before = dict(c.execute("SELECT * FROM revisions"))
+        with c:
+            c.execute("UPDATE trips SET name='Changed suggestion'")
+        self.assertEqual(pipeline.stale_stages(c), ["trips", "segments"])
+        with patch.object(pipeline.group, "build_stops", side_effect=AssertionError("unexpected grouping")):
+            done = pipeline.run(c, inference=False)
+        self.assertEqual(list(done), ["trips", "segments"])
+        self.assertEqual(trip_names.titles(c)[saved["trip_id"]], saved)
+        after = dict(c.execute("SELECT * FROM revisions"))
+        for name in ("visits", "visit_media", "moments", "visit_place_candidates", "visit_checkins",
+                     "visit_resolutions", "review_questions", "trip_names"):
+            self.assertEqual(before[name], after[name], name)
+        self.assertEqual(pipeline.stale_stages(c), [])
+
+    def test_standalone_group_keeps_old_stops_if_trip_stage_fails(self):
+        c = self.c
+        pipeline.run(c, inference=False)
+        before = dict(c.execute("SELECT * FROM revisions"))
+        with patch.object(pipeline.group, "_build_trips", side_effect=ValueError("trip failure")):
+            with self.assertRaisesRegex(ValueError, "trip failure"):
+                pipeline.group.group_all(c)
+        self.assertEqual(dict(c.execute("SELECT * FROM revisions")), before)
+        self.assertEqual(pipeline.stale_stages(c), [])
 
     def test_atomic_offline_rebuild_rolls_back_all_stages_on_late_failure(self):
         c = self.c

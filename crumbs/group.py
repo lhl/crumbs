@@ -33,7 +33,10 @@ from .geo import haversine_m, locate
 STOP_GAP_MIN = 60
 STOP_RADIUS_M = 300
 MAX_GAP_DAYS = 2
-ALGO = f"group-v3(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m,trip=daily-away>{home.AWAY_KM:g}km)+{home.ALGO}"
+STOPS_ALGO = f"group-v3(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m)"
+TRIPS_ALGO = f"group-trips-v1(daily-away>{home.AWAY_KM:g}km,gap={MAX_GAP_DAYS})+{home.ALGO}"
+STOP_PARAMS = {"stop_gap_min": STOP_GAP_MIN, "stop_radius_m": STOP_RADIUS_M}
+TRIP_PARAMS = {"away_km": home.AWAY_KM, "max_gap_days": MAX_GAP_DAYS}
 PREFIX = "group-"
 
 
@@ -44,11 +47,29 @@ def _median(xs):
 
 
 def group_all(conn) -> dict:
-    params = {"stop_gap_min": STOP_GAP_MIN, "stop_radius_m": STOP_RADIUS_M, "away_km": home.AWAY_KM,
-              "max_gap_days": MAX_GAP_DAYS}
-    with runs.run(conn, "group", ALGO, params) as r:
+    """The standalone group command still publishes stops and trips together."""
+    with runs.run(conn, "group", STOPS_ALGO + "+" + TRIPS_ALGO, STOP_PARAMS | TRIP_PARAMS) as r, runs.atomic(conn):
+        r.stats = _group(conn) | _build_trips(conn)
+    return r.stats
+
+
+def build_stops(conn):
+    with runs.run(conn, "group", STOPS_ALGO, STOP_PARAMS) as r, runs.atomic(conn):
         r.stats = _group(conn)
     return r.stats
+
+
+def build_trips(conn):
+    with runs.run(conn, "trips", TRIPS_ALGO, TRIP_PARAMS) as r, runs.atomic(conn):
+        _clear_trips(conn)
+        r.stats = _build_trips(conn)
+    return r.stats
+
+
+def _clear_trips(conn):
+    own, p = runs.owned(PREFIX)
+    conn.execute(f"DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE {own})", p)
+    conn.execute(f"DELETE FROM trips WHERE {own}", p)
 
 
 def clear_derived(conn) -> None:
@@ -59,8 +80,7 @@ def clear_derived(conn) -> None:
     own, p = runs.owned(PREFIX)
     for child in ("visit_checkins", "visit_place_candidates", "visit_stays", "visit_resolutions", "review_questions"):
         conn.execute(f"DELETE FROM {child} WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
-    conn.execute(f"DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE {own})", p)
-    conn.execute(f"DELETE FROM trips WHERE {own}", p)
+    _clear_trips(conn)
     conn.execute(f"DELETE FROM visit_media WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
     conn.execute(f"DELETE FROM visits WHERE {own}", p)
 
@@ -104,36 +124,39 @@ def _group(conn) -> dict:
     ).fetchone()[0]
     clear_derived(conn)
 
-    visits = []
-    for s in stops(rows):
+    visits = stops(rows)
+    for s in visits:
         lats = [r["gps_lat"] for r in s if r["gps_lat"] is not None]
         lons = [r["gps_lon"] for r in s if r["gps_lon"] is not None]
-        v = {"rows": s, "local_date": s[0]["local"][:10], "start_utc": s[0]["utc"], "end_utc": s[-1]["utc"],
-             "lat": _median(lats) if lats else None, "lon": _median(lons) if lons else None}
         cur = conn.execute(
             "INSERT INTO visits (started_at, ended_at, started_utc, ended_utc, local_date, center_lat, center_lon, "
             "photo_count, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (s[0]["local"], s[-1]["local"], s[0]["utc"], s[-1]["utc"], v["local_date"], v["lat"], v["lon"], len(s), ALGO))
-        v["id"] = cur.lastrowid
-        conn.executemany("INSERT INTO visit_media (visit_id, media_id) VALUES (?, ?)", [(v["id"], r["id"]) for r in s])
-        visits.append(v)
-
-    obs = home.observations(conn)
-    periods = home.detect_periods(obs)
-    home.write_periods(conn, periods)
-    trip_stats = _trips(conn, visits, obs, home.HomeIndex(periods))
+            (s[0]["local"], s[-1]["local"], s[0]["utc"], s[-1]["utc"], s[0]["local"][:10],
+             _median(lats) if lats else None, _median(lons) if lons else None, len(s), STOPS_ALGO))
+        conn.executemany("INSERT INTO visit_media (visit_id, media_id) VALUES (?, ?)",
+                         [(cur.lastrowid, r["id"]) for r in s])
 
     from .reconcile import ALGO as QUESTION_ALGO
 
     projected = corrections.reproject(conn, QUESTION_ALGO)
-    sizes = [len(v["rows"]) for v in visits]
+    sizes = [len(v) for v in visits]
     return {
         "visits": len(visits), "untimed_photos": untimed, "timed_without_offset": no_offset,
         "visit_size_median": _median(sizes) if sizes else 0, "visit_size_max": max(sizes) if sizes else 0,
         "single_photo_visits": sum(1 for s in sizes if s == 1),
-        "days_with_visits": len({v["local_date"] for v in visits}),
-        "home_periods": len(periods), **trip_stats, "user_corrections": projected,
+        "days_with_visits": len({v[0]["local"][:10] for v in visits}), "user_corrections": projected,
     }
+
+
+def _build_trips(conn):
+    own, params = runs.owned(PREFIX)
+    visits = list(conn.execute(f"""SELECT id,started_at,ended_at,started_utc AS start_utc,ended_utc AS end_utc,
+        local_date,center_lat AS lat,center_lon AS lon,photo_count FROM visits WHERE {own}
+        ORDER BY started_utc,id""", params))
+    obs = home.observations(conn)
+    periods = home.detect_periods(obs)
+    home.write_periods(conn, periods)
+    return {"home_periods": len(periods), **_trips(conn, visits, obs, home.HomeIndex(periods))}
 
 
 def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
@@ -191,14 +214,14 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
         cur = conn.execute(
             "INSERT INTO trips (name, started_at, ended_at, started_utc, ended_utc, days, away_km, home_period_id, created_by) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (trip_name(away), members[0]["rows"][0]["local"], members[-1]["rows"][-1]["local"],
+            (trip_name(away), members[0]["started_at"], members[-1]["ended_at"],
              members[0]["start_utc"], members[-1]["end_utc"], len(span),
-             round(max(far[d] for d in days), 1), h.get("id"), ALGO))
+             round(max(far[d] for d in days), 1), h.get("id"), TRIPS_ALGO))
         conn.executemany("INSERT INTO trip_visits (trip_id, visit_id) VALUES (?, ?)",
                          [(cur.lastrowid, v["id"]) for v in members])
         trips += 1
     in_trip = conn.execute(
-        "SELECT COUNT(*) FROM trip_visits tv JOIN trips t ON t.id = tv.trip_id WHERE t.created_by = ?", (ALGO,)
+        "SELECT COUNT(*) FROM trip_visits tv JOIN trips t ON t.id = tv.trip_id WHERE t.created_by = ?", (TRIPS_ALGO,)
     ).fetchone()[0]
     return {"trips": trips, "away_days": len(away_days), "visits_in_trips": in_trip,
             "visits_at_home": len(visits) - in_trip}
@@ -215,8 +238,8 @@ def trip_name(away_visits) -> str | None:
             continue
         key = (loc["city"], loc["country"])
         days[key].add(v["local_date"])
-        photos[key] += len(v["rows"])
-        countries[loc["country"]] += len(v["rows"])
+        photos[key] += v["photo_count"]
+        countries[loc["country"]] += v["photo_count"]
     if not days:
         return None
     top = sorted(days, key=lambda k: (-len(days[k]), -photos[k]))[:3]

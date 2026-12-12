@@ -30,8 +30,10 @@ def stages():
     return (
         Stage("tz", tz.ALGO, ("media_items", "location_records"), ("tz_estimates",),
               lambda c: _record(c, "tz", tz.ALGO, tz.estimate)),
-        Stage("group", group.ALGO, ("media_items", "tz_estimates", "location_records"),
-              ("visits", "visit_media", "home_periods", "trips", "trip_visits"), group.group_all),
+        Stage("group", group.STOPS_ALGO, ("media_items", "tz_estimates"),
+              ("visits", "visit_media"), group.build_stops),
+        Stage("trips", group.TRIPS_ALGO, ("media_items", "tz_estimates", "location_records", "visits", "visit_media"),
+              ("home_periods", "trips", "trip_visits"), group.build_trips),
         Stage("moments", moments.ALGO, ("media_items", "tz_estimates", "visits", "visit_media"),
               ("moments", "moment_media", "moment_snapshot"), moments.build),
         Stage("stays", locations.STAY_ALGO, ("location_records",), ("stays",), locations.derive_stays),

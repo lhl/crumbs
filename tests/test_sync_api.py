@@ -143,7 +143,7 @@ class SyncTests(TestCase):
             self.assertTrue(proceed.wait(4))
             raise ValueError("omit-internal-detail")
 
-        with patch.object(pipeline.group, "group_all", side_effect=pause), ThreadPoolExecutor(1) as workers:
+        with patch.object(pipeline.group, "build_stops", side_effect=pause), ThreadPoolExecutor(1) as workers:
             post = workers.submit(self.request, body, path=path, status=500)
             try:
                 self.assertTrue(entered.wait(3))

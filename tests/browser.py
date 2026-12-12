@@ -483,7 +483,7 @@ def main(root):
         rebuild = page.locator(".archive-rebuild")
         expect(rebuild).to_contain_text("No imports")
         rebuild.get_by_text("Rebuild locally").click()
-        expect(rebuild).to_contain_text("9 stages completed")
+        expect(rebuild).to_contain_text("10 stages completed")
         expect(page.locator("#archive-content")).not_to_contain_text("Refresh needed")
         assert fetch.call_count == 2
         rebuild.get_by_text("Reload app with updated history").click()

@@ -33,7 +33,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     request++;
     panel.hidden = true;
     content.querySelector('.document-browser')?.remove();
-    for (const clip of content.querySelectorAll('.video-clip')) clip.remove();
+    for (const clip of content.querySelectorAll('.video-clip, .keyframes')) clip.remove();
     toggle.setAttribute('aria-expanded', 'false');
     toggle.focus();
     onClose();
@@ -155,7 +155,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     }
     if (section === 'checkins') return showCheckins(restore);
     if (section === 'photos') return showSearch(restore);
-    if (section === 'videos') return videoBrowser({ content, tools, status, more, read, esc });
+    if (section === 'videos') return videoBrowser({ content, tools, status, more, read, esc, showPhoto });
     if (section === 'plans') {
       status.textContent = index.plans.length
         ? `${count(index.plans.length, 'event')} · Calendar plans and flight records. Attendance is unverified.`
@@ -343,7 +343,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       tools.append(boundaryButton(page.trip_name.key, page.boundary_source));
     }
     status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' ? 'source dates' : 'camera local time'}`;
-    if (page.events) drawEvents(content, page.events, { esc, showPhotos });
+    if (page.events) drawEvents(content, page.events, { esc, showPhotos, showPhoto });
     const onReview = page.segments?.length ? outline(page.segments) : null;
     if (kind === 'segment' && page.lodging) {
       drawLodging(content, page.lodging, { esc, push, showPhoto, inTrip: true });

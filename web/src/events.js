@@ -21,7 +21,7 @@ export function dayCell(d, day, esc) {
     <b>${day}</b><small>${stops}</small><div class="day-dots">${present.map(dot).join('')}</div></button>`;
 }
 
-export function drawEvents(content, data, { esc, showPhotos }) {
+export function drawEvents(content, data, { esc, showPhotos, showPhoto }) {
   const { photos, checkins, tracks, travel } = data;
   const section = document.createElement('section');
   section.className = 'day-events';
@@ -37,7 +37,7 @@ export function drawEvents(content, data, { esc, showPhotos }) {
     section.append(row);
   }
   if (travel.length) drawPlans(section, travel, esc);
-  drawVideos(section, data.videos || [], esc);
+  drawVideos(section, data.videos || [], esc, showPhoto);
   for (const track of tracks) {
     const row = document.createElement('article');
     const times = [track.first_utc, track.last_utc].map(s => s.slice(11, 19));

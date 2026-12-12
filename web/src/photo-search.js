@@ -1,5 +1,6 @@
 // Local, owner-only evidence. A search never requests a model prediction.
 import { setImg } from './api.js';
+import { keyframes } from './videos.js';
 
 export function photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos }) {
   let filter;
@@ -39,6 +40,7 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         ${p.caption ? `<p>${esc(p.caption)}</p>` : ''}
         ${p.snippets.map(s => `<small><b>${esc(s.field)}</b> · ${esc(s.value)}</small>`).join('')}`;
       cell.append(image, text);
+      for (const clip of p.paired_videos || []) cell.append(keyframes(clip, true));
       if (p.burst) {
         const { photos, minimum } = p.burst;
         const view = button(`View ${photos.length} shots`, () => showPhotos({ evidence: { photos } }, 0));

@@ -62,6 +62,23 @@ class BurstTests(TestCase):
         self.c.execute("UPDATE media_items SET width=500,height=300 WHERE id=1")
         self.assertEqual(self.results()["items"][-1]["media_id"], 1)
 
+    def test_group_keeps_the_actual_live_photo_even_when_the_cover_differs(self):
+        self.photo(0)
+        self.photo(1)
+        group.group_all(self.c)
+        cover = self.results()["items"][0]["media_id"]
+        still = 3 - cover
+        c = self.c
+        c.execute("INSERT INTO source_imports(id,kind,scope,source_ref) VALUES (2,'videos','test','test')")
+        c.execute("""INSERT INTO videos(content_hash,source_path,import_id,width,height,time_source,asset_key)
+                     VALUES ('synthetic-clip','fixture',2,80,64,'none','shared')""")
+        c.execute("INSERT INTO photo_asset_keys VALUES (?,'shared')", (still,))
+        result, = self.results()["items"]
+        self.assertEqual(result["media_id"], cover)
+        self.assertEqual(result["paired_videos"][0]["paired_photo"]["media_id"], still)
+        c.execute("DELETE FROM videos")
+        self.assertNotIn("paired_videos", self.results()["items"][0])
+
     def test_evidence_label_and_vector_changes_refuse_to_fold(self):
         self.photo(0)
         self.photo(1)

@@ -116,6 +116,8 @@ def main(root):
         clip = root / "generated.mov"
         _video(clip)
         assert videos.import_videos(conn, clip)["keyframes"] == 4
+        with conn:
+            conn.execute("INSERT INTO photo_asset_keys SELECT 1,asset_key FROM videos")
     conn.close()
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
@@ -250,6 +252,10 @@ def main(root):
         if has_video:
             video = page.locator(".video-clip")
             expect(video).to_contain_text("2025-03-01 13:30:00 UTC+9:00")
+            video.get_by_text("Open paired photo 1").click()
+            expect(page.locator("#viewer")).to_be_visible()
+            page.wait_for_function("document.querySelector('.v-img').naturalWidth > 0")
+            page.keyboard.press("Escape")
             assert not any("/frames/" in r for r in requests)
             video.locator("summary").click()
             page.wait_for_function("document.querySelector('.video-clip img')?.naturalWidth === 240")
@@ -266,6 +272,17 @@ def main(root):
             page.locator("[data-day='2025-03-01'] .day-videos").click()
             expect(video).to_contain_text("View 4 private keyframes")
             assert [r.split("/frames/")[1] for r in requests if "/frames/" in r] == ["0", "3000"]
+            expect(video).to_contain_text("Open paired photo 1")
+            page.locator("[data-section=photos]").click()
+            paired = page.locator(".photo-match .keyframes")
+            expect(paired).to_contain_text("Live Photo 1")
+            expect(paired.locator("img")).to_have_count(0)
+            paired.locator("summary").click()
+            page.wait_for_function("document.querySelector('.photo-match .keyframes img')?.naturalWidth === 240")
+            paired.get_by_text("0:02", exact=True).click()
+            expect(paired.locator("img")).to_have_attribute("alt", "Video keyframe at 0:02")
+            page.wait_for_function("document.querySelector('.photo-match .keyframes img')?.naturalWidth === 240")
+            assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
         else:
             expect(page.locator("#history-status")).to_contain_text("No videos yet")
         page.set_viewport_size({"width": 1280, "height": 720})

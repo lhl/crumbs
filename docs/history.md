@@ -13,6 +13,8 @@ Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**.
 
 In Photos, open a thumbnail to step through the current results or choose **See evidence** on a grouped photo to inspect its stop. **With privacy cues** selects possible issues flagged by the description model. Other photos can still contain private content. Status shows how many photos have descriptions and captions for the active vision checkpoint. Searches and evidence views make no inference requests.
 
+When a [Live Photo pair](pipeline.md#match-live-photos) is available, **Open paired photo** in Videos or Calendar opens the still. In Photos, choose **View keyframes** on its tile to inspect the clip’s sampled frames. Grouped tiles show the ID of each paired photo even if the cover is another shot. Both resources keep their recorded clocks, which can disagree.
+
 Turn on **Group similar shots** to fold consecutive photos from one moment into a single tile. **View 2 shots** (or the indicated count) opens the group's previews in capture order. Switching grouping off restores the full grid. Nothing is deleted or relabeled.
 
 Groups span at most 60 seconds with a known clock offset. All pairs must have DINOv3 cosine similarity of at least 0.98, and the category, evidence tags, extraction and description must agree. Owner-labeled photos stay separate. A group can hold up to 32 photos. Its cover has the highest mean similarity to the others, with ties broken by resolution then capture order. Similar appearances can still represent different subjects.

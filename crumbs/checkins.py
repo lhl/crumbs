@@ -55,24 +55,30 @@ def agrees(place, checkin):
                 and name in {normalize(n) for n in place_names(place)})
 
 
-def evaluate(conn):
-    unique, touched = matches(conn)
+def evaluation_cases(conn, unique):
+    """Shared references and model guesses for the strict and alternate name reports."""
     food = {r[0] for r in conn.execute(
         """SELECT DISTINCT vm.visit_id FROM visit_media vm JOIN current_classification c
            ON c.media_id=vm.media_id WHERE json_extract(c.labels_json,'$.category')='food'""")}
-    metrics = {"all": Counter(), "food": Counter()}
     for vid, ref in unique.items():
         candidates = conn.execute(
             """SELECT DISTINCT p.id,p.name,p.names_json,p.lat,p.lon FROM visit_place_candidates vc
                JOIN places p ON p.id=vc.place_id WHERE vc.visit_id=? AND vc.evidence IN ('gps','signage-text')""",
             (vid,)).fetchall()
-        hits = {p["id"] for p in candidates if agrees(p, ref)}
         r = conn.execute("SELECT top_place_id,status FROM visit_resolutions WHERE visit_id=? "
                          "AND created_by LIKE 'reconcile-%' ORDER BY id DESC LIMIT 1", (vid,)).fetchone()
+        yield vid, ref, candidates, r, vid in food
+
+
+def evaluate(conn):
+    unique, touched = matches(conn)
+    metrics = {"all": Counter(), "food": Counter()}
+    for vid, ref, candidates, r, food in evaluation_cases(conn, unique):
+        hits = {p["id"] for p in candidates if agrees(p, ref)}
         accepted = bool(r and r["status"] in ("candidate-weak", "candidate-strong"))
         strong = bool(r and r["status"] == "candidate-strong")
         hit = bool(r and r["top_place_id"] in hits)
-        for key in (["all", "food"] if vid in food else ["all"]):
+        for key in (["all", "food"] if food else ["all"]):
             metrics[key].update(references=1, with_candidates=bool(candidates), candidate_hits=bool(hits),
                                 top_hits=hit, answered=accepted, answer_hits=accepted and hit,
                                 strong=strong, strong_hits=strong and hit)

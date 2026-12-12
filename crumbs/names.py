@@ -28,9 +28,8 @@ contained it. Scores:
 Accept at MATCH_MIN. Calibrated on the 16,570 local extractions with GPS
 (2026-11-07): see the worklog entry for what changed against v1.
 
-Not handled here: kana <-> romaji and simplified <-> traditional Chinese
-need transliteration tables (FEAT-PLC-02); OSM alternate names cover the
-common cases where the map has them.
+Script variants are measured separately in venue_names (FEAT-PLC-02).
+They do not automatically change these production sign-match scores.
 """
 
 import json

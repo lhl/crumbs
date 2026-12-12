@@ -31,6 +31,16 @@ A candidate agrees if a normalized primary or alternate name matches exactly and
 
 The report separates all linked stops from those with food photos. Candidate recall and top-1 agreement use every reference, including abstentions. Answered and strong agreement use only the corresponding algorithmic decisions. Missing denominators yield null. Owner answers and check-in suggestions are excluded from the score.
 
+### Compare name variants
+
+`crumbs evaluate-names` uses the same set of independent check-ins and the same 100 m limit for candidate venues. It compares each check-in name with primary and alternate place names, and separately with place names read in that stop's photos. Install the ICU command-line tool `uconv` for Japanese and Chinese script conversions. The comparison runs locally and prints only counts.
+
+Each row includes all earlier rules. `strict` uses the normal benchmark. `compact` also ignores spacing. `core` drops generic words where enough of the name remains. `tokens` allows those words to change order. `script` adds equivalent kana and traditional or simplified characters. `romaji` compares kana-only cores to Latin spellings of at least five letters. Crumbs does not guess kanji pronunciations.
+
+- `candidate` counts stops with at least one agreeing directory record. `multiple` counts the subset with more than one, including possible duplicates across providers.
+- `top1` counts agreement with the existing top guess. `photo_text` counts agreement with any extracted place name at the stop. The latter can include a menu or receipt.
+- The command leaves place links, owner decisions and rankings unchanged. Broader rules can increase both matches and ambiguity.
+
 ## Use check-ins in Ask
 
 For a direct history lookup, ask an explicit check-in question as the owner. These lookups work before grouping and can include years without any photos. The local parser handles them even when the Ask agent is enabled. The read-only agent token cannot access this route.

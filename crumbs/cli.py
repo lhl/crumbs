@@ -46,6 +46,7 @@ def main(argv=None) -> int:
     p_nb.add_argument("--kind", default=None)
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
+    sub.add_parser("evaluate-names", help="compare offline name variants against check-ins without changing scores")
     sub.add_parser("evaluate-places", help="compare offline place guesses against independent check-ins")
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
     sub.add_parser("lodging", help="summarize overnight evidence away from home without naming a hotel")
@@ -226,6 +227,14 @@ def main(argv=None) -> int:
 
         for p in search_name(conn, args.text):
             print(f"{p['kind'] or '?':10} {p['name']}  ({p['lat']:.5f}, {p['lon']:.5f}) [{p['source']}]")
+    elif args.cmd == "evaluate-names":
+        import json
+        from .venue_names import evaluate
+
+        try:
+            print(json.dumps(evaluate(conn), indent=2))
+        except ValueError as e:
+            ap.error(str(e))
     elif args.cmd == "evaluate-places":
         import json
 

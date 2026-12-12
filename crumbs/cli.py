@@ -8,8 +8,10 @@ Stages grow here as they are implemented (embed, group, classify, export).
 
 import argparse
 from pathlib import Path
+from typing import get_args
 
 from . import config, db, sources
+from .places import Sector
 
 
 def main(argv=None) -> int:
@@ -46,6 +48,8 @@ def main(argv=None) -> int:
     p_nb.add_argument("--kind", default=None)
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
+    for search in (p_nb, p_ps):
+        search.add_argument("--sector", choices=get_args(Sector), help="limit results to a place sector")
     sub.add_parser("evaluate-names", help="compare offline name variants against check-ins without changing scores")
     sub.add_parser("evaluate-places", help="compare offline place guesses against check-in references")
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
@@ -253,13 +257,15 @@ def main(argv=None) -> int:
     elif args.cmd == "nearby":
         from .places import nearby
 
-        for p in nearby(conn, args.lat, args.lon, args.radius, args.kind):
-            print(f"{p['distance_m']:7.0f} m  {p['kind'] or '?':10} {p['name']}  ({p['lat']:.5f}, {p['lon']:.5f}) [{p['source']}]")
+        for p in nearby(conn, args.lat, args.lon, args.radius, args.kind, sector=args.sector):
+            print(f"{p['distance_m']:7.0f} m  {p['sector']:10} {p['kind'] or '?':10} {p['name']}  "
+                  f"({p['lat']:.5f}, {p['lon']:.5f}) [{p['source']}]")
     elif args.cmd == "place-search":
         from .places import search_name
 
-        for p in search_name(conn, args.text):
-            print(f"{p['kind'] or '?':10} {p['name']}  ({p['lat']:.5f}, {p['lon']:.5f}) [{p['source']}]")
+        for p in search_name(conn, args.text, args.sector):
+            print(f"{p['sector']:10} {p['kind'] or '?':10} {p['name']}  "
+                  f"({p['lat']:.5f}, {p['lon']:.5f}) [{p['source']}]")
     elif args.cmd == "evaluate-names":
         import json
         from .venue_names import evaluate

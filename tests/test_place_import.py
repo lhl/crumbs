@@ -70,12 +70,57 @@ class PlaceImportTests(TestCase):
         manifest.write_text("i,j\n3500,13500\n3500,13501\n")
         result = place_import.import_places(self.c, [path], manifest)
         self.assertEqual((result["new"], result["updated"], result["covered_cells"]), (0, 0, 2))
+        changes = self.c.total_changes
+        place_import.import_places(self.c, [path], manifest)
+        self.assertEqual(self.c.total_changes, changes)
         self.assertFalse(places.needed_cells(self.c)[1])
         self.assertEqual(places.build_candidates(self.c)["candidates"], 1)
         row = self.c.execute("SELECT * FROM places WHERE external_id='osm:way/9'").fetchone()
         self.assertIn("Synthetic Espresso", row["names_json"])
         self.assertAlmostEqual(row["lat"], 35.0045)
         self.assertEqual(self.c.execute("SELECT count(*) FROM place_sources").fetchone()[0], 2)
+
+    @skipUnless(find_spec("duckdb"), "install .[places]")
+    def test_overture_destinations_use_primary_category_and_reject_unrelated_services(self):
+        import duckdb
+
+        path = self.root / "sectors.parquet"
+        with duckdb.connect() as d:
+            d.sql("""SELECT cat AS id, ? AS geometry,
+                        {'primary':'Example ' || cat, 'common':map(['en'],['Sample'])} AS names,
+                        {'primary':cat,'hierarchy':[branch, cat]} AS taxonomy,
+                        'synthetic' AS basic_category, [{'dataset':'synthetic'}] AS sources
+                    FROM (VALUES ('travel_and_transportation','metro_station'),
+                                 ('travel_and_transportation','airport_terminal'),
+                                 ('travel_and_transportation','parking'),
+                                 ('arts_and_entertainment','museum'),
+                                 ('shopping','bookstore'),
+                                 ('shopping','pharmacy')) AS t(branch,cat)
+                    """, params=[struct.pack("<BIdd", 1, 1, 135.0045, 35.0045)]).write_parquet(str(path))
+        self.assertEqual(place_import.import_places(self.c, [path])["read"], 4)
+        self.assertEqual([len(places.search_name(self.c, "Example", sector)) for sector in
+                          ("transport", "attraction", "shop")], [2, 1, 1])
+        self.assertEqual(places.build_candidates(self.c)["candidates"], 0)
+
+    @skipUnless(find_spec("osmium"), "install .[places]")
+    def test_osm_destinations_share_a_sector_filter_and_preserve_food_priority(self):
+        path = self.root / "sectors.osm"
+        path.write_text("""<osm version="0.6">
+          <node id="1" lat="35.0045" lon="135.0045"><tag k="name" v="Synthetic Station"/>
+            <tag k="railway" v="station"/><tag k="public_transport" v="station"/></node>
+          <node id="2" lat="35.0045" lon="135.0045"><tag k="name" v="Synthetic Park"/>
+            <tag k="leisure" v="park"/></node>
+          <node id="3" lat="35.0045" lon="135.0045"><tag k="name" v="Synthetic Shop"/>
+            <tag k="shop" v="books"/></node>
+          <node id="4" lat="35.0045" lon="135.0045"><tag k="name" v="Synthetic Cafe"/>
+            <tag k="shop" v="books"/><tag k="amenity" v="cafe"/></node>
+          <node id="5" lat="35.0045" lon="135.0045"><tag k="name" v="Synthetic Service"/>
+            <tag k="amenity" v="parking"/></node></osm>""")
+        self.assertEqual(place_import.import_places(self.c, [path])["new"], 4)
+        found = places.nearby(self.c, 35.0045, 135.0045, 1, "station", sector="transport")
+        self.assertEqual([p["name"] for p in found], ["Synthetic Station"])
+        self.assertEqual(places.nearby(self.c, 35.0045, 135.0045, 1, "station", sector="shop"), [])
+        self.assertEqual(places.build_candidates(self.c)["candidates"], 1)
 
     @skipUnless(find_spec("duckdb"), "install .[places]")
     def test_overture_wkb_coordinates_and_rollback(self):

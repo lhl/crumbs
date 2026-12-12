@@ -11,20 +11,49 @@ from pathlib import Path
 from .names import alternate_names
 from .places import AMENITIES, cell_key, cell_of
 
+# Limit the broader taxonomy branches to destinations. For example,
+# travel_and_transportation also includes repair shops and travel agencies.
+OVERTURE_TRANSPORT = ["airport", "airport_terminal", "bus_station", "train_station",
+                      "metro_station", "light_rail_and_subway_station", "ferry_terminal"]
+OVERTURE_ATTRACTIONS = [
+    "historic_site", "monument", "castle", "palace", "lighthouse", "park", "national_park",
+    "botanical_garden", "art_gallery", "museum", "art_museum", "history_museum", "science_museum",
+    "amusement_park", "aquarium", "zoo", "sculpture_statue", "cultural_center", "stadium_arena",
+]
+OVERTURE_SHOPS = [
+    "shopping_mall", "department_store", "bookstore", "flowers_and_gifts_store", "clothing_store",
+    "womens_clothing_store", "mens_clothing_store", "shoe_store", "sporting_goods_store",
+    "electronics_store", "convenience_store", "grocery_store", "supermarket", "farmers_market",
+    "arts_crafts_and_hobby_store", "toy_store", "music_store", "souvenir_store", "gift_shop",
+]
+OSM_CATEGORIES = (
+    ("food", "amenity", set(AMENITIES.split("|"))),
+    ("lodging", "tourism", {"hotel", "hostel", "motel", "guest_house", "apartment"}),
+    ("transport", "amenity", {"bus_station", "ferry_terminal"}),
+    ("transport", "aeroway", {"aerodrome", "terminal"}),
+    ("transport", "railway", {"station", "halt"}),
+    ("transport", "public_transport", {"station"}),
+    ("attraction", "tourism", {"attraction", "museum", "gallery", "viewpoint", "zoo", "aquarium", "theme_park"}),
+    ("attraction", "historic", {"castle", "monument", "ruins", "archaeological_site"}),
+    ("attraction", "leisure", {"park", "stadium", "garden"}),
+    ("shop", "shop", {"mall", "department_store", "books", "gift", "clothes", "shoes", "sports",
+                      "electronics", "convenience", "supermarket", "toys", "music", "craft", "souvenir"}),
+)
+
 
 def osm_rows(path):
     """Match Overpass' node and way IDs and approximate ways by their box center."""
     import osmium
     from osmium.osm import Node, Way
 
-    food = set(AMENITIES.split("|"))
     for obj in osmium.FileProcessor(str(path)).with_locations():
         if not isinstance(obj, (Node, Way)) or "name" not in obj.tags:
             continue
-        if obj.tags.get("amenity") in food:
-            sector, kind = "food", obj.tags["amenity"]
-        elif obj.tags.get("tourism") in {"hotel", "hostel", "motel", "guest_house", "apartment"}:
-            sector, kind = "lodging", obj.tags["tourism"]
+        tags = dict(obj.tags)
+        for sector, key, allowed in OSM_CATEGORIES:
+            if tags.get(key) in allowed:
+                kind = tags[key]
+                break
         else:
             continue
         if isinstance(obj, Node):
@@ -37,7 +66,6 @@ def osm_rows(path):
             lats, lons = zip(*((n.lat, n.lon) for n in obj.nodes))
             lat, lon = (min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2
             feature = "way"
-        tags = dict(obj.tags)
         yield (f"osm:{feature}/{obj.id}", tags["name"], kind, tags.get("cuisine"), lat, lon,
                alternate_names(tags), sector, {"dataset": "OpenStreetMap contributors", "license": "ODbL-1.0"})
 
@@ -51,11 +79,16 @@ def overture_rows(path):
         try:
             result = db.execute("""
                 SELECT id, names."primary", basic_category, taxonomy."primary", geometry,
-                       map_values(names.common), taxonomy.hierarchy[1], to_json(sources)
+                       map_values(names.common),
+                       CASE WHEN taxonomy.hierarchy[1]='food_and_drink' THEN 'food'
+                            WHEN taxonomy.hierarchy[1]='lodging' THEN 'lodging'
+                            WHEN taxonomy."primary" IN ? THEN 'transport'
+                            WHEN taxonomy."primary" IN ? THEN 'attraction'
+                            WHEN taxonomy."primary" IN ? THEN 'shop' END AS crumbs_sector,
+                       to_json(sources)
                 FROM read_parquet(?)
-                WHERE taxonomy.hierarchy[1] IN ('food_and_drink', 'lodging')
-                  AND names."primary" IS NOT NULL AND id IS NOT NULL
-            """, [str(path)])
+                WHERE names."primary" IS NOT NULL AND id IS NOT NULL AND crumbs_sector IS NOT NULL
+            """, [OVERTURE_TRANSPORT, OVERTURE_ATTRACTIONS, OVERTURE_SHOPS, str(path)])
         except duckdb.Error as e:
             raise ValueError("Expected Overture Places Parquet with basic_category and taxonomy") from e
         while rows := result.fetchmany(2048):
@@ -68,8 +101,7 @@ def overture_rows(path):
                 if feature != 1:
                     raise ValueError("expected WKB geometry type Point")
                 alts = sorted({n for n in names or [] if n and n != name})
-                yield (f"overture:{uid}", name, kind or category, None, lat, lon, alts,
-                       "food" if sector == "food_and_drink" else "lodging",
+                yield (f"overture:{uid}", name, kind or category, None, lat, lon, alts, sector,
                        {"category": category, "sources": json.loads(sources or "[]")})
 
 
@@ -133,7 +165,9 @@ def import_places(conn, paths, cells=None):
                              (pid, import_id, json.dumps(attribution, ensure_ascii=False)))
         if cells:
             for cell in set(coverage(cells)):
-                conn.execute("INSERT OR REPLACE INTO place_fetch_cells(cell,source,places_found) VALUES (?,?,?)",
+                conn.execute("INSERT INTO place_fetch_cells(cell,source,places_found) VALUES (?,?,?) "
+                             "ON CONFLICT(cell,source) DO UPDATE SET places_found=excluded.places_found,"
+                             "fetched_at=excluded.fetched_at WHERE places_found!=excluded.places_found",
                              (cell, source, counts[cell]))
                 stats["covered_cells"] += 1
     return stats

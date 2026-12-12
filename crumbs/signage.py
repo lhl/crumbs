@@ -30,6 +30,9 @@ PREFIX = "signage-"
 LEGACY = ("extract-v1(signage-match)",)
 MATCH_RADIUS_M = 500
 LOCALITY_PLACES = 3
+# The fuzzy threshold and locality suppression were measured for this pool.
+# Nearby stations, stores and sights stay available as separate evidence.
+SECTORS = ("food", "lodging")
 
 
 def _is_locality(words: list[str], near: list) -> bool:
@@ -52,7 +55,7 @@ def _bbox(lat, lon, radius_m=MATCH_RADIUS_M):
 
 
 def _place_max_id(conn) -> int:
-    return conn.execute("SELECT COALESCE(MAX(id), 0) FROM places").fetchone()[0]
+    return conn.execute("SELECT COALESCE(MAX(id), 0) FROM places WHERE sector IN (?,?)", SECTORS).fetchone()[0]
 
 
 def match_photos(conn) -> dict:
@@ -71,8 +74,9 @@ def match_photos(conn) -> dict:
         prev = state.get(r["media_id"])
         if prev and prev[0] == r["extraction_id"]:
             if prev[1] >= max_id or not conn.execute(
-                    "SELECT 1 FROM place_bounds WHERE id > ? AND north>=? AND south<=? AND east>=? AND west<=? LIMIT 1",
-                    (prev[1], *_bbox(r["gps_lat"], r["gps_lon"]))).fetchone():
+                    "SELECT 1 FROM place_bounds b JOIN places p ON p.id=b.id "
+                    "WHERE b.id > ? AND north>=? AND south<=? AND east>=? AND west<=? AND p.sector IN (?,?) LIMIT 1",
+                    (prev[1], *_bbox(r["gps_lat"], r["gps_lon"]), *SECTORS)).fetchone():
                 stats["skipped_unchanged"] += 1
                 if prev[1] < max_id:
                     conn.execute("UPDATE photo_match_state SET place_max_id = ? WHERE media_id = ? AND created_by = ?",
@@ -82,7 +86,7 @@ def match_photos(conn) -> dict:
         conn.execute("DELETE FROM photo_place_matches WHERE media_id = ? AND created_by = ?", (r["media_id"], ALGO))
         read = [c.get("name") for c in json.loads(r["data_json"]).get("place_name_candidates", []) if c.get("name")]
         if read:
-            near = places_within(conn, r["gps_lat"], r["gps_lon"], MATCH_RADIUS_M)
+            near = places_within(conn, r["gps_lat"], r["gps_lon"], MATCH_RADIUS_M, sectors=SECTORS)
             for name in read:
                 scored = [(best_name(name, place_names(p)), p) for p in near]
                 scored = [((s, which), p) for (s, which), p in scored if which is not None and s >= MATCH_MIN]

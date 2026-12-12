@@ -95,6 +95,9 @@ Fetch one only when the owner asks to see the photo, and show it only to the own
 | `GET /v1/places?q=<name>` | Places in the local registry by name |
 | `GET /v1/nearby?near=current&radius_m=1000` | Registry places near the owner's current location |
 
+Both directory searches accept `sector=food`, `lodging`, `attraction`, `transport` or `shop`.
+A directory listing by itself says nothing about whether the owner visited a place.
+
 ## What you cannot do
 
 - Writes are refused (HTTP 403). The owner answers Crumbs' review questions ("Was this

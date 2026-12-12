@@ -611,6 +611,14 @@ def m32_visit_bounds(conn):
     END""")
 
 
+def m33_sector_changes(conn):
+    """A place can leave or enter the fuzzy sign pool without changing coordinates."""
+    conn.execute("""CREATE TRIGGER place_sector_refresh AFTER UPDATE OF sector ON places
+        WHEN OLD.sector IS NOT NEW.sector BEGIN
+        DELETE FROM photo_match_state;
+    END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -643,6 +651,7 @@ MIGRATIONS = [
     (30, "current source events by recorded date", m30_source_events),
     (31, "verified alternate paths for photo originals", m31_original_locations),
     (32, "visit radius lookup index", m32_visit_bounds),
+    (33, "invalidate cached sign matches on place sector changes", m33_sector_changes),
 ]
 
 

@@ -183,6 +183,7 @@ class DirectoryEntry(BaseModel):
     lat: float
     lon: float
     name: str
+    sector: str
     kind: str | None = None
     distance_m: float | None = None
 

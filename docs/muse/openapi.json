@@ -245,13 +245,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "sector": {
+            "title": "Sector",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "lat",
           "lon",
-          "name"
+          "name",
+          "sector"
         ],
         "title": "DirectoryEntry",
         "type": "object"
@@ -783,6 +788,29 @@
               ],
               "title": "Kind"
             }
+          },
+          {
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "food",
+                    "lodging",
+                    "transport",
+                    "attraction",
+                    "shop"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sector"
+            }
           }
         ],
         "responses": {
@@ -826,6 +854,29 @@
               "default": "",
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "food",
+                    "lodging",
+                    "transport",
+                    "attraction",
+                    "shop"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sector"
             }
           }
         ],

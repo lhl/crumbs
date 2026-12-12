@@ -126,6 +126,19 @@ class SignageTests(unittest.TestCase):
 
 
 class LocalityTests(unittest.TestCase):
+    def test_new_destinations_stay_out_of_food_matches_including_on_sector_change(self):
+        c = _store()
+        c.execute("INSERT INTO places (external_id,name,lat,lon,source,sector) VALUES "
+                  "('example','Synthetic Gallery',35.0045,135.0045,'synthetic','attraction')")
+        c.execute("INSERT INTO extractions (media_id,model,checkpoint,data_json) VALUES (1,'muse-glimmer-30b','x',?)",
+                  (json.dumps({"place_name_candidates": [{"name": "Synthetic Gallery"}]}),))
+        self.assertEqual(places.build_candidates(c)["matches"], 0)
+        c.execute("UPDATE places SET sector='food'")
+        self.assertEqual(places.build_candidates(c)["matches"], 1)
+        c.execute("UPDATE places SET sector='shop'")
+        self.assertEqual(places.build_candidates(c)["matches"], 0)
+        self.assertFalse(c.execute("SELECT 1 FROM visit_place_candidates").fetchone())
+
     def test_a_district_word_shared_by_nearby_places_is_not_a_match(self):
         c = _store()
         for i, name in enumerate(["Hub Synthtown", "Synthtown Noodles", "Grill Synthtown"], start=1):

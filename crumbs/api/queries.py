@@ -109,7 +109,7 @@ def search(conn, text, cat, limit, tier):
     return {"results": out} if tier else {"count": total}
 
 
-def nearby(conn, near, lat, lon, radius, kind, tier):
+def nearby(conn, near, lat, lon, radius, kind, tier, sector=None):
     if near == "current":
         here = current.latest(conn)
         if here is None:
@@ -120,7 +120,7 @@ def nearby(conn, near, lat, lon, radius, kind, tier):
         lat, lon = coordinates(lat, lon)
     if lat is None or lon is None:
         return {"error": "current location unavailable"}
-    places = places_nearby(conn, lat, lon, radius, kind, approximate=tier < 2)
+    places = places_nearby(conn, lat, lon, radius, kind, approximate=tier < 2, sector=sector)
     if tier == 0:
         return {"count": len(places)}
     places = [_place_row(p, tier) for p in places]
@@ -232,8 +232,7 @@ def anchor(conn, name, lat, lon, frm, to, radius, tier):
     }
 
 
-def places(conn, name, tier):
+def places(conn, name, tier, sector=None):
     if tier == 0:
-        total = conn.execute("SELECT count(*) FROM places WHERE name LIKE ?", (f"%{name}%",)).fetchone()[0]
-        return {"count": total}
-    return {"places": [_place_row(p, tier) for p in search_name(conn, name)]}
+        return {"count": search_name(conn, name, sector, count=True)}
+    return {"places": [_place_row(p, tier) for p in search_name(conn, name, sector)]}

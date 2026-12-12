@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException
 import uvicorn
 
 from .. import config, current, db
+from ..places import Sector
 from ..status import glimmer_status, owner_status, remote_roles
 from . import contract, guard, queries, sync
 from .guard import error
@@ -190,8 +191,8 @@ def create_app(conn) -> FastAPI:
     @reads.get(
         "/places", summary="Registry places by name", responses={200: {"model": contract.Places | contract.Count}}
     )
-    def places(request: Request, q: str = ""):
-        return queries.places(conn, q, request.state.tier)
+    def places(request: Request, q: str = "", sector: Sector | None = None):
+        return queries.places(conn, q, request.state.tier, sector)
 
     @reads.get(
         "/nearby",
@@ -203,10 +204,11 @@ def create_app(conn) -> FastAPI:
         near: Literal["current"] | None = None,
         radius_m: Positive = 1000,
         kind: str | None = None,
+        sector: Sector | None = None,
         lat: Latitude = None,
         lon: Longitude = None,
     ):
-        return queries.nearby(conn, near, lat, lon, radius_m, kind, request.state.tier)
+        return queries.nearby(conn, near, lat, lon, radius_m, kind, request.state.tier, sector)
 
     @reads.get("/anchor", include_in_schema=False)
     def anchor(

@@ -156,7 +156,7 @@ def _evidence(conn, trip_id, area):
                                "media_id", "visit_id", "model", "captured_local"))
         plans = list(_nearby((r for r in scheduled if r["arrival"] <= night < r["departure"]), lat, lon,
                              "name", "arrival", "departure", "events"))
-        pois = [p for p in places.places_within(conn, lat, lon, RADIUS_M) if p["sector"] == "lodging"]
+        pois = places.places_within(conn, lat, lon, RADIUS_M, sectors=("lodging",))
         hit = geo.locate(lat, lon)
         near = None
         if hit and hit["distance_m"] <= 40000:

@@ -28,6 +28,7 @@ import json
 import time
 import urllib.parse
 import urllib.request
+from typing import Literal
 
 from .geo import angular_radius, cell as grid_cell, haversine_m, search_point, windows
 from .names import alternate_names
@@ -41,6 +42,7 @@ OVERPASS_URLS = [
 AMENITIES = "restaurant|cafe|bar|fast_food|food_court|pub|bakery|ice_cream|biergarten"
 CELL_DEG = 0.01
 SOURCE = "osm-overpass"
+Sector = Literal["food", "lodging", "transport", "attraction", "shop"]
 ALGO = "places-v2(cached-gps)"
 LEGACY_ALGOS = ("places-v1(overpass)",)
 
@@ -178,17 +180,22 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
 
 # -- offline candidates ---------------------------------------------------------
 
-def _within(conn, lat, lon, radius_m, kind=None, *, minimal=False, approximate=False):
+def _within(conn, lat, lon, radius_m, kind=None, *, minimal=False, approximate=False, sectors=()):
     """Use disjoint index windows, then the exact spherical distance."""
     fields = "p.id,p.name,p.lat,p.lon" if minimal else "p.*"
     lat, lon = search_point(lat, lon, approximate)
+    filters, params = "", []
+    if kind is not None:
+        filters += " AND p.kind=?"
+        params.append(kind)
+    if sectors:
+        filters += " AND p.sector IN (" + ",".join("?" for _ in sectors) + ")"
+        params.extend(sectors)
     for bounds in windows(lat, lon, radius_m, approximate=approximate):
         for r in conn.execute(
                 f"""SELECT {fields} FROM place_bounds b JOIN places p ON p.id=b.id
-                    WHERE b.north >= ? AND b.south <= ? AND b.east >= ? AND b.west <= ?""",
-                bounds):
-            if kind is not None and r["kind"] != kind:
-                continue
+                    WHERE b.north >= ? AND b.south <= ? AND b.east >= ? AND b.west <= ?{filters}""",
+                (*bounds, *params)):
             d = haversine_m(lat, lon, *search_point(r["lat"], r["lon"], approximate))
             if d <= radius_m:
                 yield d, r
@@ -205,9 +212,9 @@ def nearest_name(conn, lat, lon):
 
 
 def places_within(conn, lat: float, lon: float, radius_m: float, kind: str | None = None,
-                  *, approximate=False) -> list[dict]:
+                  *, approximate=False, sectors=()) -> list[dict]:
     out = [{**dict(r), "distance_m": round(d, 1)}
-           for d, r in _within(conn, lat, lon, radius_m, kind, approximate=approximate)]
+           for d, r in _within(conn, lat, lon, radius_m, kind, approximate=approximate, sectors=sectors)]
     return sorted(out, key=lambda x: (x["distance_m"], x["id"]))
 
 
@@ -235,8 +242,7 @@ def _gps_candidates(conn, radius_m: int) -> dict:
         for v in visits:
             if any(cell_key(c) not in done for c in cells_around(v["center_lat"], v["center_lon"], radius_m)):
                 stats["visits_in_unfetched_cells"] += 1
-            found = [p for p in places_within(conn, v["center_lat"], v["center_lon"], radius_m)
-                     if p["sector"] == "food"]
+            found = places_within(conn, v["center_lat"], v["center_lon"], radius_m, sectors=("food",))
             for p in found:
                 d = p["distance_m"]
                 conn.execute(
@@ -249,12 +255,14 @@ def _gps_candidates(conn, radius_m: int) -> dict:
     return stats
 
 
-def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str | None = None, *, approximate=False) -> list[dict]:
-    return places_within(conn, lat, lon, radius_m, kind, approximate=approximate)
+def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str | None = None, *,
+           approximate=False, sector: Sector | None = None) -> list[dict]:
+    return places_within(conn, lat, lon, radius_m, kind, approximate=approximate, sectors=(sector,) if sector else ())
 
 
-def search_name(conn, text: str) -> list[dict]:
-    rows = conn.execute(
-        "SELECT * FROM places WHERE name LIKE ? ORDER BY name LIMIT 30", (f"%{text}%",)
-    ).fetchall()
-    return [dict(r) for r in rows]
+def search_name(conn, text: str, sector: Sector | None = None, *, count=False):
+    where = "WHERE name LIKE ? AND (? IS NULL OR sector=?)"
+    params = (f"%{text}%", sector, sector)
+    if count:
+        return conn.execute(f"SELECT count(*) FROM places {where}", params).fetchone()[0]
+    return [dict(r) for r in conn.execute(f"SELECT * FROM places {where} ORDER BY name,id LIMIT 30", params)]

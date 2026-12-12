@@ -316,6 +316,13 @@ class PrivacyTierTests(unittest.TestCase):
             self.assertEqual(self.get("/v1/health", "owner")["remote_roles"], ["general"])
             probe.assert_called_once()
 
+    def test_place_sector_filter_applies_before_tier_redaction(self):
+        for path in ("/v1/places?q=Fixture", "/v1/nearby?lat=35.01&lon=135.77"):
+            self.assertEqual(self.get(path + "&sector=food")["places"][0]["sector"], "food")
+            self.assertEqual(self.get(path + "&sector=transport&tier=0"), {"count": 0})
+            self.assertEqual(self.get(path + "&sector=shop", "owner")["places"], [])
+            self.get(path + "&sector=unsupported", status=400)
+
     def test_places_and_named_anchors_obey_role_and_tier(self):
         for path, key in (("/v1/places?q=Fixture", "places"), ("/v1/nearby?lat=35.01&lon=135.77", "places"),
                           ("/v1/anchor?name=Fixture", "anchor")):

@@ -12,6 +12,10 @@ Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**.
 
 In Photos, open a thumbnail to step through the current results or choose **See evidence** on a grouped photo to inspect its stop. **With privacy cues** selects possible issues flagged by the description model. Other photos can still contain private content. Status shows how many photos have descriptions and captions for the active vision checkpoint. Searches and evidence views make no inference requests.
 
+Turn on **Group similar shots** to fold consecutive photos from one moment into a single tile. **View 2 shots** (or the indicated count) opens the group's previews in capture order. Switching grouping off restores the full grid. Nothing is deleted or relabeled.
+
+Groups span at most 60 seconds with a known clock offset. All pairs must have DINOv3 cosine similarity of at least 0.98, and the category, evidence tags, extraction and description must agree. Owner-labeled photos stay separate. A group can hold up to 32 photos. Its cover has the highest mean similarity to the others, with ties broken by resolution then capture order. Similar appearances can still represent different subjects.
+
 Use the review form on a stop to confirm, reject, skip, or name the place when a question is open. The owner’s answer takes precedence in the title. The original map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
 ## Possible meals
@@ -32,6 +36,8 @@ Try asking “What did I have for lunch in Kyoto on 2025-11-24?” or “Where d
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.
 
 `GET /v1/photos?q=soup&scope=all` searches up to 160 characters across current readings with an in-memory index. Results include at most 24 photos per page, newest first and undated last. Send `next` or `previous` as `offset`. Other scopes are `caption`, `text`, `privacy`, `ungrouped` and `undated`. Only the active vision model, checkpoint and description version contribute captions.
+
+With `grouped=1`, only groups that match in full are folded before pagination. `matched` counts all matching photos and `total` counts tiles. Each cover includes `burst.photos` and the minimum pairwise cosine in `burst.minimum`. By default `grouped=0`.
 
 The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop, trip and segment IDs can change on regrouping.
 

@@ -23,7 +23,7 @@ from test_foursquare import checkin
 from test_history import add_trip
 from test_lodging import add_night
 from test_place_links import attribute, source
-from test_similarity import add_vectors
+from test_similarity import add_vectors, put
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -389,6 +389,16 @@ def main(root):
         with conn:
             conn.execute("""INSERT INTO media_items(content_hash,source_path,rel_path,captured_local,captured_precision,
                          captured_at_source,import_id) VALUES ('day','omit','omit','2012-02-03 00:00:00','day','path-date',1)""")
+            for mid in (5, 6):
+                conn.execute("""INSERT INTO media_items(id,content_hash,source_path,rel_path,captured_local,
+                    captured_precision,captured_at_source,captured_offset_min,import_id)
+                    VALUES (?,?,'omit','omit',?,'second','exif',540,1)""",
+                    (mid, f"hash{mid}", f"2026-01-20 12:13:2{mid}"))
+                conn.execute("INSERT INTO visit_media VALUES (3,?)", (mid,))
+                conn.execute("""INSERT INTO classifications(media_id,model,checkpoint,labels_json)
+                    VALUES (?,?,'test','{"category":"trip"}')""", (mid, config.LOCAL_MODEL))
+                put(conn, mid, 1, 0)
+                shutil.copy(root / "hash1.jpg", root / f"hash{mid}.jpg")
         conn.close()
         shutil.copy(root / "hash1.jpg", root / "day.jpg")
         page.locator("#btn-history").click()
@@ -399,6 +409,25 @@ def main(root):
         expect(page.locator(".v-meta")).to_contain_text("2012-02-03")
         expect(page.locator(".v-meta")).not_to_contain_text("00:00")
         page.keyboard.press("Escape")
+        page.locator("[data-section=photos]").click()
+        expect(match).to_have_count(6)
+        group = page.get_by_label("Group similar shots")
+        group.check()
+        expect(page.locator("#history-status")).to_contain_text("6 photos including similar shots")
+        expect(match).to_have_count(5)
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        page.get_by_text("View 2 shots").click()
+        expect(page.locator(".v-pos")).to_have_text("1 / 2")
+        page.keyboard.press("ArrowRight")
+        expect(page.locator(".v-pos")).to_have_text("2 / 2")
+        page.keyboard.press("ArrowLeft")
+        expect(page.locator(".v-pos")).to_have_text("1 / 2")
+        page.keyboard.press("Escape")
+        match.first.get_by_text("See evidence").click()
+        page.locator("#history-back").click()
+        expect(group).to_be_checked()
+        group.uncheck()
+        expect(match).to_have_count(6)
         page.locator("#history-close").click()
         page.route("**/v1/health", lambda r: r.fulfill(json={
             "status": "ok", "counts": {"media_items": 3}, "remote_roles": ["general", "vision"],

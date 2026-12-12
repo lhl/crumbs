@@ -15,12 +15,13 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     const page = await read(current, '/v1/photos');
     if (!page) return;
     filter = current;
-    const { items, total, offset, next, previous } = page;
+    const { items, total, matched, offset, next, previous } = page;
     const note = current.scope === 'privacy'
       ? 'Possible privacy cues only. Always check before sharing.'
       : 'Captions, text and labels are model readings.';
     const range = items.length ? `${offset + 1}–${offset + items.length} of ${total.toLocaleString()}` : 'No matches';
-    status.textContent = `${range} · ${note}`;
+    const folded = matched > total ? ` · ${matched.toLocaleString()} photos including similar shots` : '';
+    status.textContent = `${range}${folded} · ${note}`;
     const grid = document.createElement('div');
     grid.className = 'photo-results';
     content.replaceChildren(grid);
@@ -38,6 +39,12 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         ${p.caption ? `<p>${esc(p.caption)}</p>` : ''}
         ${p.snippets.map(s => `<small><b>${esc(s.field)}</b> · ${esc(s.value)}</small>`).join('')}`;
       cell.append(image, text);
+      if (p.burst) {
+        const { photos, minimum } = p.burst;
+        const view = button(`View ${photos.length} shots`, () => showPhotos({ evidence: { photos } }, 0));
+        view.title = `Within a minute · lowest visual similarity ${minimum.toFixed(3)}`;
+        cell.append(view);
+      }
       if (p.visit_id) {
         cell.append(button('See evidence', () => push('visit', p.visit_id, `Photo ${p.media_id} · Visit evidence`)));
       }
@@ -52,7 +59,7 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
   }
 
   return function browse(restore) {
-    const state = restore && filter || { scope: 'all', q: '', offset: 0 };
+    const state = restore && filter || { scope: 'all', q: '', grouped: '0', offset: 0 };
     tools.innerHTML = `<form class="photo-search">
       <input type="search" aria-label="Search photos" placeholder="Caption, label, text, dish or date" maxlength="160">
       <select aria-label="Photo scope">
@@ -62,17 +69,21 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         <option value="privacy">With privacy cues</option>
         <option value="ungrouped">Outside stops</option>
         <option value="undated">Undated</option>
-      </select><button>Search</button></form>`;
+      </select><button>Search</button>
+      <label><input type="checkbox"> Group similar shots</label></form>`;
     const form = tools.firstChild;
     const input = form.querySelector('input');
     const scope = form.querySelector('select');
+    const group = form.querySelector('[type=checkbox]');
     input.value = state.q;
     scope.value = state.scope;
+    group.checked = state.grouped === '1';
     form.onsubmit = e => {
       e.preventDefault();
-      results({ q: input.value.trim(), scope: scope.value, offset: 0 });
+      results({ q: input.value.trim(), scope: scope.value, grouped: group.checked ? '1' : '0', offset: 0 });
     };
     scope.onchange = () => form.requestSubmit();
+    group.onchange = () => form.requestSubmit();
     return results(state, restore?.top);
   };
 }

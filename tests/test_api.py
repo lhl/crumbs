@@ -215,6 +215,7 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(err.exception.code, 403)
             for path, code in (("/v1/checkins?year=x", 400), ("/v1/checkins?venue_at=1", 404),
                                ("/v1/photos?scope=invalid", 400), ("/v1/photos?q=a&q=b", 400),
+                               ("/v1/photos?grouped=1&grouped=0", 400), ("/v1/photos?grouped=2", 400),
                                ("/v1/history?visit=1", 404), ("/v1/history?offset=x", 400),
                                ("/v1/media/1/similar", 404), ("/v1/media/1/similar?limit=-1", 400)):
                 with self.assertRaises(urllib.error.HTTPError) as err:

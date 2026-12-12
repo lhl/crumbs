@@ -667,6 +667,10 @@ def m36_moments(conn):
     _track_revisions(conn, "moments", "moment_media", "moment_snapshot")
 
 
+def m37_burst_revisions(conn):
+    _track_revisions(conn, "labels", "embeddings")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -703,6 +707,7 @@ MIGRATIONS = [
     (34, "versioned photo descriptions and multi-label inferences", m34_descriptions),
     (35, "photo description revisions for owner search", m35_description_revision),
     (36, "time-based moments within visits", m36_moments),
+    (37, "refresh similar shot groups after labeling or embedding", m37_burst_revisions),
 ]
 
 

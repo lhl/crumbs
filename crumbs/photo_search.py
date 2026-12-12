@@ -3,7 +3,7 @@ import json
 import threading
 import unicodedata
 
-from . import descriptions
+from . import bursts, descriptions, embed
 
 PAGE = 24
 SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated"}
@@ -89,6 +89,22 @@ def _preview(row, terms):
     }
 
 
+def _page(conn, key, terms, ids, groups):
+    needed = set(ids)
+    for mid in ids:
+        if mid in groups:
+            needed.update(groups[mid].media)
+    rows = {r["media_id"]: r for r in conn.execute(
+        SELECT + " WHERE m.id IN (SELECT value FROM json_each(?))", (*key, json.dumps(list(needed))))}
+    for mid in ids:
+        item = _preview(rows[mid], terms)
+        if group := groups.get(mid):
+            item["burst"] = {"minimum": group.minimum, "photos": [
+                {k: rows[i][k] for k in ("media_id", "captured_local", "precision", "visit_id")}
+                | {"category": item["category"]} for i in group.media]}
+        yield item
+
+
 class PhotoSearch:
     """One in-memory index per API instance. Release the previous version on any input change."""
 
@@ -96,14 +112,27 @@ class PhotoSearch:
         self.lock = threading.Lock()
         self.version = None
         self.index = []
+        self.burst_version = None
+        self.bursts = []
+
+    def _bursts(self, conn, key, version):
+        revisions = tuple(conn.execute("""SELECT dataset,revision FROM revisions WHERE dataset IN (
+            'tz_estimates','visits','moments','moment_media','moment_snapshot','labels','embeddings')
+            ORDER BY dataset"""))
+        version = (version, embed.MODEL_LABEL, revisions)
+        if self.burst_version != version:
+            self.bursts = list(bursts.find(conn, key))
+            self.burst_version = version
+        return self.bursts
 
     def read(self, conn, params):
-        if any(k not in ("q", "scope", "offset") or len(values) != 1 for k, values in params.items()):
+        if any(k not in ("q", "scope", "offset", "grouped") or len(values) != 1 for k, values in params.items()):
             raise ValueError("Invalid photo filters")
         q = params.get("q", [""])[0]
         scope = params.get("scope", ["all"])[0]
+        grouped = params.get("grouped", ["0"])[0]
         offset = int(params.get("offset", [0])[0])
-        if scope not in SCOPES or not 0 <= offset < 2**63 or len(q) > 160:
+        if scope not in SCOPES or grouped not in ("0", "1") or not 0 <= offset < 2**63 or len(q) > 160:
             raise ValueError("Invalid photo filters")
         terms = list(dict.fromkeys(folded(q).split()))
         key = descriptions.active_key()
@@ -119,11 +148,15 @@ class PhotoSearch:
                     self.index = list(_index(conn, key))
                     self.version = version
                 index = self.index
+                similar = self._bursts(conn, key, version) if grouped == "1" else []
             found = [mid for mid, scopes, text in index if scope in scopes and all(t in text for t in terms)]
+            matched = len(found)
+            groups = {}
+            if similar:
+                found, groups = bursts.collapse(found, similar)
             ids = found[offset:offset + PAGE]
-            rows = conn.execute(SELECT + " WHERE m.id IN (SELECT value FROM json_each(?))" + ORDER,
-                                (*key, json.dumps(ids)))
-            return {"items": [_preview(row, terms) for row in rows], "total": len(found), "offset": offset,
+            return {"items": list(_page(conn, key, terms, ids, groups)), "total": len(found),
+                    "matched": matched, "offset": offset,
                     "previous": max(0, offset - PAGE) if offset else None,
                     "next": offset + PAGE if offset + PAGE < len(found) else None}
         finally:

@@ -204,6 +204,8 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #history .description { padding: 8px 10px; margin: 10px 0; background: #f4f3ef; border-radius: 10px; }
 #history .description summary { color: #30554b; font-size: 13px; }
 .photo-search, .result-pages { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+.photo-search label { display: inline-flex; gap: 5px; align-items: center; font-size: 14px; cursor: pointer; }
+#history .photo-search input[type=checkbox] { width: 16px; height: 16px; accent-color: #195c4b; }
 .result-pages { margin: 16px 0; justify-content: center; }
 .photo-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; }
 .photo-match { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 14px; background: white; border: 1px solid #e1e6e2; font-size: 14px; line-height: 1.4; max-width: 345px; min-width: 0; }

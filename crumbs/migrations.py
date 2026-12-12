@@ -709,6 +709,18 @@ def m40_batch_guards(conn):
     _track_revisions(conn, "lodging_reviews")
 
 
+def m41_photo_ids(conn):
+    """Reserve old media IDs without rebuilding the referenced evidence table."""
+    _script(conn, """
+    CREATE TABLE media_sequence (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_id INTEGER NOT NULL
+    );
+    INSERT INTO media_sequence SELECT 1,coalesce(max(id),0) FROM media_items
+    """)
+    conn.execute("""CREATE TRIGGER advance_media_sequence AFTER INSERT ON media_items
+                    BEGIN UPDATE media_sequence SET last_id=max(last_id,NEW.id); END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -749,6 +761,7 @@ MIGRATIONS = [
     (38, "evidence by source import", m38_import_indexes),
     (39, "archive-specific import previews and check-in generation", m39_import_control),
     (40, "guard removed batches and preserve history-only sync revisions", m40_batch_guards),
+    (41, "preserve photo IDs after source withdrawal", m41_photo_ids),
 ]
 
 

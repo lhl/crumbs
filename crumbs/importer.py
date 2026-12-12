@@ -87,10 +87,10 @@ def import_photos(conn, root: Path, scope: str) -> dict:
         with conn:
             inserted = conn.executemany(
                 """INSERT INTO media_items
-                   (content_hash, source_path, rel_path, captured_at, captured_at_source,
+                   (id, content_hash, source_path, rel_path, captured_at, captured_at_source,
                     captured_local, captured_offset_min, captured_precision, gps_utc,
                     gps_lat, gps_lon, camera_model, width, height, import_id, gps_null_island)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   VALUES ((SELECT last_id+1 FROM media_sequence), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(content_hash) DO NOTHING""", rows
             ).rowcount
             if inserted < len(rows):

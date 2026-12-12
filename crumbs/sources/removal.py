@@ -3,7 +3,7 @@ import hmac
 import json
 
 from . import ledger
-from .. import pipeline, runs
+from .. import group, pipeline, runs
 
 OWNERS = {
     "foursquare": {"checkin_versions"},
@@ -13,11 +13,49 @@ OWNERS = {
     "photo-locations": {"alternate_paths"},
     "wanderings": {"gps_points"},
     "device": {"gps_points"},
+    "photos": {"photos", "alternate_paths"},
 }
+
+MEDIA_IDS = "(SELECT id FROM media_items WHERE import_id=?)"
+PHOTO_OUTPUTS = ("photo_place_matches", "photo_match_state", "extractions", "classifications",
+                 "photo_descriptions", "embeddings", "tz_estimates")
 
 
 def _count(conn, relation, batch_id):
     return conn.execute(f"SELECT count(*) FROM {relation}", (batch_id,)).fetchone()[0]
+
+
+def _photos(conn, batch, effects, blockers):
+    if not batch["retained"].get("photos"):
+        return
+    i = batch["id"]
+    effects["files_deleted"] = 0
+    effects["may_rebuild"] = pipeline.stale_stages(conn, ["media_items"])
+    effects["photo_outputs"] = {
+        table: _count(conn, f"{table} WHERE media_id IN {MEDIA_IDS}", i) for table in PHOTO_OUTPUTS}
+    for table, key, label in (("region_scans", "scans", "Saved region scans"),
+                              ("media_locations", "alternate_paths", "Other original paths")):
+        references = conn.execute(f"""SELECT import_id,count(*) FROM {table}
+            WHERE media_id IN {MEDIA_IDS} AND import_id!=? GROUP BY import_id ORDER BY import_id""", (i, i))
+        linked = [{"id": ref, "rows": n} for ref, n in references]
+        if linked:
+            effects[key] = linked
+            blockers.append(f"{label} in separate batches depend on these photos.")
+    effects["labeled_photos"] = conn.execute(f"""SELECT count(DISTINCT media_id) FROM labels
+        WHERE media_id IN {MEDIA_IDS}""", (i,)).fetchone()[0]
+    if effects["labeled_photos"]:
+        blockers.append("Saved photo labels depend on this import.")
+    visits = f"(SELECT visit_id FROM visit_media WHERE media_id IN {MEDIA_IDS})"
+    effects["corrections"] = _count(conn, f"""corrections c WHERE EXISTS(
+        SELECT 1 FROM json_each(c.media_ids_json) m WHERE m.value IN {MEDIA_IDS})""", i)
+    if (effects["corrections"] or _count(conn, f"review_questions WHERE status!='open' AND visit_id IN {visits}", i)
+            or _count(conn, f"visit_resolutions WHERE created_by='user' AND visit_id IN {visits}", i)):
+        blockers.append("An owner decision refers to these photos or their stop.")
+    if _count(conn, f"visits WHERE created_by NOT LIKE 'group-%' AND id IN {visits}", i):
+        blockers.append("These photos are assigned to stops outside automatic grouping.")
+    if _count(conn, f"review_questions WHERE media_id IN {MEDIA_IDS} AND visit_id IN "
+                    "(SELECT id FROM visits WHERE created_by NOT LIKE 'group-%')", i):
+        blockers.append("A question outside automatic grouping refers to these photos.")
 
 
 def _checkins(conn, batch, effects, blockers):
@@ -87,6 +125,8 @@ def _plan(conn, batch_id):
         _checkins(conn, batch, effects, blockers)
     elif kind in ("wanderings", "device"):
         _track(conn, batch, kind, effects, blockers)
+    elif kind == "photos":
+        _photos(conn, batch, effects, blockers)
     elif kind in ("tripit", "flighty", "sam"):
         effects["current_replacements"] = _replacement_versions(conn, kind, batch_id)
     report = {"batch": batch, "effects": effects, "blocked": blockers}
@@ -116,6 +156,12 @@ def _delete(conn, kind, plan):
             conn.execute("DELETE FROM sync_state WHERE provider='foursquare'")
     if kind == "sam":
         conn.execute("DELETE FROM regions WHERE scan_id IN (SELECT id FROM region_scans WHERE import_id=?)", args)
+    if kind == "photos" and plan["batch"]["retained"].get("photos"):
+        # Release stop membership and derived questions before removing the
+        # media. The regroup below runs under this same transaction.
+        group.clear_derived(conn)
+        for table in PHOTO_OUTPUTS:
+            conn.execute(f"DELETE FROM {table} WHERE media_id IN {MEDIA_IDS}", args)
     for label in OWNERS[kind] - {"boxes"}:
         conn.execute(f"DELETE FROM {ledger.RELATIONS[label]} WHERE import_id=?", args)
     # Retain an anonymous slot so SQLite never reuses the ID in a run log.

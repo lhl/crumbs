@@ -215,3 +215,49 @@ class RemovalTests(TestCase):
         current.record(self.c, 35.1, 135)
         with self.assertRaisesRegex(ValueError, "Confirmation"):
             removal.remove(self.c, 2, plan["confirmation"])
+
+    def test_remove_photos_and_outputs_without_touching_another_batch(self):
+        with self.c:
+            build_store(self.c)
+            self.c.execute("UPDATE visits SET created_by='group-synthetic'")
+            self.c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES('photos','omit','omit')")
+            self.c.execute("UPDATE media_items SET import_id=2 WHERE id=3")
+            self.c.execute("INSERT INTO embeddings(media_id,model,dim,vector) VALUES(3,'test',1,zeroblob(4))")
+            self.c.execute("INSERT INTO labels(media_id,field,value) VALUES(1,'category','food')")
+        pipeline.run(self.c, inference=False)
+        self.assertTrue(removal.remove(self.c, 1)["blocked"])
+        with patch.object(pipeline, "_models", side_effect=AssertionError("unexpected model call")):
+            effects = self.remove(2)["effects"]
+        self.assertEqual(effects["files_deleted"], 0)
+        for table in ("classifications", "extractions", "embeddings"):
+            self.assertEqual(effects["photo_outputs"][table], 1)
+            self.assertFalse(self.c.execute(f"SELECT 1 FROM {table} WHERE media_id=3").fetchone())
+        self.assertEqual(self.c.execute("SELECT count(*) FROM labels").fetchone()[0], 1)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM media_items").fetchone()[0], 2)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM current_moments").fetchone()[0], 2)
+        self.assertEqual(pipeline.status(self.c)["stale"], [])
+
+    def test_photo_preview_refuses_unrelated_paths_scans_and_saved_decisions(self):
+        with self.c:
+            build_store(self.c)
+            self.c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES('photo-locations','s','s')")
+            self.c.execute("INSERT INTO media_locations(media_id,source_path,import_id) VALUES(1,'omit',2)")
+            self.c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES('sam','s','s')")
+            self.c.execute("INSERT INTO runs(stage,created_by) VALUES('regions','test')")
+            self.c.execute("""INSERT INTO region_scans(media_id,import_id,run_id,model,prompts_json)
+                              VALUES(1,3,1,'test','{}')""")
+        plan = removal.remove(self.c, 1)
+        self.assertNotIn("confirmation", plan)
+        self.assertEqual(plan["effects"]["alternate_paths"], [{"id": 2, "rows": 1}])
+        self.assertEqual(plan["effects"]["scans"], [{"id": 3, "rows": 1}])
+        self.remove(2)
+        self.remove(3)
+        self.assertIn("outside automatic grouping", removal.remove(self.c, 1)["blocked"][0])
+        with self.c:
+            self.c.execute("UPDATE visits SET created_by='group-synthetic'")
+        code = removal.remove(self.c, 1)["confirmation"]
+        self.c.execute("INSERT INTO corrections(media_ids_json,status,answer_json) VALUES('[1]','named','{}')")
+        self.c.commit()
+        with self.assertRaisesRegex(ValueError, "dependencies"):
+            removal.remove(self.c, 1, code)
+        self.assertEqual(removal.remove(self.c, 1)["effects"]["corrections"], 1)

@@ -51,7 +51,7 @@ def group_all(conn) -> dict:
     return r.stats
 
 
-def _clear(conn) -> None:
+def clear_derived(conn) -> None:
     # Every grouping version's rows go (runs.py convention). Children that
     # reference visits are rebuilt by later stages (candidates, correlate,
     # reconcile); user answers are kept in `corrections` and re-projected.
@@ -102,7 +102,7 @@ def _group(conn) -> dict:
     no_offset = conn.execute(
         "SELECT COUNT(*) FROM current_media_time WHERE precision = 'second' AND utc IS NULL"
     ).fetchone()[0]
-    _clear(conn)
+    clear_derived(conn)
 
     visits = []
     for s in stops(rows):

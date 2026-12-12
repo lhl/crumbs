@@ -61,6 +61,26 @@ class PhotoTests(TestCase):
         self.assertEqual(list(self.analysis.iterdir()), [])
         self.assertTrue(importer.make_analysis_image(self.photo, self.dest))
 
+    def test_withdrawal_keeps_original_and_cache_and_does_not_reuse_old_ids(self):
+        from crumbs.sources import removal
+
+        c = db.connect(self.store)
+        self.addCleanup(c.close)
+        db.init_schema(c)
+        with patch.object(config, "ANALYSIS_DIR", self.analysis):
+            old = self.photo.read_bytes()
+            self.assertEqual(importer.import_photos(c, self.input, "test")["inserted"], 1)
+            plan = removal.remove(c, 1)
+            removal.remove(c, 1, plan["confirmation"])
+            self.assertEqual(self.photo.read_bytes(), old)
+            self.assertTrue(self.dest.is_file())
+            self.assertIsNone(c.execute("SELECT 1 FROM media_items").fetchone())
+            subprocess.run([images.MAGICK, "-size", "15x15", "xc:blue", str(self.input / "new.jpg")], check=True)
+            self.assertEqual(importer.import_photos(c, self.input, "test")["inserted"], 2)
+            self.assertEqual([r[0] for r in c.execute("SELECT id FROM media_items ORDER BY id")], [2, 3])
+            self.assertEqual(importer.import_photos(c, self.input, "test")["duplicate"], 2)
+            self.assertEqual(c.execute("SELECT last_id FROM media_sequence").fetchone()[0], 3)
+
     def test_corrupt_interior_is_repaired_and_only_clean_outputs_are_published(self):
         from PIL import Image
 
@@ -128,7 +148,9 @@ class TrackTests(TestCase):
         ref, = self.conn.execute("SELECT source_ref FROM source_imports").fetchone()
         self.assertTrue(ref.startswith("sha256:"))
         current.record(self.conn, 5, 4, now=self.now)
-        self.assertEqual(current.latest(self.conn, self.now)["age_s"], 0)
+        latest = current.latest(self.conn, self.now)
+        assert latest is not None
+        self.assertEqual(latest["age_s"], 0)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM location_records").fetchone()[0], 2)
         self.assertEqual(len(locations._track(self.conn)), 1)
         with patch("crumbs.tz.zone_at", return_value="UTC"):

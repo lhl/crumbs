@@ -100,8 +100,7 @@ def _links(conn, venues, credits):
 
 def build(conn):
     """Rebuild inferred links atomically. Importing later evidence hides stale links."""
-    with runs.run(conn, "place-links", ALGO) as run, conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with runs.run(conn, "place-links", ALGO) as run, runs.atomic(conn):
         rev = conn.execute("SELECT rev FROM place_link_revision").fetchone()[0]
         venues = defaultdict(set)
         for key, name, lat, lon in conn.execute(

@@ -37,8 +37,8 @@ def stages():
         Stage("stays", locations.STAY_ALGO, ("location_records",), ("stays",), locations.derive_stays),
         Stage("segments", segments.ALGO, ("visits", "trips", "trip_visits", "home_periods", "stays"),
               ("trip_segments", "segment_visits", "segment_nights"), segments.build),
-        Stage("correlate", "correlate-v1", ("visits", "stays", "location_records", "tz_estimates"),
-              ("visit_stays",), lambda c: _record(c, "correlate", "correlate-v1", locations.correlate)),
+        Stage("correlate", locations.CORRELATE_ALGO, ("visits", "stays", "location_records", "tz_estimates"),
+              ("visit_stays",), locations.correlate),
         Stage("place-links", place_links.ALGO, ("places", "place_sources", "checkin_observations"),
               ("place_links",), place_links.build),
         Stage("candidates", places.ALGO + signage.ALGO,
@@ -106,6 +106,8 @@ def run(conn, root=None, workers=4, inference=True, *, progress=None):
     """Recheck each stage after upstream writes. Never hold a lock across inference."""
     if workers < 1:
         raise ValueError("workers must be at least 1")
+    if isinstance(conn, runs.Batch) and (inference or root is not None):
+        raise ValueError("An offline batch cannot import photos or run models.")
     done = {}
     if root is not None:
         from .importer import import_photos
@@ -128,8 +130,7 @@ def run(conn, root=None, workers=4, inference=True, *, progress=None):
         if progress:
             progress(stage.name, tuple(done))
         done[stage.name] = stage.action(conn)
-        with conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with runs.atomic(conn):
             after = dict(conn.execute("SELECT dataset,revision FROM revisions"))
             if any(before[k] != after[k] for k in stage.inputs):
                 raise ValueError(f"Inputs changed while running {stage.name}. Rerun to refresh.")

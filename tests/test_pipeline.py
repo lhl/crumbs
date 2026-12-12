@@ -5,7 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from urllib.error import URLError
 
-from crumbs import config, db, pipeline
+from crumbs import config, db, pipeline, runs
 from test_ask_review import build_store
 
 
@@ -71,3 +71,43 @@ class PipelineTests(TestCase):
         self.c.rollback()
         self.assertEqual(pipeline.status(self.c)["stale"], [])
         self.assertEqual(pipeline.run(self.c), {})
+
+    def test_atomic_offline_rebuild_rolls_back_all_stages_on_late_failure(self):
+        c = self.c
+        c.commit()
+        expected = [s.name for s in pipeline.stages()]
+        initial = list(c.iterdump())
+        started = []
+        with patch.object(pipeline.reconcile, "_reconcile", side_effect=ValueError("last stage")):
+            with self.assertRaisesRegex(ValueError, "last stage"), runs.atomic(c) as batch:
+                batch.execute("UPDATE media_items SET captured_offset_min=0")
+                pipeline.run(batch, inference=False, progress=lambda name, done: started.append(name))
+        self.assertEqual(started, expected)
+        self.assertEqual(list(c.iterdump()), initial)
+        with runs.atomic(c) as batch:
+            self.assertEqual(list(pipeline.run(batch, inference=False)), expected)
+            self.assertTrue(c.in_transaction)
+        self.assertFalse(c.in_transaction)
+        self.assertEqual(pipeline.run(c, inference=False), {})
+        self.assertEqual(pipeline.status(c)["unfinished_runs"], [])
+
+    def test_batch_rejects_external_work_and_uncommitted_inputs(self):
+        self.c.execute("UPDATE media_items SET captured_offset_min=0")
+        with self.assertRaises(ValueError), runs.atomic(self.c):
+            self.fail("transaction should not be available")
+        self.c.rollback()
+        with runs.atomic(self.c) as batch:
+            with self.assertRaisesRegex(ValueError, "models"):
+                pipeline.run(batch)
+            with self.assertRaisesRegex(ValueError, "import photos"):
+                pipeline.run(batch, root="unused", inference=False)
+
+    def test_failed_signage_does_not_publish_partial_gps_rebuild(self):
+        self.c.commit()
+        before = list(self.c.execute("SELECT * FROM visit_place_candidates"))
+        self.assertTrue(before)
+        with patch.object(pipeline.signage, "match_photos", side_effect=ValueError("signs")):
+            with self.assertRaisesRegex(ValueError, "signs"):
+                pipeline.places.build_candidates(self.c)
+        self.assertEqual(list(self.c.execute("SELECT * FROM visit_place_candidates")), before)
+        self.assertEqual(pipeline.status(self.c)["unfinished_runs"][0]["stage"], "candidates")

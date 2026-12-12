@@ -126,7 +126,6 @@ def _group(conn) -> dict:
     from .reconcile import ALGO as QUESTION_ALGO
 
     projected = corrections.reproject(conn, QUESTION_ALGO)
-    conn.commit()
     sizes = [len(v["rows"]) for v in visits]
     return {
         "visits": len(visits), "untimed_photos": untimed, "timed_without_offset": no_offset,

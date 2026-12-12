@@ -63,8 +63,7 @@ def _name(leg):
 
 def build(conn):
     params = {"radius_m": RADIUS_M, "gap_hours": GAP_HOURS, "names": "GeoNames offline"}
-    with runs.run(conn, "segments", ALGO, params) as run, conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with runs.run(conn, "segments", ALGO, params) as run, runs.atomic(conn):
         revision = conn.execute("SELECT rev FROM segment_revision").fetchone()[0]
         own, args = runs.owned("segments-")
         conn.execute(f"DELETE FROM trip_segments WHERE {own}", args)

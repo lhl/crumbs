@@ -33,6 +33,7 @@ STAY_MIN_MINUTES = 20
 STAY_EXIT_POINTS = 2       # consecutive points outside the radius that end a stay
 STAY_MAX_GAP_H = 12        # a silent gap this long still continues a stay if the next point is inside
 STAY_ALGO = "stay-v3(local-03,r=150m,min=20min,exit=2pts,gap<=12h,median,acc<=200m)"
+CORRELATE_ALGO = "correlate-v1"
 STAY_PREFIX = "stay-"
 
 
@@ -178,7 +179,6 @@ def derive_stays(conn) -> dict:
                  zone, int(night), lat, lon, n, STAY_ALGO))
             kept += 1
             overnight += night
-        conn.commit()
         r.stats = {"raw_clusters": len(clusters), "stays_kept": kept, "overnight": overnight, "points_used": len(pts)}
     return r.stats
 
@@ -206,6 +206,14 @@ def correlate(conn) -> dict:
     """Match photo visits to stays (time overlap or within 2h, centers within
     1 km) on their UTC windows, and measure photo/track agreement on each
     photo's UTC instant (`current_media_time`)."""
+    from . import runs
+
+    with runs.run(conn, "correlate", CORRELATE_ALGO) as run:
+        run.stats = _correlate(conn)
+    return run.stats
+
+
+def _correlate(conn):
     track = _track(conn)
     ts_list = [p[0] for p in track]
     visits = conn.execute(
@@ -238,8 +246,6 @@ def correlate(conn) -> dict:
                 matched_visits.add(v["id"])
                 matched_stays.add(s["id"])
                 links += 1
-    conn.commit()
-
     photos = conn.execute(
         "SELECT t.utc, m.gps_lat, m.gps_lon FROM current_media_time t JOIN media_items m ON m.id = t.media_id "
         "WHERE m.gps_lat IS NOT NULL AND t.utc IS NOT NULL"

@@ -3,6 +3,7 @@ import hmac
 import json
 
 from . import ledger
+from .. import runs
 
 OWNERS = {
     "foursquare": {"checkin_versions"},
@@ -102,14 +103,15 @@ def _delete(conn, kind, plan):
 def remove(conn, batch_id, confirm=None):
     if conn.in_transaction:
         raise ValueError("Finish the current transaction before inspecting a removal.")
-    with conn:
-        conn.execute("BEGIN" if confirm is None else "BEGIN IMMEDIATE")
-        kind, plan = _plan(conn, batch_id)
-        if confirm is None:
-            return plan
+    if confirm is None:
+        with conn:
+            conn.execute("BEGIN")
+            return _plan(conn, batch_id)[1]
+    with runs.atomic(conn) as batch:
+        kind, plan = _plan(batch, batch_id)
         if plan["blocked"]:
             raise ValueError("Import has unresolved dependencies. Preview the import again.")
         if not confirm.isascii() or not hmac.compare_digest(confirm, plan.pop("confirmation")):
             raise ValueError("Confirmation does not match this archive and revision. Preview the import again.")
-        _delete(conn, kind, plan)
+        _delete(batch, kind, plan)
         return {"removed": batch_id, "effects": plan["effects"]}

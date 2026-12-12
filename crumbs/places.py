@@ -226,32 +226,30 @@ def build_candidates(conn, radius_m: int = 300) -> dict:
 
     with runs.run(conn, "candidates", f"{ALGO}+{signage.ALGO}", {"radius_m": radius_m}) as r:
         r.stats = _gps_candidates(conn, radius_m)
-        with conn:
-            r.stats.update(signage.match_photos(conn))
-            r.stats["signage_candidates"] = signage.project_onto_visits(conn)
+        r.stats.update(signage.match_photos(conn))
+        r.stats["signage_candidates"] = signage.project_onto_visits(conn)
     return r.stats
 
 
 def _gps_candidates(conn, radius_m: int) -> dict:
-    with conn:
-        conn.execute("DELETE FROM visit_place_candidates WHERE created_by IN (?, ?)", (ALGO, *LEGACY_ALGOS))
-        visits = food_visits(conn)
-        done = _fetched_cells(conn)
-        stats = {"food_visits": len(visits), "visits_with_candidates": 0, "candidates": 0,
-                 "visits_in_unfetched_cells": 0}
-        for v in visits:
-            if any(cell_key(c) not in done for c in cells_around(v["center_lat"], v["center_lon"], radius_m)):
-                stats["visits_in_unfetched_cells"] += 1
-            found = places_within(conn, v["center_lat"], v["center_lon"], radius_m, sectors=("food",))
-            for p in found:
-                d = p["distance_m"]
-                conn.execute(
-                    "INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by) "
-                    "VALUES (?, ?, ?, 'gps', ?, ?)",
-                    (v["id"], p["id"], d, round(1.0 / (1.0 + d / 100.0), 4), ALGO))
-            if found:
-                stats["visits_with_candidates"] += 1
-                stats["candidates"] += len(found)
+    conn.execute("DELETE FROM visit_place_candidates WHERE created_by IN (?, ?)", (ALGO, *LEGACY_ALGOS))
+    visits = food_visits(conn)
+    done = _fetched_cells(conn)
+    stats = {"food_visits": len(visits), "visits_with_candidates": 0, "candidates": 0,
+             "visits_in_unfetched_cells": 0}
+    for v in visits:
+        if any(cell_key(c) not in done for c in cells_around(v["center_lat"], v["center_lon"], radius_m)):
+            stats["visits_in_unfetched_cells"] += 1
+        found = places_within(conn, v["center_lat"], v["center_lon"], radius_m, sectors=("food",))
+        for p in found:
+            d = p["distance_m"]
+            conn.execute(
+                "INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by) "
+                "VALUES (?, ?, ?, 'gps', ?, ?)",
+                (v["id"], p["id"], d, round(1.0 / (1.0 + d / 100.0), 4), ALGO))
+        if found:
+            stats["visits_with_candidates"] += 1
+            stats["candidates"] += len(found)
     return stats
 
 

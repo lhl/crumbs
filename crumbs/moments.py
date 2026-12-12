@@ -60,7 +60,7 @@ def split(conn, visit_id=None):
 
 def build(conn):
     """Publish complete membership and the revision used to read it in one transaction."""
-    with runs.run(conn, "moments", ALGO, {"gap_min": MOMENT_GAP_MIN}) as run, conn:
+    with runs.run(conn, "moments", ALGO, {"gap_min": MOMENT_GAP_MIN}) as run:
         conn.execute("DELETE FROM moment_media")
         conn.execute("DELETE FROM moments")
         previous, position, count, photos = None, 0, 0, 0

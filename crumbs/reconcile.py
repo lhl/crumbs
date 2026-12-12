@@ -245,7 +245,6 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
             "checkin_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (a["visit_id"], a["question"], a["kind"], a["priority"], a["place_id"], a["media_id"], a["subject"],
              a.get("checkin_id"), ALGO))
-    conn.commit()
     out: dict = {k: stats[k] for k in ("visits", "candidate-strong", "candidate-weak", "unknown")}
     out.update(checkins=links, questions_eligible=len(asks), questions_open=len(chosen),
                eligible_by_kind=dict(Counter(a["kind"] for a in asks)),

@@ -22,6 +22,27 @@ def owned(prefix: str) -> tuple[str, tuple]:
     return "created_by LIKE ? ESCAPE '\\'", (prefix.replace("_", "\\_").replace("%", "\\%") + "%",)
 
 
+class Batch:
+    """Restricted connection for offline stages sharing a single transaction."""
+
+    def __init__(self, conn):
+        self.execute = conn.execute
+        self.executemany = conn.executemany
+
+
+@contextmanager
+def atomic(conn):
+    """Own the write lock until every nested stage has succeeded."""
+    if isinstance(conn, Batch):
+        yield conn
+        return
+    if conn.in_transaction:
+        raise ValueError("Finish the current transaction before starting an offline batch.")
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        yield Batch(conn)
+
+
 class Run:
     def __init__(self, conn, run_id: int):
         self.conn = conn
@@ -31,16 +52,20 @@ class Run:
 
 @contextmanager
 def run(conn, stage: str, created_by: str, params: dict | None = None):
-    """Record a stage run. The stage commits its own work; the run row is
-    finished with status ok (and `r.stats`) or failed (and the error)."""
+    """Record independent stage runs durably. A Batch instead publishes or
+    rolls back its run records and derived data in the same transaction."""
     cur = conn.execute(
         "INSERT INTO runs (stage, created_by, params_json) VALUES (?, ?, ?)",
         (stage, created_by, json.dumps(params or {}, sort_keys=True)))
-    conn.commit()
+    standalone = not isinstance(conn, Batch)
+    if standalone:
+        conn.commit()
     r = Run(conn, cur.lastrowid)
     try:
         yield r
     except BaseException as e:
+        if not standalone:
+            raise
         conn.rollback()
         conn.execute(
             "UPDATE runs SET status='failed', finished_at=datetime('now'), error=? WHERE id=?",
@@ -50,7 +75,8 @@ def run(conn, stage: str, created_by: str, params: dict | None = None):
     conn.execute(
         "UPDATE runs SET status='ok', finished_at=datetime('now'), stats_json=? WHERE id=?",
         (json.dumps(r.stats, ensure_ascii=False, default=str), r.id))
-    conn.commit()
+    if standalone:
+        conn.commit()
 
 
 def recent(conn, limit: int = 20) -> list[dict]:

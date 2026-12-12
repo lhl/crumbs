@@ -34,6 +34,9 @@ def main(argv=None) -> int:
     mode.add_argument("--photo", type=int, help="show the 12 closest photos to this media ID")
     sub.add_parser("group", help="deterministic visit/trip grouping (REC-01)")
     p_cls = sub.add_parser("classify", help="classify photos with the configured decision model")
+    p_desc = sub.add_parser("describe", help="caption selected photos and infer subject cues using the vision endpoint")
+    p_desc.add_argument("photos", metavar="ID", nargs="+", help="one or more photo IDs or 'all' for the entire store")
+    p_desc.add_argument("--workers", type=int, default=2)
     p_eval = sub.add_parser("classify-labeled", help="evaluate the decision model on owner-labeled photos only")
     p_eval.add_argument("--workers", type=int, default=4)
     p_cls.add_argument("--workers", type=int, default=4)
@@ -202,6 +205,15 @@ def main(argv=None) -> int:
         from .group import group_all
 
         print("group:", group_all(conn))
+    elif args.cmd == "describe":
+        import json
+        from .descriptions import describe
+
+        try:
+            result = describe(conn, args.photos, args.workers)
+        except ValueError as e:
+            ap.error(str(e))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.cmd in ("classify", "classify-labeled"):
         from .classify import classify_all
 

@@ -619,6 +619,19 @@ def m33_sector_changes(conn):
     END""")
 
 
+def m34_descriptions(conn):
+    """Explicit, versioned multi-label comparisons never replace production evidence."""
+    conn.execute("""CREATE TABLE photo_descriptions(
+        id INTEGER PRIMARY KEY,
+        media_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+        model TEXT NOT NULL, checkpoint TEXT NOT NULL, created_by TEXT NOT NULL,
+        data_json TEXT NOT NULL CHECK(json_valid(data_json)), run_id INTEGER NOT NULL REFERENCES runs(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'inferred',
+        UNIQUE(media_id,model,checkpoint,created_by)
+    )""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -652,6 +665,7 @@ MIGRATIONS = [
     (31, "verified alternate paths for photo originals", m31_original_locations),
     (32, "visit radius lookup index", m32_visit_bounds),
     (33, "invalidate cached sign matches on place sector changes", m33_sector_changes),
+    (34, "versioned photo descriptions and multi-label inferences", m34_descriptions),
 ]
 
 

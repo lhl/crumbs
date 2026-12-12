@@ -21,7 +21,7 @@ export CRUMBS_ALLOW_REMOTE_MODELS=1
 | Role | Used by | Shisa model ID |
 | --- | --- | --- |
 | Decision | `crumbs classify`: category and evidence types | `shisa-ai/shisa-de-2.1` |
-| Vision | `crumbs extract` and Ask photo lookups | `office-pool/Qwen4-35B-A3B-Unbound` |
+| Vision | `crumbs extract`, `crumbs describe` and Ask photo lookups | `office-pool/Qwen4-35B-A3B-Unbound` |
 | General | `crumbs ask --agent` and the API/PWA Ask agent: tool planning and answers | `office-pool/Qwen4-35B-A3B-Unbound` |
 
 The profile uses `https://api.shisa.ai/openai/v1`. Shisa DE uses typed image decisions, not generated JSON; its SDK downloads a tokenizer on first use. Triage can make several billed reads per photo. Test on a small, separate store before running an entire library. Set the same environment for the CLI and API, and restart the API after changing settings.
@@ -29,6 +29,20 @@ The profile uses `https://api.shisa.ai/openai/v1`. Shisa DE uses typed image dec
 Model requests retry a failed HTTP 502, 503 or 504 once after one second unless the service specifies a different wait. A 429 retries only with a short numeric `Retry-After`. Waits over ten seconds or unrecognized delays stop that request. Shisa DE retries the failed subrequest and can retry a connection attempt once. Repeated requests can incur charges. Authentication errors stop work on that server after in-flight requests. Resolve access or rate limits and repeat the command to resume missing work.
 
 Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines. Rerun `crumbs classify`, `crumbs extract`, `crumbs candidates`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
+
+## Describe selected photos
+
+`crumbs describe 12 17` requests captions and multiple labels for those local media IDs from the configured vision model. It prints the stored result per photo. Try it on the [generated archive](development.md#build-a-synthetic-archive) first. The following example sends generated analysis images to Shisa.
+
+```sh
+env -u CRUMBS_DB CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs-shisa describe 1 2
+```
+
+The optional `describe all` command processes **every** missing description in the selected store and prints aggregate counts. Check the data directory and endpoint before running it. Each new photo uses one vision request for the caption and all fields, subject to the same retry policy as extraction. Use `--workers` to set the total concurrency (default 2). Interrupted runs resume by photo, model, checkpoint and description version.
+
+Fields include subjects, visible dishes, food setting and serving, text types, lodging details, transport modes, a visible train or flight number, and possible privacy cues. Fields can be unknown. Descriptions are unverified model readings. Dish or meal cues do not establish what someone ordered or ate. Missing privacy cues give no assurance that an image is safe to share. Inspect images yourself before sharing.
+
+This is a separate experiment. `crumbs run` never requests descriptions. Stored descriptions leave classification, extraction, scoring, and agent evidence unchanged.
 
 ## Use your own endpoints
 

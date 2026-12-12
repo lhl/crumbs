@@ -77,17 +77,76 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `4d5dfbc`, `bed1463`, `43ab169`, `96fb476` | Independent visual questions in the owner viewer, per-question comparisons and optional comparator reads limited to one selected cue. Part of FEAT-MDL-08. |
 | `a0abbdc` | FEAT-MDL-04 offline routing experiment using stored SAM regions and a second classifier. |
 | `3a62f03`, `e9ad65c`, `9e33b38` | Trip dates include check-ins and overnight records without photo stops. History and owner Ask count each source date once. Parts of FEAT-UI-01 and FEAT-AGT-01. |
+| `4cd5d63`, `eb33037`, `fb6c7c1` | Check-ins near flight times and TripIt lodging markers, with the source times and comparison limits visible on plan cards. Parts of FEAT-SRC-02/03. |
+| `852e5b2`, `15a67ed`, `6fe581a` | Lower index overhead on rebuild, separate demo manifests and modular CLI registrations. REF-19 and part of REF-07. |
+| `6ebf4c4`, `38dfb84` | Reversible splits and joins for consecutive photo stops. Parts of FEAT-REC-01 and FEAT-UI-04. |
+| `6dd3b49`, `4925b7a` | Check-ins by photo coverage, venue frequency and distinct dates. Parts of FEAT-UI-02 and FEAT-AGT-01. |
+| `3462be3`, `be06ade`, `d8fba43`, `5c3bca7` | Scheduled stays without GPS, reversible owner answers tied to booking versions and local stay questions. Parts of FEAT-STY-01 and FEAT-AGT-01. |
+| `dfa282c`, `97f22a2` | Earlier check-ins as independent place clues, evaluated against later observations and visible in stop evidence. Parts of FEAT-REC-02 and FEAT-UI-02. |
+| `a591232`, `f4e93b9`, `6f9749f`, `b4ace87` | Validate GPS and EXIF clocks, bound estimated offsets and keep date-only images out of timed playback. |
+| `fe47e85`, `4aedc19`, `8823467` | Photo time provenance, uncertainty filters and owner corrections to individual UTC offsets. Part of FEAT-UI-04. |
+| `5480d53`, `e1aebb6`, `233d757`, `2bc5b65` | Explicit saved and liked venues, private local shortlist questions and owner checks in the Python agent. Part of FEAT-AGT-04. |
+| `c229de1`, `825300c`, `f8e5873` | Online basemap disclosure, bundled coastline fallback and a usable gallery without WebGL. Part of FEAT-UI-05. |
+| `7654c3b`, `abf21d5`, `dfadf05`, `c57e90a`, `70f26f8` | Storage estimates, verified database backups and guarded removal from Status. Part of FEAT-UI-05. |
+| `d8b775e`, `4623a88`, `6ca3b7f`, `190f8ba` | Standalone check-in stops with GPS and repeat evidence in the CLI, History and owner Ask. Parts of FEAT-SCH-01, FEAT-REC-01 and FEAT-AGT-01. |
 
 ### Current priorities
 
 Sections 1–6 preserve the audit-day findings and proposed designs. Read the progress table and the following priorities alongside the [product page](../README.md) and [processing guide](pipeline.md).
 
-1. **Close source gaps.** The local archive has 53,652 classified and embedded photos, 17,720 active extractions and 12 pending with the local vision service offline. The original files for most photos are currently unavailable. Analysis copies still support browsing. The last full [Foursquare sync](foursquare.md) returned 11,313 of 11,376 reported check-ins. A second pagination method returned the same IDs. Incremental sync brought the totals to 11,315 of 11,378. Use [the Swarm comparison](foursquare.md#compare-a-personal-swarm-download) to investigate the difference of 63 records when a personal download is available. The cause is unknown.
-2. **Gather judgments before changing scoring.** There are 50 open questions (32 directory, 17 check-in, one sign) and zero owner place answers. The owner can [revise decisions](history.md#revise-an-answer-or-a-skip) or start a review from a stop. BUG-14 needs at least 30 usable judgments, including both confirmations and rejections. [Visible-name evaluation](model-endpoints.md#score-visible-venue-names) also needs explicit positive and negative labels.
-3. **Measure venue retrieval.** Of 562 food-stop references, 544 have map candidates, 168 have a strict name and distance match, and 92 agree at rank one. Broader name forms increase matches to 189 and rank-one agreements to 101, with 13 multiple matches instead of 12. The [benchmark](foursquare.md#compare-place-guesses) separates the 34 candidate sets sharing an explicit source ID. These are proxy comparisons. Across 446,383 offline listings there are 341 [shared venue identities](foursquare.md#link-venues-across-sources). Keep these distinct from an observed visit.
-4. **Review and expand inputs.** Status supports [file previews](pipeline.md#preview-a-structured-file), [batch inspection](pipeline.md#inspect-import-batches) and [local reconstruction](pipeline.md#rebuild-from-status). The CLI previews dependencies before withdrawing a batch. A [verified snapshot](pipeline.md#back-up-the-archive) restored all observed counts in an isolated test. The analysis images were backed up on a synthetic fixture only. The [fixture](development.md#build-a-synthetic-archive) covers the main import sequence. [Booking email](msgvault.md) was exercised separately with generated mail. No personal mail is configured. The main archive now includes 40 [TripIt records](itineraries.md) on 19 dates. These predate the current photo trips. The general iCalendar checks used an isolated store. Flighty, lodging-provider and Google Timeline coverage still need selected exports. Of 440 reachable photo originals, 374 had distinct [Live Photo identifiers](pipeline.md#match-live-photos). No companion clips were found in the same folders.
-5. **Extend reconstruction.** The current archive has 8,314 moments, 6,638 stops, 48 trips and 678 approximate legs. [Meal inference](history.md#possible-meals) suggests a type for 674 of 2,807 food moments. Owners can [review home periods](history.md#private-home-periods), [name trips](history.md#trip-names), [edit boundaries](history.md#trip-boundaries) and review each night. Across 41 nonempty [trip windows](foursquare.md#browse-check-ins-during-a-trip), 1,955 check-ins fell within the photo timeline and 676 had a link to a stop in the same trip. Of 608 [trip dates](history.md#trip-dates), 52 dates without photo stops contained 118 check-ins. One more date had only overnight evidence. Keep time-only overlap distinct from a venue link. [Flight connections](history.md#plans-and-overnight-evidence) and booking comparisons still need representative personal imports.
-6. **Evaluate models on representative inputs.** [6,178 usable SAM boxes](regions.md) are available. [Crop comparison](regions.md#compare-venue-name-readings) and [captioning](model-endpoints.md#describe-selected-photos) ran on generated Shisa examples. The main store has no captions. [Per-cue evaluation](model-endpoints.md#check-a-single-cue) supports 68 visual questions with independent and prediction-guided samples. Requiring a hosted Shisa sign prediction alongside a [SAM sign box](regions.md#estimate-additional-extraction-reads) reduced extra extraction candidates on the 440 labeled photos from 105 to 60. Only one known missed target lacked an existing extraction. On 38 [repeat visits with competing venues](foursquare.md#compare-repeat-visits), nearest GPS agreed with the reference 29 times and DINOv3 agreed 28 times. A bounded NumPy index preserved the existing scores and outperformed the tested sqlite-vec setup. Real extraction gains and the performance of new production models on Strix Halo remain unmeasured. Maintain the existing routing and weights until there is evidence for a change.
+#### 1. Close source gaps
+
+- [ ] Reconnect missing originals and finish the 12 pending reads when the local vision endpoint is available.
+- [ ] Compare the missing check-ins with a personal Swarm download when available.
+- The local archive has 53,652 classified and embedded photos, 17,720 active extractions and 12 pending with the local vision service offline. The original files for most photos are currently unavailable. Analysis copies still support browsing.
+- The last full [Foursquare sync](foursquare.md) returned 11,313 of 11,376 reported check-ins. A second pagination method returned the same IDs. Incremental sync brought the totals to 11,315 of 11,378. Use [the Swarm comparison](foursquare.md#compare-a-personal-swarm-download) to investigate the difference of 63 records when a personal download is available. The cause is unknown.
+
+#### 2. Gather judgments before changing scoring
+
+- [ ] Collect at least 30 usable place judgments with confirmations and rejections.
+- There are 50 open questions (32 directory, 17 check-in, one sign) and zero owner place answers. The owner can [revise decisions](history.md#revise-an-answer-or-a-skip) or start a review from a stop.
+- [Visible-name evaluation](model-endpoints.md#score-visible-venue-names) also needs explicit positive and negative labels.
+
+#### 3. Measure venue retrieval
+
+- [ ] Evaluate additional independent place clues against the same check-in references.
+- Of 562 food-stop references, 544 have map candidates, 168 have a strict name and distance match, and 92 agree at rank one. Broader name forms increase matches to 189 and rank-one agreements to 101, with 13 multiple matches instead of 12. The [benchmark](foursquare.md#compare-place-guesses) separates the 34 candidate sets sharing an explicit source ID.
+- [Earlier check-ins](foursquare.md#compare-earlier-check-ins) within 150 m include the reference venue ID for 225 of 962 stops, including 120 of the 562 food stops. The nearest earlier venue agrees for 177 stops overall. These are proxy comparisons.
+- Across 446,383 offline listings there are 341 [shared venue identities](foursquare.md#link-venues-across-sources). Keep these distinct from an observed visit.
+
+#### 4. Review and expand inputs
+
+- [ ] Check representative Flighty, lodging and Timeline exports and keep a separate copy of the analysis images.
+- Status supports [file previews](pipeline.md#preview-a-structured-file), [batch inspection](pipeline.md#inspect-import-batches) and [local reconstruction](pipeline.md#rebuild-from-status). Both Status and the CLI [preview dependencies](pipeline.md#remove-an-import) before withdrawing a batch and can [back up the database](pipeline.md#back-up-the-archive).
+- The latest temporary database snapshot matched all 75 table counts. A separate recovery test also verified the copy after restoring it to a new directory. The analysis images were backed up on a synthetic fixture only.
+- The [fixture](development.md#build-a-synthetic-archive) covers the main import sequence. [Booking email](msgvault.md) was exercised separately with generated mail. No personal mail is configured.
+- The main archive now includes 40 [TripIt records](itineraries.md) on 19 dates. These predate the current photo trips. [Airport comparisons](itineraries.md#check-ins-near-flight-times) yielded 58 nearby check-in matches across 22 planned departures and ten arrivals. Four of five [scheduled stays](itineraries.md#check-ins-near-a-planned-stay) had nearby lodging check-ins, with no exact normalized name match. Proximity cannot verify boarding or a particular stay.
+- The general iCalendar checks used an isolated store. Flighty, lodging-provider and Google Timeline coverage still need selected exports.
+- Of 440 reachable photo originals, 374 had distinct [Live Photo identifiers](pipeline.md#match-live-photos). No companion clips were found in the same folders.
+
+#### 5. Extend reconstruction
+
+- [ ] Compare trip boundaries to recorded transport when flight and rail history overlaps the photos.
+- The current archive has 8,314 moments, 6,638 photo stops, 48 trips and 678 approximate legs. [Meal inference](history.md#possible-meals) suggests a type for 674 of 2,807 food moments.
+- Owners can [review home periods](history.md#private-home-periods), [name trips](history.md#trip-names), edit [stop](history.md#stop-boundaries) and [trip boundaries](history.md#trip-boundaries), [correct photo offsets](history.md#photo-offsets) and review each night.
+- Across 41 nonempty [trip windows](foursquare.md#browse-check-ins-during-a-trip), 1,955 check-ins fell within the photo timeline and 676 had a link to a stop in the same trip.
+- Of 608 [trip dates](history.md#trip-dates), 52 dates without photo stops contained 118 check-ins. One more date had only overnight evidence. Keep time-only overlap distinct from a venue link.
+- Flighty and booking email comparisons still need representative personal imports.
+
+#### 6. Assess stops without photo matches
+
+- [ ] Check possible repeats and ambiguous overlaps before combining evidence across sources.
+- Of 11,315 check-ins, 962 had inferred photo links, another 244 had possible overlaps and one lacked venue details. The remaining 10,108 formed 10,011 [possible stops](foursquare.md#check-in-stops-without-a-photo-match). Of these, 90 grouped multiple observations and 68 had time and distance support from GPS dwells.
+- This count cannot establish the number of distinct visits. Keep inferred groups separate from [explicit preferences](history.md#saved-and-liked-venues).
+
+#### 7. Evaluate models on representative inputs
+
+- [ ] Measure new production candidates on Strix Halo before changing routing or weights.
+- [6,178 usable SAM boxes](regions.md) are available. [Crop comparison](regions.md#compare-venue-name-readings) and [captioning](model-endpoints.md#describe-selected-photos) ran on generated Shisa examples. The main store has no captions.
+- [Per-cue evaluation](model-endpoints.md#check-a-single-cue) supports 68 visual questions with independent and prediction-guided samples.
+- Requiring a hosted Shisa sign prediction alongside a [SAM sign box](regions.md#estimate-additional-extraction-reads) reduced extra extraction candidates on the 440 labeled photos from 105 to 60. Only one known missed target lacked an existing extraction.
+- On 38 [repeat visits with competing venues](foursquare.md#compare-repeat-visits), nearest GPS agreed with the reference 29 times and DINOv3 agreed 28 times. A bounded NumPy index preserved the existing scores and outperformed the tested sqlite-vec setup.
+- Real extraction gains and the performance of new production models on Strix Halo remain unmeasured.
 
 ---
 

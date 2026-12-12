@@ -51,7 +51,7 @@ crumbs sync-foursquare
 crumbs run --no-inference
 ```
 
-Each source is optional. [Foursquare setup](docs/foursquare.md) covers importing an existing user token into the ignored `.env` and syncing independently of a legacy service. The first sync reads available history. Later syncs are incremental. [Google Timeline](docs/pipeline.md#google-timeline-visits) imports visit estimates into Calendar. [Offline places](docs/offline-places.md) covers OSM and Overture formats, licenses and coverage.
+Each source is optional. [Foursquare setup](docs/foursquare.md) covers importing an existing user token into the ignored `.env` and syncing independently of a legacy service. The first sync reads available history. Later syncs are incremental. You can also [compare and backfill a Swarm download](docs/foursquare.md#compare-a-personal-swarm-download) offline. [Google Timeline](docs/pipeline.md#google-timeline-visits) imports visit estimates into Calendar. [Offline places](docs/offline-places.md) covers OSM and Overture formats, licenses and coverage.
 
 For local inference, start Muse Glimmer with `llama-server --jinja` at `GLIMMER_URL` (default `http://127.0.0.1:18080`). For DINOv3 embedding, install the `models` extra and set `DINOV3_MODEL` to a local checkpoint directory.
 

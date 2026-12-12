@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from io import BytesIO
 import json
 import math
@@ -12,7 +13,7 @@ from typing import NamedTuple
 from zipfile import BadZipFile, ZipFile
 import zlib
 
-from . import foursquare
+from . import foursquare, runs
 
 _PART = re.compile(r"checkins([1-9][0-9]{0,5})\.json", re.IGNORECASE | re.ASCII)
 _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?")
@@ -46,7 +47,7 @@ def _record(item) -> Record:
     if not isinstance(stamp, str) or not _STAMP.fullmatch(stamp):
         raise ValueError("Expected a UTC timestamp in a personal Swarm download")
     try:
-        when = datetime.fromisoformat(stamp).isoformat(" ")
+        datetime.fromisoformat(stamp)
     except ValueError:
         raise ValueError("Invalid Swarm check-in date") from None
     offset = item.get("timeZoneOffset")
@@ -65,7 +66,7 @@ def _record(item) -> Record:
         raise ValueError("Invalid Swarm accuracy")
     if lat is None or lon is None or (lat, lon) == (0, 0):
         lat = lon = accuracy = None
-    return Record(item["id"], when, offset, foursquare._text(venue.get("id")), foursquare._text(venue.get("name")),
+    return Record(item["id"], stamp, offset, foursquare._text(venue.get("id")), foursquare._text(venue.get("name")),
                   float(lat) if lat is not None else None, float(lon) if lon is not None else None,
                   float(accuracy) if accuracy is not None else None)
 
@@ -181,3 +182,38 @@ def compare(conn, download: Download) -> dict:
         },
         "sync": foursquare.coverage(conn),
     }
+
+
+def import_download(conn, source: Path | bytes) -> dict:
+    """Add missing IDs, keeping independent snapshots for check-ins already known."""
+    download = read(source)
+    versions = {sha256(json.dumps(row, separators=(",", ":")).encode()).hexdigest(): row
+                for row in download.records.values()}
+    batch = sha256("".join(sorted(versions)).encode()).hexdigest()
+    stats = {"parts": download.parts, "read": download.read, "distinct": len(versions),
+             "new": 0, "historical": 0, "positions": 0}
+    with runs.atomic(conn) as txn:
+        batch_id = None
+        for digest, row in versions.items():
+            known = txn.execute("""SELECT 1 FROM checkin_observations WHERE provider='foursquare'
+                                   AND external_id=? AND historical=0 LIMIT 1""", (row.external_id,)).fetchone()
+            # After the active source was withdrawn an old copy can remain
+            # historical. An explicit reimport may backfill the missing ID.
+            if known and txn.execute("SELECT 1 FROM swarm_details WHERE version_hash=?", (digest,)).fetchone():
+                continue
+            if batch_id is None:
+                batch_id = foursquare._start(txn, "swarm:sha256:" + batch)
+            # Use the API's whole-second precision on the common timeline.
+            # SQLite can round fractional seconds across midnight.
+            observation = txn.execute("""
+                INSERT INTO checkin_observations
+                (provider,external_id,checked_utc,offset_min,venue_id,venue_name,import_id,historical)
+                VALUES ('foursquare',?,?,?,?,?,?,?)""",
+                (row.external_id, row.checked_utc[:19], row.offset_min, row.venue_id, row.venue_name,
+                 batch_id, bool(known)))
+            txn.execute("""INSERT INTO swarm_details(observation_id,version_hash,precise_utc,lat,lon,accuracy_m)
+                           VALUES (?,?,?,?,?,?)""",
+                        (observation.lastrowid, digest, row.checked_utc, row.latitude, row.longitude, row.accuracy_m))
+            stats["historical" if known else "new"] += 1
+            stats["positions"] += int(row.latitude is not None)
+    return stats

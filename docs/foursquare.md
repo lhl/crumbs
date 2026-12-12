@@ -43,6 +43,22 @@ This reads only the numbered JSON parts in a ZIP or folder. Photos, account file
 
 The personal download shape differs from API JSON. The [published sample](https://github.com/Freika/dawarich/blob/32ee5dbf06ceb401ad49b1b0854f6cf0d7e56165/spec/fixtures/files/swarm/checkins1.json) has a top-level `items` array, UTC text timestamps with optional fractions, offsets in minutes and optional venue metadata. See the [ZIP layout](https://dawarich.app/docs/getting-started/import-existing-data/) and [time interpretation](https://checkinredate.utilpop.com/). Top-level coordinates describe the check-in and can occur even on a record without a venue.
 
+### Backfill missing check-ins
+
+After reviewing the comparison for the same account, run the following locally. The same command accepts the extracted folder or a single part.
+
+```sh
+crumbs import-swarm data/exports/swarm.zip
+crumbs run --no-inference
+crumbs imports foursquare
+```
+
+Only previously missing IDs enter the current timeline. For an existing ID, the first copy from a personal download is a separate historical observation, even when its venue matches the API. This retains evidence from both sources. Repeated copies of the same normalized record add nothing. The import never advances the sync cursor or changes a newer observation. A subsequent live change can update a current check-in.
+
+The report counts `new` IDs, `historical` observations and `positions` retained from this import. Crumbs stores the exact UTC timestamp and any usable check-in position and accuracy privately. Calendar uses the whole UTC second and reported offset. A check-in position does not populate the venue coordinates, affect venue matching or enter the GPS track. Shouts, URLs, and other account material are discarded.
+
+Check the **Swarm personal download** entry in [import history](pipeline.md#inspect-import-batches). [Withdrawing that batch](pipeline.md#remove-an-import) also removes its associated precise timestamps and positions. If another batch is withdrawn, a historical copy stays historical. A new explicit import can restore a missing current ID.
+
 ## Sync from the owner app
 
 After setting up the token on the server, open **Status → Sources → Sync Foursquare**. The button contacts Foursquare and imports the check-ins into the archive served by this API. Check that you are using the intended archive, especially if you also have a separate test or hosted-model store. Opening Status or choosing **Refresh** only checks local state.

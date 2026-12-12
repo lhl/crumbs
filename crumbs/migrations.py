@@ -945,6 +945,20 @@ def m52_google_visits(conn):
     _track_revisions(conn, "timeline_visits")
 
 
+def m53_swarm_downloads(conn):
+    """Keep check-in positions and precise export clocks apart from venue coordinates."""
+    conn.execute("""
+        CREATE TABLE swarm_details (
+            observation_id INTEGER PRIMARY KEY REFERENCES checkin_observations(id) ON DELETE CASCADE,
+            version_hash TEXT NOT NULL,
+            precise_utc TEXT NOT NULL,
+            lat REAL, lon REAL, accuracy_m REAL,
+            CHECK((lat IS NULL)=(lon IS NULL) AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180),
+            CHECK(accuracy_m IS NULL OR (lat IS NOT NULL AND accuracy_m >= 0))
+        )""")
+    conn.execute("CREATE INDEX swarm_versions ON swarm_details(version_hash)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -997,6 +1011,7 @@ MIGRATIONS = [
     (50, "private msgvault plan references", m50_mail_references),
     (51, "rail reservation route and service", m51_train_fields),
     (52, "Google Timeline visit estimates", m52_google_visits),
+    (53, "private Swarm check-in positions and precise times", m53_swarm_downloads),
 ]
 
 

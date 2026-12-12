@@ -24,7 +24,8 @@ RELATIONS = {
 
 def _title(kind, method):
     if kind == "foursquare":
-        return {"live": "Foursquare sync", "earlier": "Foursquare historical file"}.get(method, "Foursquare file")
+        return {"live": "Foursquare sync", "earlier": "Foursquare historical file",
+                "swarm": "Swarm personal download"}.get(method, "Foursquare file")
     if kind in ("photo-locations", "osm-extract", "overture"):
         return {"photo-locations": "Relocated photos", "osm-extract": "OSM extract", "overture": "Overture"}[kind]
     return BY_KIND[kind].title if kind in BY_KIND else "Other source"
@@ -56,6 +57,7 @@ def _read(conn, kinds, before, limit, batch_id=None):
     rows = conn.execute("""
         SELECT id,kind,datetime(imported_at),CASE
             WHEN source_ref='users/self/checkins' THEN 'live'
+            WHEN source_ref LIKE 'swarm:sha256:%' THEN 'swarm'
             WHEN source_ref LIKE 'historical:sha256:%' THEN 'earlier' END
         FROM source_imports WHERE kind!='removed' AND (? IS NULL OR id=?) AND (? IS NULL OR id<?)
           AND (?=0 OR kind IN (SELECT value FROM json_each(?)))

@@ -3,12 +3,14 @@
 from io import BytesIO
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from crumbs import db, foursquare, swarm
+from crumbs import db, events, foursquare, swarm
+from crumbs.sources import ledger, removal
 from test_foursquare import checkin
 
 
@@ -74,6 +76,57 @@ class SwarmTests(TestCase):
         (folder / "checkins3.json").write_bytes(data)
         with self.assertRaises(ValueError):
             swarm.read(folder)
+
+    def test_download_backfills_only_missing_ids_and_live_edits_still_win(self):
+        c = self.c
+        with patch.object(foursquare, "access_token", return_value="synthetic"):
+            foursquare.sync(c, fetch=lambda *_: ([checkin(1, "Current Tea")], 1))
+        sync = dict(c.execute("SELECT * FROM sync_state").fetchone())
+        older = item(1, venue={"name": "Former Tea", "id": "previous"})
+        text = item(2, venue=None, createdAt="2025-01-01 18:14:59.999999")
+        report = swarm.import_download(c, part(older, text))
+        self.assertEqual((report["new"], report["historical"], report["positions"]), (1, 1, 2))
+        self.assertEqual(dict(c.execute("SELECT * FROM sync_state").fetchone()), sync)
+        self.assertEqual(c.execute("SELECT venue_name FROM checkins WHERE external_id='1'").fetchone()[0], "Current Tea")
+        r = c.execute("""SELECT c.lat, c.lon, c.checked_utc, s.lat, s.lon, s.accuracy_m, s.precise_utc
+                         FROM checkins c JOIN swarm_details s ON s.observation_id=c.id""").fetchone()
+        self.assertEqual(tuple(r), (None, None, "2025-01-01 18:14:59", 35, 135, 18, "2025-01-01 18:14:59.999999"))
+        self.assertEqual(len(events.on_day(c, "2025-01-01")["checkins"]), 2)
+        self.assertEqual(swarm.import_download(c, part(text, older))["positions"], 0)
+        self.assertEqual(len(ledger.read(c)["items"]), 2)
+        self.assertEqual(ledger.read(c)["items"][0]["title"], "Swarm personal download")
+        overlap = swarm.import_download(c, part(text, item(3)))
+        self.assertEqual((overlap["new"], overlap["historical"]), (1, 0))
+        with patch.object(foursquare, "access_token", return_value="synthetic"):
+            changed = foursquare.sync(c, fetch=lambda *_: ([checkin(2, "New Tea"), checkin(1, "Current Tea")], 2))
+        self.assertEqual(changed["changed"], 1)
+        self.assertEqual(c.execute("SELECT venue_name FROM checkins WHERE external_id='2'").fetchone()[0], "New Tea")
+        self.assertEqual(swarm.import_download(c, part(text))["historical"], 0)
+        self.assertNotIn("omit", " ".join(c.iterdump()))
+        self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_removal_and_explicit_reimport_of_formerly_historical_id(self):
+        c = self.c
+        foursquare.import_bytes(c, json.dumps([checkin(1)]))
+        data = part(item(1))
+        self.assertEqual(swarm.import_download(c, data)["historical"], 1)
+        removal.remove(c, 1, removal.remove(c, 1)["confirmation"])
+        self.assertFalse(c.execute("SELECT 1 FROM checkins").fetchone())
+        self.assertEqual(swarm.import_download(c, data)["new"], 1)
+        for batch in (2, 3):
+            plan = removal.remove(c, batch)
+            self.assertEqual(plan["effects"]["swarm_details"], 1)
+            removal.remove(c, batch, plan["confirmation"])
+        self.assertFalse(c.execute("SELECT 1 FROM swarm_details").fetchone())
+        self.assertFalse(c.execute("SELECT 1 FROM checkin_observations").fetchone())
+
+    def test_late_detail_error_rolls_back_every_record(self):
+        self.c.execute("""CREATE TRIGGER fail_last BEFORE INSERT ON swarm_details WHEN new.observation_id=2
+                          BEGIN SELECT RAISE(ABORT, 'interruption'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            swarm.import_download(self.c, part(item(1), item(2)))
+        for table in ("swarm_details", "source_imports", "checkin_observations"):
+            self.assertFalse(self.c.execute(f"SELECT 1 FROM {table}").fetchone())
 
     def test_invalid_or_conflicting_data_is_not_a_partial_comparison(self):
         data = part(item(1))

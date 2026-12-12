@@ -68,6 +68,12 @@ def checkins(conn, args):
     return import_file(conn, args.path.expanduser(), historical=args.historical)
 
 
+def swarm(conn, args):
+    from ..swarm import import_download
+
+    return import_download(conn, args.path.expanduser())
+
+
 def sync(conn, args):
     from .. import foursquare
 

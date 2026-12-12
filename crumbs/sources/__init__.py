@@ -90,6 +90,7 @@ SOURCES = (
            "location_records WHERE source='owner-device'", ("device",)),
     Source("foursquare", "Foursquare", "Check-ins, latest version per ID", "checkins", ("foursquare",), (
         Reader("import-foursquare", "read local Foursquare check-in JSON", readers.checkins, _checkins),
+        Reader("import-swarm", "backfill a personal Swarm ZIP, folder or check-in JSON file", readers.swarm),
         Reader("sync-foursquare", "read your own Foursquare check-ins", readers.sync, _sync, online=True),
     )),
     Source("tripit", "TripIt", "Active travel plans", "itinerary_events WHERE provider='tripit'", ("tripit",), (

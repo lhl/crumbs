@@ -82,6 +82,9 @@ def _checkins(conn, batch, effects, blockers):
         blockers.append("An owner decision refers to a check-in in this import.")
     effects["open_questions"] = _count(conn, f"review_questions WHERE status='open' AND checkin_id IN {ids}", i)
     effects["visit_links"] = _count(conn, f"visit_checkins WHERE checkin_id IN {ids}", i)
+    swarm = _count(conn, f"swarm_details WHERE observation_id IN {ids}", i)
+    if swarm:
+        effects["swarm_details"] = swarm
     effects["current_replacements"] = _count(conn, """checkins a WHERE a.import_id=? AND EXISTS (
         SELECT 1 FROM checkin_observations b WHERE b.provider=a.provider AND b.external_id=a.external_id
         AND b.import_id!=a.import_id AND b.historical=0)""", i)

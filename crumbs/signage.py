@@ -21,10 +21,9 @@ added since. Places are found with the bounding-box query
 """
 
 import json
-import math
 
 from .names import MATCH_MIN, best_name, core_words, matched_words, place_names
-from .places import places_within
+from .places import angular_radius, places_within
 
 ALGO = "signage-v2.1(nfkc-core,specific,whole-words,locality,alt-names,500m)"
 PREFIX = "signage-"
@@ -46,8 +45,9 @@ def _is_locality(words: list[str], near: list) -> bool:
 
 
 def _bbox(lat, lon, radius_m=MATCH_RADIUS_M):
-    dlat = radius_m / 111_320.0
-    dlon = radius_m / (111_320.0 * max(0.01, math.cos(math.radians(lat))))
+    dlat, dlon = angular_radius(lat, radius_m)
+    if abs(lon) + dlon > 180:
+        return lat - dlat, lat + dlat, -180, 180
     return lat - dlat, lat + dlat, lon - dlon, lon + dlon
 
 
@@ -71,7 +71,7 @@ def match_photos(conn) -> dict:
         prev = state.get(r["media_id"])
         if prev and prev[0] == r["extraction_id"]:
             if prev[1] >= max_id or not conn.execute(
-                    "SELECT 1 FROM places WHERE id > ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 1",
+                    "SELECT 1 FROM place_bounds WHERE id > ? AND north>=? AND south<=? AND east>=? AND west<=? LIMIT 1",
                     (prev[1], *_bbox(r["gps_lat"], r["gps_lon"]))).fetchone():
                 stats["skipped_unchanged"] += 1
                 if prev[1] < max_id:

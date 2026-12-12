@@ -1,0 +1,74 @@
+"""Generated point data only. Optional readers run with the places extra."""
+from importlib.util import find_spec
+from pathlib import Path
+import struct
+import tempfile
+from unittest import TestCase, skipUnless
+
+from crumbs import place_import, places
+from test_places import _store
+
+
+class PlaceImportTests(TestCase):
+    def setUp(self):
+        self.c = _store()
+        self.addCleanup(self.c.close)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_rtree_moves_deletes_dateline_and_distance(self):
+        self.c.execute("INSERT INTO places (external_id,name,lat,lon,source) VALUES "
+                       "('fake:1','Synthetic Grill',0,-179.999,'synthetic')")
+        self.assertEqual(len(places.nearby(self.c, 0, 179.999, 230)), 1)
+        self.assertEqual(places.nearby(self.c, 0, 179.999, 200), [])
+        self.c.execute("UPDATE places SET lat=0.002697, lon=0")
+        self.assertEqual(len(places.nearby(self.c, 0, 0, 300)), 1)
+        self.assertEqual(places.nearby(self.c, 0, 179.999, 300), [])
+        self.c.execute("DELETE FROM places")
+        self.assertEqual(self.c.execute("SELECT COUNT(*) FROM place_bounds").fetchone()[0], 0)
+
+    @skipUnless(find_spec("osmium"), "install .[places]")
+    def test_osm_with_way_alias_and_explicit_coverage(self):
+        path = self.root / "tiny.osm"
+        path.write_text("""<osm version="0.6">
+          <node id="1" lat="35.0044" lon="135.0044"><tag k="name" v="Synth Inn"/>
+            <tag k="tourism" v="hotel"/></node>
+          <node id="2" lat="35.0046" lon="135.0046"/>
+          <way id="9"><nd ref="1"/><nd ref="2"/><tag k="amenity" v="cafe"/>
+            <tag k="name" v="Synthetic Brew"/><tag k="alt_name" v="Synthetic Espresso"/></way></osm>""")
+        self.assertEqual(place_import.import_places(self.c, [path])["new"], 2)
+        required, missing = places.needed_cells(self.c)
+        self.assertEqual(required, missing)
+        manifest = self.root / "cells.csv"
+        manifest.write_text("i,j\n3500,13500\n3500,13501\n")
+        result = place_import.import_places(self.c, [path], manifest)
+        self.assertEqual((result["new"], result["updated"], result["covered_cells"]), (0, 0, 2))
+        self.assertFalse(places.needed_cells(self.c)[1])
+        self.assertEqual(places.build_candidates(self.c)["candidates"], 1)
+        row = self.c.execute("SELECT * FROM places WHERE external_id='osm:way/9'").fetchone()
+        self.assertIn("Synthetic Espresso", row["names_json"])
+        self.assertAlmostEqual(row["lat"], 35.0045)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM place_sources").fetchone()[0], 2)
+
+    @skipUnless(find_spec("duckdb"), "install .[places]")
+    def test_overture_wkb_coordinates_and_rollback(self):
+        import duckdb
+
+        path = self.root / "tiny.parquet"
+        bad = self.root / "bad.parquet"
+        with duckdb.connect() as d:
+            for dest, point in [(path, struct.pack(">BIdd", 0, 1, 135.0045, 35.0045)), (bad, b"bad")]:
+                d.sql("""SELECT 'fake' AS id, ? AS geometry,
+                    {'primary':'Synth Cafe','common':map(['en'],['Synthetic Cafe'])} AS names,
+                    {'primary':'cafe','hierarchy':['food_and_drink','cafe']} AS taxonomy,
+                    'cafe' AS basic_category, [{'dataset':'synthetic'}] AS sources
+                    """, params=[point]).write_parquet(str(dest))
+        with self.assertRaisesRegex(ValueError, "WKB"):
+            place_import.import_places(self.c, [path, bad])
+        self.assertEqual(self.c.execute("SELECT count(*) FROM places").fetchone()[0], 0)
+        self.assertEqual(place_import.import_places(self.c, [path])["new"], 1)
+        row = places.nearby(self.c, 35.0045, 135.0045, 1)[0]
+        self.assertEqual(row["external_id"], "overture:fake")
+        self.assertIn("Synthetic Cafe", row["names_json"])
+        self.assertIn("synthetic", self.c.execute("SELECT attribution_json FROM place_sources").fetchone()[0])

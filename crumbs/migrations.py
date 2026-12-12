@@ -248,6 +248,36 @@ def m12_local_views(conn):
     conn.execute("DROP VIEW IF EXISTS main.current_extraction")
 
 
+def m13_place_index(conn):
+    """Index point bounds, retaining exact coordinates on the original rows."""
+    _script(conn, """
+    ALTER TABLE places ADD COLUMN sector TEXT NOT NULL DEFAULT 'food';
+    CREATE VIRTUAL TABLE place_bounds USING rtree(id, south, north, west, east);
+    INSERT INTO place_bounds SELECT id, lat, lat, lon, lon FROM places;
+    CREATE TABLE place_sources (
+        place_id INTEGER NOT NULL REFERENCES places(id),
+        import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        attribution_json TEXT NOT NULL,
+        PRIMARY KEY (place_id, import_id)
+    )
+    """)
+    conn.execute("""CREATE TRIGGER place_add AFTER INSERT ON places BEGIN
+        INSERT OR REPLACE INTO place_bounds VALUES (NEW.id, NEW.lat, NEW.lat, NEW.lon, NEW.lon);
+    END""")
+    conn.execute("""CREATE TRIGGER place_move AFTER UPDATE OF lat,lon ON places BEGIN
+        UPDATE place_bounds SET south=NEW.lat,north=NEW.lat,west=NEW.lon,east=NEW.lon WHERE id=NEW.id;
+    END""")
+    conn.execute("""CREATE TRIGGER place_remove AFTER DELETE ON places BEGIN
+        DELETE FROM place_bounds WHERE id=OLD.id;
+        DELETE FROM photo_match_state;
+    END""")
+    conn.execute("""CREATE TRIGGER place_refresh AFTER UPDATE OF name,names_json,lat,lon ON places
+        WHEN OLD.name IS NOT NEW.name OR OLD.names_json IS NOT NEW.names_json
+          OR OLD.lat IS NOT NEW.lat OR OLD.lon IS NOT NEW.lon BEGIN
+        DELETE FROM photo_match_state;
+    END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -260,6 +290,7 @@ MIGRATIONS = [
     (10, "stay local time and overnight flag", m10_stay_local_time),
     (11, "durable review question IDs", m11_review_identity),
     (12, "connection-local model views", m12_local_views),
+    (13, "spatial place index and import attribution", m13_place_index),
 ]
 
 

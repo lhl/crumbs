@@ -29,6 +29,9 @@ def main(argv=None) -> int:
     p_cls.add_argument("--workers", type=int, default=4)
     p_exp = sub.add_parser("export-spike", help="export visits/photos GeoJSON for spike/map-globe")
     p_exp.add_argument("--out", default="-")
+    p_pois = sub.add_parser("import-places", help="offline OSM .osm/.pbf or Overture Places .parquet files")
+    p_pois.add_argument("paths", nargs="+")
+    p_pois.add_argument("--covered-cells", help="CSV of fully covered grid cells (i,j), including empty cells")
     p_pf = sub.add_parser("places-fetch", help="ONLINE, opt-in: fetch OSM places (Overpass) for uncached ~1 km cells around food visits, then rebuild candidates")
     p_pf.add_argument("--radius", type=int, default=300)
     p_pf.add_argument("--limit", type=int, default=None, help="fetch at most this many cells")
@@ -138,6 +141,15 @@ def main(argv=None) -> int:
             Path(args.out).write_text(text)
             print(f"wrote {args.out}: {len(data['features'])} features, "
                   f"{len(data['visits'])} visits, {len(data['trips'])} trips")
+    elif args.cmd == "import-places":
+        from .place_import import import_places
+
+        try:
+            print("import-places:", import_places(conn, args.paths, args.covered_cells))
+        except ImportError:
+            ap.error("Install offline place readers with pip install -e '.[places]'")
+        except (OSError, ValueError, KeyError, RuntimeError) as e:
+            ap.error(str(e))
     elif args.cmd == "places-fetch":
         from .places import build_candidates, fetch_places, needed_cells
 

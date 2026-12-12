@@ -20,9 +20,8 @@ check-in, a signage-text match, or the user.
 
 Places cached before the cell table existed came from 300 m circles around
 earlier visits; they stay in the registry and feed candidates, but their
-cells count as unfetched until fetched by cell. Planned: an offline
-importer for OSM regional extracts and Overture Places (FEAT-PLC-01), which
-fills the same cache with no network lookups at all.
+cells count as unfetched until fetched by cell. The offline importer reads OSM regional extracts and Overture Places
+without sending any coordinates off the machine.
 """
 
 import json
@@ -70,12 +69,21 @@ def cell_bbox(cell: tuple[int, int]) -> tuple[float, float, float, float]:
     return round(s, 6), round(w, 6), round(s + CELL_DEG, 6), round(w + CELL_DEG, 6)
 
 
+def angular_radius(lat: float, radius_m: float) -> tuple[float, float]:
+    """A conservative spherical bounding box for the exact distance test."""
+    angle = max(0, radius_m) / 6371000.0
+    dlat = math.degrees(angle)
+    if abs(lat) + dlat >= 90:
+        return dlat, 180.0
+    return dlat, math.degrees(math.asin(min(1, math.sin(angle) / math.cos(math.radians(lat)))))
+
+
 def cells_around(lat: float, lon: float, radius_m: float) -> set[tuple[int, int]]:
     """Every cell that intersects the bounding box of a circle."""
-    dlat = radius_m / 111_320.0
-    dlon = radius_m / (111_320.0 * max(0.01, math.cos(math.radians(lat))))
+    dlat, dlon = angular_radius(lat, radius_m)
     (i0, j0), (i1, j1) = cell_of(lat - dlat, lon - dlon), cell_of(lat + dlat, lon + dlon)
-    return {(i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)}
+    return {(i, (j + 18000) % 36000 - 18000) for i in range(max(-9000, i0), min(8999, i1) + 1)
+            for j in range(j0, j1 + 1)}
 
 
 # -- online fetch (opt-in) --------------------------------------------------------
@@ -101,10 +109,10 @@ def _overpass(ql: str) -> dict:
 def _elements(data: dict) -> list[dict]:
     out = []
     for el in data.get("elements", []):
-        plat = el.get("lat") or (el.get("center") or {}).get("lat")
-        plon = el.get("lon") or (el.get("center") or {}).get("lon")
+        plat = el.get("lat", (el.get("center") or {}).get("lat"))
+        plon = el.get("lon", (el.get("center") or {}).get("lon"))
         tags = el.get("tags", {})
-        if plat is None or not tags.get("name"):
+        if plat is None or plon is None or not tags.get("name"):
             continue
         out.append({
             "external_id": f"osm:{el['type']}/{el['id']}",
@@ -137,7 +145,8 @@ def food_visits(conn):
 
 
 def _fetched_cells(conn, source: str = SOURCE) -> set[str]:
-    return {r[0] for r in conn.execute("SELECT cell FROM place_fetch_cells WHERE source = ?", (source,))}
+    return {r[0] for r in conn.execute(
+        "SELECT cell FROM place_fetch_cells WHERE source IN (?, 'osm-extract', 'overture')", (source,))}
 
 
 def needed_cells(conn, radius_m: int = 300) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
@@ -187,17 +196,26 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
 # -- offline candidates ---------------------------------------------------------
 
 def places_within(conn, lat: float, lon: float, radius_m: float, kind: str = None) -> list[dict]:
-    dlat = radius_m / 111_320.0
-    dlon = radius_m / (111_320.0 * max(0.01, math.cos(math.radians(lat))))
-    rows = conn.execute(
-        "SELECT * FROM places WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
-        (lat - dlat, lat + dlat, lon - dlon, lon + dlon)).fetchall()
+    dlat, dlon = angular_radius(lat, radius_m)
+    west, east = lon - dlon, lon + dlon
+    spans = [(west, east)]
+    if west < -180:
+        spans.append((west + 360, 180))
+    if east > 180:
+        spans.append((-180, east - 360))
+    rows = {}
+    for left, right in spans:
+        for r in conn.execute(
+                """SELECT p.* FROM place_bounds b JOIN places p ON p.id=b.id
+                   WHERE b.north >= ? AND b.south <= ? AND b.east >= ? AND b.west <= ?""",
+                (lat - dlat, lat + dlat, left, right)):
+            rows[r["id"]] = r
     out = []
-    for r in rows:
+    for r in rows.values():
         d = haversine_m(lat, lon, r["lat"], r["lon"])
         if d <= radius_m and (kind is None or r["kind"] == kind):
             out.append({**dict(r), "distance_m": round(d, 1)})
-    return sorted(out, key=lambda x: x["distance_m"])
+    return sorted(out, key=lambda x: (x["distance_m"], x["id"]))
 
 
 def build_candidates(conn, radius_m: int = 300) -> dict:
@@ -224,7 +242,8 @@ def _gps_candidates(conn, radius_m: int) -> dict:
         for v in visits:
             if any(cell_key(c) not in done for c in cells_around(v["center_lat"], v["center_lon"], radius_m)):
                 stats["visits_in_unfetched_cells"] += 1
-            found = places_within(conn, v["center_lat"], v["center_lon"], radius_m)
+            found = [p for p in places_within(conn, v["center_lat"], v["center_lon"], radius_m)
+                     if p["sector"] == "food"]
             for p in found:
                 d = p["distance_m"]
                 conn.execute(

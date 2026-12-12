@@ -14,6 +14,7 @@ dependencies = ["numpy", "timezonefinder", "reverse_geocoder"]
 # import the package or run importer/grouping/export stages.
 models = ["torch", "transformers", "Pillow"]
 shisa = ["shisa-de>=0.6.1,<0.7"]
+places = ["osmium>=4,<5", "duckdb>=1.5,<2"]
 dev = ["pytest", "pyflakes"]
 
 [tool.pytest.ini_options]

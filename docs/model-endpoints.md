@@ -26,7 +26,7 @@ export CRUMBS_ALLOW_REMOTE_MODELS=1
 
 The profile uses `https://api.shisa.ai/openai/v1`. Shisa DE uses typed image decisions, not generated JSON; its SDK downloads a tokenizer on first use. Triage can make several billed reads per photo. Test on a small, separate store before running an entire library. Set the same environment for the CLI and API, and restart the API after changing settings.
 
-Model requests retry a failed HTTP 502, 503 or 504 once after one second unless the service specifies a different wait. A 429 retries only with a short numeric `Retry-After`. Waits over ten seconds or unrecognized delays stop that request. Shisa DE retries the failed subrequest and can retry a connection attempt once. Repeated requests can incur charges. Authentication errors stop the batch after in-flight requests. Resolve access or rate limits and repeat the command to resume missing work.
+Model requests retry a failed HTTP 502, 503 or 504 once after one second unless the service specifies a different wait. A 429 retries only with a short numeric `Retry-After`. Waits over ten seconds or unrecognized delays stop that request. Shisa DE retries the failed subrequest and can retry a connection attempt once. Repeated requests can incur charges. Authentication errors stop work on that server after in-flight requests. Resolve access or rate limits and repeat the command to resume missing work.
 
 Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines. Rerun `crumbs classify`, `crumbs extract`, `crumbs candidates`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
 
@@ -35,6 +35,24 @@ Changing the decision or vision model selects its stored results rather than reu
 For each role (`DECISION`, `VISION`, `GENERAL`), set `CRUMBS_<ROLE>_BASE_URL` and `CRUMBS_<ROLE>_MODEL` independently. Base URLs accept the prefix with or without `/v1`; Crumbs adds it when absent. `CRUMBS_<ROLE>_API_KEY_ENV` names an environment variable containing a bearer token. The default protocol for custom endpoints in the local profile is OpenAI-compatible chat completions. Set `CRUMBS_DECISION_PROVIDER=shisa-de` for a server hosting Shisa DE and `CRUMBS_DECISION_PROVIDER=openai` for a chat model. Vision and decision chat models must accept image data URLs; the general model must support tool calls. The Ask health indicator checks the general model through `GET /v1/models` on custom endpoints.
 
 Custom non-loopback endpoints require `CRUMBS_ALLOW_REMOTE_MODELS=1`; endpoints sending credentials off-machine must use HTTPS. Overrides of the Shisa base URL do not implicitly send `SHISA_API_KEY` to the new URL. `CRUMBS_PRODUCTION_MODEL` remains a legacy override that pins both database views to the same stored model; leave it unset to follow the configured roles.
+
+## Distribute a photo batch
+
+Use replicas only when the additional servers run the same model, checkpoint and protocol as the primary. The model identity in the database comes from the primary settings. Crumbs does not verify the weights on each server.
+
+For example, with Glimmer running locally on ports 18080 through 18082, use the following configuration.
+
+```sh
+export CRUMBS_DECISION_REPLICAS='[{"base_url":"http://127.0.0.1:18081"},{"base_url":"http://127.0.0.1:18082"}]'
+export CRUMBS_VISION_REPLICAS="$CRUMBS_DECISION_REPLICAS"
+crumbs status
+crumbs check-models
+crumbs run --workers 6
+```
+
+The JSON arrays contain additional servers only. A replica requiring its own credential can name an environment variable with `api_key_env`. No key is inherited from the primary. Non-loopback replicas require explicit remote opt-in and credentials require HTTPS off-machine. Every enabled replica can receive photos. Ask uses the primary endpoints only. The CLI and owner Status report counts of total and remote batch servers.
+
+`--workers` is the total number of photos in flight across servers per stage. Each completed result is saved independently. If a server becomes unavailable the remaining servers process new photos. Failed requests stay pending until the next run. An incomplete run exits unsuccessfully. The per-server stats are ordered with the primary first, followed by replicas in configuration order.
 
 ## Compare saved decisions offline
 
@@ -64,4 +82,4 @@ The comparison is resumable. Its rows have the `comparator` role. They never sat
 
 Use `crumbs check-models` for your current profile or `crumbs-shisa check-models` for the hosted profile. This command contacts the configured endpoints and can incur charges. It needs ImageMagick and the DejaVu Sans font. It generates a menu, receipt, sign and blank JPEG in a temporary directory. An isolated in-memory database supplies an invented stop and dish. The command never opens your archive.
 
-The report checks routing into extraction, title transcription, place text, menu and receipt dish provenance, abstention on a blank, and two Ask tool flows. It runs extraction on all four inputs, even the blank. The Ask checks require a dated citation to the right record and an empty result on an absent venue. The command exits nonzero on a failed expectation or unavailable endpoint. Model outputs can vary. This is an integration check on printed text, which is much easier than a real photograph. Use `compare-models` for saved predictions against owner labels.
+The report checks routing into extraction, title transcription, place text, menu and receipt dish provenance, abstention on a blank, and two Ask tool flows. It runs extraction on all four inputs, even the blank. Each additional batch server receives the generated menu for a routing or reading check. The Ask checks require a dated citation to the right record and an empty result on an absent venue. The command exits nonzero on a failed expectation or unavailable endpoint. Model outputs can vary. This is an integration check on printed text, which is much easier than a real photograph. Use `compare-models` for saved predictions against owner labels.

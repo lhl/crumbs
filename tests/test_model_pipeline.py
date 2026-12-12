@@ -153,7 +153,7 @@ class PipelineTests(unittest.TestCase):
         other = sqlite3.connect(self.path, timeout=0.1, check_same_thread=False)
         calls = []
 
-        def read(path):
+        def read(path, *, target):
             # A separate writer must succeed between every pair of model calls.
             other.execute("INSERT INTO labels (media_id, field, value) VALUES (1, 'category', 'food')")
             other.commit()
@@ -180,7 +180,7 @@ class PipelineTests(unittest.TestCase):
         self.conn.commit()
         other = sqlite3.connect(self.path, timeout=0.1, check_same_thread=False)
 
-        def read(path):
+        def read(path, *, target):
             other.execute("INSERT INTO labels (media_id, field, value) VALUES (1, 'category', 'food')")
             other.commit()
             return {"parsed": TRIAGE, "raw": {}, "content": json.dumps(TRIAGE)}

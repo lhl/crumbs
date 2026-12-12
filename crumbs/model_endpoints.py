@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -65,20 +66,64 @@ def endpoint(role):
     # A URL override never implicitly forwards the profile's credential to another host.
     key_env = fields.get("API_KEY_ENV", "SHISA_API_KEY" if shisa and base.removesuffix("/v1") ==
                          SHISA_URL.removesuffix("/v1") else "")
-    url = urlsplit(base)
-    if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None or
-            url.query or url.fragment or not model):
-        raise ValueError(f"Set {prefix}BASE_URL (HTTP(S), without credentials) and {prefix}MODEL")
-    is_local = _loopback(url.hostname)
-    if key_env and url.scheme != "https" and not is_local:
-        raise ValueError(f"{prefix}BASE_URL must use HTTPS when sending a credential off-machine")
-    if not is_local and os.environ.get("CRUMBS_ALLOW_REMOTE_MODELS") != "1":
-        raise ValueError("Set CRUMBS_ALLOW_REMOTE_MODELS=1 to send model inputs off-machine")
     if provider not in (("openai", "shisa-de") if role == "decision" else ("openai",)):
         raise ValueError(f"Unsupported {prefix}PROVIDER")
+    return _validated(base, model, provider, key_env, prefix + "BASE_URL")
+
+
+def _validated(base, model, provider, key_env, setting):
+    try:
+        url = urlsplit(base)
+        valid = (url.scheme in ("http", "https") and url.hostname and url.username is None
+                 and not url.query and not url.fragment and (url.port is None or url.port > 0)
+                 and not any(c.isspace() or c in "?#\\" or not c.isprintable() for c in base))
+    except ValueError:
+        raise ValueError(f"Invalid URL in {setting}") from None
+    if not valid or (not model and provider != "glimmer"):
+        raise ValueError(f"Check {setting} (HTTP(S), without credentials) and the configured model")
+    if key_env and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key_env):
+        raise ValueError("Expected the name of an environment variable for model credentials")
+    is_local = _loopback(url.hostname)
+    if key_env and url.scheme != "https" and not is_local:
+        raise ValueError(f"{setting} must use HTTPS when sending a credential off-machine")
+    if not is_local and os.environ.get("CRUMBS_ALLOW_REMOTE_MODELS") != "1":
+        raise ValueError("Set CRUMBS_ALLOW_REMOTE_MODELS=1 to send model inputs off-machine")
     if not base.endswith("/v1"):
         base += "/v1"
     return Endpoint(base, model, provider, key_env, is_local)
+
+
+def batch_targets(role: str) -> tuple[Endpoint, ...]:
+    """Add explicitly configured copies of one role. Never inherit credentials."""
+    if role not in ("decision", "vision"):
+        raise ValueError("Only photo decision and vision roles have batch servers")
+    primary = endpoint(role)
+    setting = f"CRUMBS_{role.upper()}_REPLICAS"
+    try:
+        replicas = json.loads(os.environ.get(setting, "[]"))
+        if not isinstance(replicas, list):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise ValueError(f"Expected a JSON list in {setting}") from None
+    targets = [primary]
+    used = {primary.base_url}
+    for number, item in enumerate(replicas, 1):
+        name = f"{setting} entry {number}"
+        if (not isinstance(item, dict) or set(item) - {"base_url", "api_key_env"}
+                or not isinstance(item.get("base_url"), str) or not isinstance(item.get("api_key_env", ""), str)):
+            raise ValueError(f"Expected base_url and optional api_key_env in {name}")
+        target = _validated(item["base_url"].rstrip("/"), primary.model, primary.provider,
+                            item.get("api_key_env", ""), name)
+        if target.base_url in used:
+            raise ValueError(f"Duplicate endpoint in {name}")
+        used.add(target.base_url)
+        targets.append(target)
+    return tuple(targets)
+
+
+def batch_summary():
+    return {role: {"servers": len(pool), "remote": sum(not t.local for t in pool)}
+            for role in ("decision", "vision") if (pool := batch_targets(role))}
 
 
 def production_models():

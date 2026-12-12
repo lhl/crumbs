@@ -84,7 +84,27 @@ def _ask(conn, menu):
     }}
 
 
+def _replicas(servers, menu):
+    """Check one synthetic image per additional batch endpoint."""
+    checks = {}
+    for role, targets in servers.items():
+        for number, target in enumerate(targets[1:], 2):
+            if role == "decision":
+                decision = classify.classify_one(menu, target=target)["parsed"]
+                ok = decision["category"] == "food" or "menu" in decision["evidence_types"]
+            else:
+                reading = extract.extract_one(menu, target=target)["parsed"]
+                title = CASES["menu"][0].splitlines()[0]
+                ok = names.normalize(title) in names.normalize(reading["visible_text"])
+            checks[f"{role}_server_{number}"] = ok
+    return checks
+
+
 def check():
+    servers = {role: model_endpoints.batch_targets(role) for role in ("decision", "vision")}
+    for targets in servers.values():
+        for target in targets:
+            target.key()
     models = {r: model_endpoints.endpoint(r).storage_model for r in ("decision", "vision", "general")}
     with tempfile.TemporaryDirectory() as tmp:
         cases = {}
@@ -92,8 +112,10 @@ def check():
             path = Path(tmp) / f"{key}.jpg"
             _draw(path, text)
             cases[key] = _read(key, path)
+        replicas = _replicas(servers, Path(tmp) / "menu.jpg")
         with closing(sqlite3.connect(":memory:")) as conn:
             ask = _ask(conn, Path(tmp) / "menu.jpg")
     checks = [value for part in (*cases.values(), ask) for value in part["checks"].values()]
-    return {"models": models, "cases": cases, "ask": ask, "passed": sum(checks), "total": len(checks),
+    checks.extend(replicas.values())
+    return {"models": models, "replicas": replicas, "cases": cases, "ask": ask, "passed": sum(checks), "total": len(checks),
             "ready": all(checks)}

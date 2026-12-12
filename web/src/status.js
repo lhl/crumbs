@@ -39,8 +39,10 @@ function report(body, data) {
   }
   body.append(element('h2', 'Models and privacy'));
   for (const [key, label] of Object.entries(roles)) {
-    const line = metric(label, remote.includes(key) ? 'Remote' : 'Local address', data.models[key]);
-    if (remote.includes(key)) line.classList.add('archive-warning');
+    const batch = data.batch?.[key];
+    const note = batch?.servers > 1 ? ` · ${batch.servers} batch servers, ${batch.remote} remote` : '';
+    const line = metric(label, remote.includes(key) ? 'Remote' : 'Local address', data.models[key] + note);
+    if (remote.includes(key) || batch?.remote) line.classList.add('archive-warning');
     body.append(line);
   }
   if (data.selected_evidence.some((name, i) => name !== data.models[['decision', 'vision'][i]])) {

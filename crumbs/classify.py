@@ -8,12 +8,12 @@ the parsed labels so every inference stays auditable and re-parseable.
 """
 
 import json
-from contextlib import nullcontext
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 
 from .images import model_image
-from . import config, model_endpoints
+from . import config, model_batch, model_endpoints
 
 MODEL = config.LOCAL_MODEL
 
@@ -86,8 +86,8 @@ def _extract_json(content: str) -> dict:
     return json.loads(content[start : end + 1])
 
 
-def classify_one(image_path: Path) -> dict:
-    target = model_endpoints.endpoint("decision")
+def classify_one(image_path: Path, *, target=None) -> dict:
+    target = target or model_endpoints.endpoint("decision")
     if target.provider == "shisa-de":
         from .decision import client, classify_photo
 
@@ -122,9 +122,10 @@ def classify_one(image_path: Path) -> dict:
 def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
-    target = model_endpoints.endpoint("decision")
-    target.key()  # fail before queuing the corpus if the credential is missing
-    model, checkpoint = target.storage_model, target.checkpoint
+    servers = model_endpoints.batch_targets("decision")
+    for server in servers:
+        server.key()
+    model, checkpoint = servers[0].storage_model, servers[0].checkpoint
     if labeled_only and pending is not None:
         raise ValueError("The evaluation sample is determined by owner category labels")
     role = "comparator" if labeled_only else "production"
@@ -137,43 +138,26 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False) ->
         (model, checkpoint, role),
     ).fetchall()
 
-    def work(r):
-        try:
-            return r["id"], read(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg"), None, False
-        except Exception as e:  # keep the run alive; failures are counted and resumable
-            reason, lost = model_endpoints.failure(e)
-            return r["id"], None, reason, lost
+    def save(media_id, result):
+        with conn:
+            conn.execute(
+                "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (media_id, model, checkpoint, role,
+                 json.dumps(result["parsed"], ensure_ascii=False),
+                 json.dumps({"content_text": result.get("content", ""),
+                             "timings": result["raw"].get("timings", {})}, ensure_ascii=False)),
+            )
 
-    done, failed = 0, 0
-    from .decision import client, classify_photo
+    with ExitStack() as stack:
+        readers = []
+        for server in servers:
+            if rows and server.provider == "shisa-de":
+                from .decision import client, classify_photo
 
-    context = nullcontext()
-    if rows and target.provider == "shisa-de":
-        context = client(target)
-    with context as decision, ThreadPoolExecutor(max_workers=workers) as ex:
-        read = classify_one if decision is None else lambda path: classify_photo(decision, path, target)
-        for offset in range(0, len(rows), workers):
-            unavailable = False
-            for media_id, result, err, lost in ex.map(work, rows[offset:offset + workers]):
-                if err is not None or result is None:
-                    failed += 1
-                    unavailable |= lost
-                    print(f"media {media_id} failed: {err}", flush=True)
-                    continue
-                with conn:
-                    conn.execute(
-                        "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json) "
-                        "VALUES (?, ?, ?, ?, ?, ?)",
-                        (media_id, model, checkpoint, role,
-                         json.dumps(result["parsed"], ensure_ascii=False),
-                         json.dumps({"content_text": result.get("content", ""),
-                                     "timings": result["raw"].get("timings", {})}, ensure_ascii=False)),
-                    )
-                done += 1
-                if done % 20 == 0:
-                    print(f"classified {done}/{len(rows)}", flush=True)
-            if unavailable:
-                print("Classification stopped: server unavailable. Rerun to resume.", flush=True)
-                break
-    conn.commit()
-    return {"classified": done, "failed": failed, "pending_before": len(rows), "unattempted": len(rows) - done - failed}
+                decision = stack.enter_context(client(server))
+                readers.append(partial(classify_photo, decision, target=server))
+            else:
+                readers.append(partial(classify_one, target=server))
+        stats = model_batch.process(rows, workers, readers, save, "classified")
+        return {**stats, "pending_before": len(rows)}

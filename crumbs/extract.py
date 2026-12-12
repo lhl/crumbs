@@ -12,10 +12,10 @@ still does not confirm anything by itself.
 """
 
 import json
-from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from .images import model_image
-from . import config, model_endpoints
+from . import model_batch, model_endpoints
 
 SCHEMA = {
     "type": "object",
@@ -84,8 +84,8 @@ def validate_extraction(parsed) -> dict:
     return parsed
 
 
-def extract_one(image_path) -> dict:
-    target = model_endpoints.endpoint("vision")
+def extract_one(image_path, *, target=None) -> dict:
+    target = target or model_endpoints.endpoint("vision")
     body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": model_image(image_path, target)}},
@@ -118,42 +118,20 @@ def extract_one(image_path) -> dict:
 def extract_all(conn, workers: int = 4, *, pending=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
-    target = model_endpoints.endpoint("vision")
-    target.key()
+    servers = model_endpoints.batch_targets("vision")
+    for server in servers:
+        server.key()
     targets = pending if pending is not None else extraction_targets(conn)
-    done = failed = 0
 
-    def work(r):
-        try:
-            result = extract_one(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg")
-            return r["id"], result, None, False
-        except Exception as e:
-            reason, lost = model_endpoints.failure(e)
-            return r["id"], None, reason, lost
+    def save(media_id, result):
+        with conn:
+            conn.execute(
+                "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (media_id, servers[0].storage_model, servers[0].checkpoint,
+                 json.dumps(result["parsed"], ensure_ascii=False), result["content"]),
+            )
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        # Bound queued requests: a lost server must not fail the entire corpus.
-        for offset in range(0, len(targets), workers):
-            unavailable = False
-            for media_id, result, error, lost_server in pool.map(work, targets[offset:offset + workers]):
-                if error is not None or result is None:
-                    failed += 1
-                    unavailable |= lost_server
-                    print(f"media {media_id} failed: {error}", flush=True)
-                    continue
-                # Never keep a write transaction open while waiting for a model.
-                with conn:
-                    conn.execute(
-                        "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text) "
-                        "VALUES (?, ?, ?, ?, ?)",
-                        (media_id, target.storage_model, target.checkpoint,
-                         json.dumps(result["parsed"], ensure_ascii=False), result["content"]),
-                    )
-                done += 1
-                if done % 20 == 0:
-                    print(f"extracted {done}/{len(targets)}", flush=True)
-            if unavailable:
-                print("Extraction stopped: model server unavailable; rerun to resume.", flush=True)
-                break
-    return {"extracted": done, "failed": failed, "targets": len(targets),
-            "unattempted": len(targets) - done - failed}
+    readers = [partial(extract_one, target=server) for server in servers]
+    stats = model_batch.process(targets, workers, readers, save, "extracted")
+    return {**stats, "targets": len(targets)}

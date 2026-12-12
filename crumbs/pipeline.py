@@ -85,7 +85,7 @@ def status(conn):
     failures = [dict(r) for r in conn.execute(
         """SELECT stage,status,finished_at FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY stage)
            AND status!='ok' ORDER BY id DESC""")]
-    return {"models": models, "selected_evidence": model_endpoints.production_models(),
+    return {"models": models, "batch": model_endpoints.batch_summary(), "selected_evidence": model_endpoints.production_models(),
             "embedding_configured": bool(config.DINOV3_MODEL), "counts": counts, "pending": pending,
             "stale": stale, "unfinished_runs": failures, "foursquare": foursquare.coverage(conn)}
 

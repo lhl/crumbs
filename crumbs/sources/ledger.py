@@ -43,14 +43,21 @@ def read(conn, source=None, before=None, *, limit: int | None = PAGE):
         conn.execute("RELEASE import_ledger")
 
 
-def _read(conn, kinds, before, limit):
+def batch(conn, batch_id):
+    rows = _read(conn, [], None, 1, batch_id)
+    if not rows["items"]:
+        raise ValueError("Import not found")
+    return rows["items"][0]
+
+
+def _read(conn, kinds, before, limit, batch_id=None):
     rows = conn.execute("""
         SELECT id,kind,datetime(imported_at),CASE
             WHEN source_ref='users/self/checkins' THEN 'live'
             WHEN source_ref LIKE 'historical:sha256:%' THEN 'earlier' END
-        FROM source_imports WHERE (? IS NULL OR id<?)
+        FROM source_imports WHERE kind!='removed' AND (? IS NULL OR id=?) AND (? IS NULL OR id<?)
           AND (?=0 OR kind IN (SELECT value FROM json_each(?)))
-        ORDER BY id DESC LIMIT ?""", (before, before, len(kinds), json.dumps(kinds),
+        ORDER BY id DESC LIMIT ?""", (batch_id, batch_id, before, before, len(kinds), json.dumps(kinds),
                                      limit + 1 if limit is not None else -1)).fetchall()
     batches = {
         i: {"id": i, "source": BY_KIND[kind].key if kind in BY_KIND else "other",

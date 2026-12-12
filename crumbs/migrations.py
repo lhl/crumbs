@@ -677,6 +677,22 @@ def m38_import_indexes(conn):
         conn.execute(f"CREATE INDEX {table}_by_import ON {table}(import_id)")
 
 
+def m39_import_control(conn):
+    """Bind removal previews to this archive and invalidate concurrent syncs."""
+    _track_revisions(conn, "source_imports", "sync_state", "region_scans", "regions",
+                     "itinerary_observations", "flight_observations", "media_locations")
+    _script(conn, """
+        CREATE TABLE import_control (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            archive_key BLOB NOT NULL, checkins INTEGER NOT NULL);
+        INSERT INTO import_control VALUES(1,randomblob(32),0);
+    """)
+    for event, when in (("INSERT", "NEW.kind='foursquare'"), ("DELETE", "OLD.kind='foursquare'"),
+                        ("UPDATE", "NEW.kind='foursquare' OR OLD.kind='foursquare'")):
+        conn.execute(f"""CREATE TRIGGER checkin_batch_{event} AFTER {event} ON source_imports WHEN {when}
+                         BEGIN UPDATE import_control SET checkins=checkins+1; END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -715,6 +731,7 @@ MIGRATIONS = [
     (36, "time-based moments within visits", m36_moments),
     (37, "refresh similar shot groups after labeling or embedding", m37_burst_revisions),
     (38, "evidence by source import", m38_import_indexes),
+    (39, "archive-specific import previews and check-in generation", m39_import_control),
 ]
 
 

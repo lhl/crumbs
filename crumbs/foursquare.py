@@ -230,7 +230,7 @@ def import_file(conn, path: Path, *, historical=False):
 
 
 def _generation(conn):
-    return conn.execute("SELECT max(id) FROM source_imports WHERE kind='foursquare'").fetchone()[0]
+    return conn.execute("SELECT checkins FROM import_control").fetchone()[0]
 
 
 def _begin_page(conn, expected):
@@ -300,8 +300,10 @@ def sync(conn, full=False, fetch=page, progress=None):
         seen.update(ids)
         newest = newest or rows[0][0]
         with conn:
-            _begin_page(conn, import_id or generation)
-            import_id = import_id or _start(conn, "users/self/checkins")
+            _begin_page(conn, generation)
+            if import_id is None:
+                import_id = _start(conn, "users/self/checkins")
+                generation = _generation(conn)
             new, changed, _ = _store(conn, rows, import_id)
         stats["pages"] += 1
         stats["read"] += len(rows)
@@ -313,7 +315,7 @@ def sync(conn, full=False, fetch=page, progress=None):
         if reached_boundary or (reported is not None and len(seen) >= reported):
             break
     with conn:
-        _begin_page(conn, import_id or generation)
+        _begin_page(conn, generation)
         if import_id is None:
             _start(conn, "users/self/checkins")
         conn.execute("""INSERT INTO sync_state(provider,newest_id,latest_reported) VALUES ('foursquare',?,?)

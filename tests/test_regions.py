@@ -33,7 +33,7 @@ class RegionTests(TestCase):
 
     def pattern(self, factor=1):
         shape = Image.new("L", (10 * factor, 8 * factor))
-        shape.paste(255, tuple(n * factor for n in (1, 2, 6, 6)))
+        shape.paste(255, (factor, 2 * factor, 6 * factor, 6 * factor))
         shape.save(self.mask)
 
     def manifest(self, *items):
@@ -52,6 +52,19 @@ class RegionTests(TestCase):
         self.assertEqual(regions.import_sam(self.c, self.root)["new"], 1)
         self.assertEqual(self.c.execute("SELECT count(*) FROM regions").fetchone()[0], 2)
         self.assertEqual([tuple(r)[:4] for r in self.c.execute(sql)], [(2, 4, 12, 12)])
+
+    def test_removing_one_batch_reveals_earlier_region_and_preserves_masks(self):
+        from crumbs.sources import removal
+
+        regions.import_sam(self.c, self.root)
+        self.pattern(2)
+        regions.import_sam(self.c, self.root)
+        plan = removal.remove(self.c, 3)
+        self.assertEqual(plan["effects"]["current_replacements"], 1)
+        self.assertEqual(plan["batch"]["retained"], {"scans": 1, "boxes": 1})
+        removal.remove(self.c, 3, plan["confirmation"])
+        self.assertEqual([r[0] for r in self.c.execute("SELECT width FROM current_regions")], [10])
+        self.assertTrue(self.mask.is_file())
 
     def test_bad_masks_remain_diagnostics_only(self):
         self.mask.write_bytes(b"broken")
@@ -121,22 +134,35 @@ class RegionTests(TestCase):
         (self.root / f"{KEY}.jpg").rename(preview)
         with self.c:
             self.c.execute("UPDATE media_items SET content_hash=?,source_path=?", (key, str(original)))
-        data, source = crops.crop(self.c, 1, 1)
+        result = crops.crop(self.c, 1, 1)
+        assert result is not None
+        data, source = result
         self.assertEqual(source, "original")
         with Image.open(BytesIO(data)) as im:
             self.assertEqual(im.size, (580, 464))
             self.assertFalse(im.getexif())
-            self.assertLess(im.getpixel((290, 220))[1], 10)
-            self.assertGreater(im.getpixel((1, 1))[1], 240)
+            center, edge = im.getpixel((290, 220)), im.getpixel((1, 1))
+            assert isinstance(center, tuple) and isinstance(edge, tuple)
+            self.assertLess(center[1], 10)
+            self.assertGreater(edge[1], 240)
         from crumbs.originals import relink
 
         new_dir = self.root / "renamed"
         new_dir.mkdir()
         moved = original.rename(new_dir / "moved.jpeg")
         original.write_bytes(preview.read_bytes())
-        self.assertEqual(crops.crop(self.c, 1, 1)[1], "analysis")
+        def source_used():
+            result = crops.crop(self.c, 1, 1)
+            assert result is not None
+            return result[1]
+
+        self.assertEqual(source_used(), "analysis")
         self.assertEqual(relink(self.c, new_dir)["linked"], 1)
-        self.assertEqual(crops.crop(self.c, 1, 1)[1], "original")
+        self.assertEqual(source_used(), "original")
+        from crumbs.sources import removal
+        removal.remove(self.c, 3, removal.remove(self.c, 3)["confirmation"])
+        self.assertEqual(source_used(), "analysis")
+        self.assertEqual(relink(self.c, new_dir)["linked"], 1)
         moved.write_bytes(b"replaced")
         preview.unlink()
         self.assertIsNone(crops.crop(self.c, 1, 1))

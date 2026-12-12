@@ -164,6 +164,16 @@ def main(argv=None) -> int:
 
         print(json.dumps(ledger.read(conn, args.source, limit=None)["items"], indent=2))
         return 0
+    if args.cmd == "remove-import":
+        import json
+        from .sources import removal
+
+        try:
+            report = removal.remove(conn, args.id, args.confirm)
+        except ValueError as e:
+            ap.error(str(e))
+        print(json.dumps(report, indent=2))
+        return 0
     if hasattr(args, "reader"):
         try:
             stats = args.reader.run(conn, args)

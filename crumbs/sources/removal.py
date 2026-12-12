@@ -1,0 +1,115 @@
+"""Preview one batch, then remove its rows only against the same locked snapshot."""
+import hmac
+import json
+
+from . import ledger
+
+OWNERS = {
+    "foursquare": {"checkin_versions"},
+    "flighty": {"flight_versions"},
+    "tripit": {"plan_versions"},
+    "sam": {"scans", "boxes"},
+    "photo-locations": {"alternate_paths"},
+}
+
+
+def _count(conn, relation, batch_id):
+    return conn.execute(f"SELECT count(*) FROM {relation}", (batch_id,)).fetchone()[0]
+
+
+def _checkins(conn, batch, effects, blockers):
+    i = batch["id"]
+    ids = "(SELECT id FROM checkin_observations WHERE import_id=?)"
+    protected = _count(conn, f"review_questions WHERE status!='open' AND checkin_id IN {ids}", i)
+    protected += _count(conn, f"corrections WHERE json_extract(answer_json,'$.checkin_id') IN {ids}", i)
+    if protected:
+        blockers.append("An owner decision refers to a check-in in this import.")
+    effects["open_questions"] = _count(conn, f"review_questions WHERE status='open' AND checkin_id IN {ids}", i)
+    effects["visit_links"] = _count(conn, f"visit_checkins WHERE checkin_id IN {ids}", i)
+    effects["current_replacements"] = _count(conn, """checkins a WHERE a.import_id=? AND EXISTS (
+        SELECT 1 FROM checkin_observations b WHERE b.provider=a.provider AND b.external_id=a.external_id
+        AND b.import_id!=a.import_id AND b.historical=0)""", i)
+    effects["directory_links"] = _count(conn, """place_links WHERE provider='foursquare' AND venue_id IN (
+        SELECT venue_id FROM checkin_observations WHERE import_id=?)""", i)
+    live = conn.execute("SELECT source_ref='users/self/checkins' FROM source_imports WHERE id=?", (i,)).fetchone()[0]
+    effects["clear_sync_cursor"] = bool(batch["events"] or live) and bool(
+        conn.execute("SELECT 1 FROM sync_state WHERE provider='foursquare'").fetchone())
+    if batch["retained"]:
+        effects["refresh"] = ["place-links", "reconcile"]
+
+
+def _replacement_versions(conn, kind, batch_id):
+    if kind == "sam":
+        return _count(conn, """current_regions x JOIN region_scans a ON x.scan_id=a.id WHERE a.import_id=?
+            AND EXISTS (SELECT 1 FROM region_scans b JOIN regions r ON b.id=r.scan_id
+                        WHERE a.media_id=b.media_id AND a.model=b.model AND r.prompt=x.prompt
+                        AND a.import_id!=b.import_id)""", batch_id)
+    if kind == "tripit":
+        return _count(conn, """itinerary_latest a WHERE a.import_id=? AND EXISTS (
+            SELECT 1 FROM itinerary_observations b WHERE b.event_key=a.event_key AND b.provider=a.provider
+            AND b.import_id!=a.import_id)""", batch_id)
+    return _count(conn, """flights a WHERE a.import_id=? AND EXISTS (
+        SELECT 1 FROM flight_observations b WHERE b.event_key=a.event_key AND b.import_id!=a.import_id)""", batch_id)
+
+
+def _plan(conn, batch_id):
+    if not 0 < batch_id < 2**63:
+        raise ValueError("Invalid import ID")
+    batch = ledger.batch(conn, batch_id)
+    kind = conn.execute("SELECT kind FROM source_imports WHERE id=?", (batch_id,)).fetchone()[0]
+    effects = {"refresh": []}
+    blockers = []
+    if kind not in OWNERS:
+        blockers.append("Removal is unavailable for this source.")
+    elif not set(batch["retained"]) <= OWNERS[kind]:
+        blockers.append("The batch contains unexpected evidence from another source.")
+    elif kind == "foursquare":
+        _checkins(conn, batch, effects, blockers)
+    elif kind in ("tripit", "flighty", "sam"):
+        effects["current_replacements"] = _replacement_versions(conn, kind, batch_id)
+    report = {"batch": batch, "effects": effects, "blocked": blockers}
+    if not blockers:
+        # Keep the archive key and path out of all output. A code from an older
+        # store, a copy elsewhere or a previous revision cannot authorize this run.
+        key = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+        path = next(r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main")
+        revs = dict(conn.execute("SELECT dataset,revision FROM revisions"))
+        message = json.dumps([1, path, kind, report, revs], sort_keys=True).encode()
+        report["confirmation"] = hmac.digest(key, message, "sha256").hex()[:20]
+    return kind, report
+
+
+def _delete(conn, kind, plan):
+    batch_id = plan["batch"]["id"]
+    args = (batch_id,)
+    if kind == "foursquare":
+        ids = "(SELECT id FROM checkin_observations WHERE import_id=?)"
+        conn.execute(f"DELETE FROM review_questions WHERE status='open' AND checkin_id IN {ids}", args)
+        conn.execute(f"DELETE FROM visit_checkins WHERE checkin_id IN {ids}", args)
+        conn.execute("""DELETE FROM place_links WHERE provider='foursquare' AND venue_id IN (
+                      SELECT venue_id FROM checkin_observations WHERE import_id=?)""", args)
+        if plan["effects"]["clear_sync_cursor"]:
+            conn.execute("DELETE FROM sync_state WHERE provider='foursquare'")
+    if kind == "sam":
+        conn.execute("DELETE FROM regions WHERE scan_id IN (SELECT id FROM region_scans WHERE import_id=?)", args)
+    for label in OWNERS[kind] - {"boxes"}:
+        conn.execute(f"DELETE FROM {ledger.RELATIONS[label]} WHERE import_id=?", args)
+    # Retain an anonymous slot so SQLite never reuses the ID in a run log.
+    conn.execute("""UPDATE source_imports SET kind='removed',source_ref='',scope='',provenance='removed',
+                    imported_at=datetime('now') WHERE id=?""", args)
+
+
+def remove(conn, batch_id, confirm=None):
+    if conn.in_transaction:
+        raise ValueError("Finish the current transaction before inspecting a removal.")
+    with conn:
+        conn.execute("BEGIN" if confirm is None else "BEGIN IMMEDIATE")
+        kind, plan = _plan(conn, batch_id)
+        if confirm is None:
+            return plan
+        if plan["blocked"]:
+            raise ValueError("Import has unresolved dependencies. Preview the import again.")
+        if not confirm.isascii() or not hmac.compare_digest(confirm, plan.pop("confirmation")):
+            raise ValueError("Confirmation does not match this archive and revision. Preview the import again.")
+        _delete(conn, kind, plan)
+        return {"removed": batch_id, "effects": plan["effects"]}

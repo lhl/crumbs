@@ -39,6 +39,19 @@ Open **Status → Sources → Inspect import batches**. Choose a source or brows
 
 The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` and pass `next_before` as `before` for older batches. The terminal command returns all matching batches.
 
+## Remove an import
+
+Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command currently handles Foursquare, TripIt, Flighty, saved SAM scans and relocated photo paths.
+
+**Applying a preview removes data from the selected database.** Check your private backup and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
+
+- Only rows attributed to that batch are removed, including superseded versions. Original files and credentials remain on disk. Removing a relocated path detaches it from the photo. A saved scan removal also deletes that scan’s region boxes.
+- `current_replacements` counts earlier or competing versions that become selected. This can reveal a previously canceled plan or flight. Historical-only Foursquare versions never become primary. A saved check-in judgment prevents removal of its evidence.
+- Removing a live sync batch or current check-ins clears saved sync coverage and the incremental cursor if present. A future sync will read available history again and can restore removed check-ins. Rebuilding alone never contacts Foursquare.
+- Run `crumbs run --no-inference` or use **Rebuild locally** when `effects.refresh` lists affected stages. Reopen History after the change.
+
+The import ID stays reserved as an empty marker so run history cannot point to a different batch later. The marker drops the old source reference, kind, time and scope. Backups, SQLite journals, run logs and exported files can retain older information. This operation provides no secure erasure guarantee.
+
 ## Rebuild from Status
 
 In the owner app, open **Status** and review the list under **Processing**. **Rebuild locally** runs the same stale stages as `crumbs run --no-inference`, using only stored evidence. It never scans a folder or contacts a provider. The **Refresh** button just rereads status. Close and reopen Status to check progress. When processing finishes, reload the app for the updated map, trip IDs and review questions.

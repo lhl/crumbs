@@ -97,6 +97,9 @@ def register(sub):
     sub.add_parser("sources", help="show source counts, latest imports and available readers offline")
     batches = sub.add_parser("imports", help="list retained evidence and event dates by import batch")
     batches.add_argument("source", nargs="?", choices=[s.key for s in SOURCES])
+    removal = sub.add_parser("remove-import", help="preview removal of a source batch, or apply a reviewed preview")
+    removal.add_argument("id", type=int)
+    removal.add_argument("--confirm", metavar="CODE", help="apply the matching preview for this archive and revision")
     for source in SOURCES:
         for cmd in source.commands:
             parser = sub.add_parser(cmd.name, help=("ONLINE: " if cmd.online else "") + cmd.help)

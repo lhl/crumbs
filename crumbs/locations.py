@@ -211,7 +211,9 @@ def correlate(conn) -> dict:
                     "INSERT OR IGNORE INTO visit_stays (visit_id, stay_id, center_distance_m, time_relation) VALUES (?, ?, ?, ?)",
                     (v["id"], s["id"], round(d, 1), "overlap" if overlap else "near"),
                 )
-                matched_visits.add(v["id"]); matched_stays.add(s["id"]); links += 1
+                matched_visits.add(v["id"])
+                matched_stays.add(s["id"])
+                links += 1
     conn.commit()
 
     photos = conn.execute(

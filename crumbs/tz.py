@@ -70,6 +70,8 @@ def zone_at(lat: float, lon: float) -> str | None:
 
 def zone_offset_min(zone: str, local: datetime) -> int:
     off = ZoneInfo(zone).utcoffset(local)
+    if off is None:
+        raise ValueError("Time zone did not supply a UTC offset")
     return int(off.total_seconds() // 60)
 
 

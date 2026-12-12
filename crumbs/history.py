@@ -25,7 +25,7 @@ def _identity(place, row):
     return "n" + sha256(place["name"].casefold().encode()).hexdigest()[:24], "same label"
 
 
-def _stops(conn, kind=None, value=None):
+def _stops(conn, kind="", value=None):
     where = {"trip": "t.id", "visit": "v.id", "day": "COALESCE(v.local_date,substr(v.started_at,1,10))"}.get(kind)
     sql = """SELECT v.id,v.started_at,v.ended_at,v.photo_count,v.local_date,t.id AS trip_id,t.name AS trip,
                     c.provider,c.venue_id,c.id AS checkin_id,
@@ -69,7 +69,7 @@ def index(conn):
             group["count"] += 1
             group["photos"] += stop["photos"]
             group["confirmed"] += p["status"] == "confirmed"
-    result = {name: sorted(items.values(), key=lambda g: g["last"] or "", reverse=True)
+    result: dict = {name: sorted(items.values(), key=lambda g: g["last"] or "", reverse=True)
               for name, items in groups.items()}
     result["places"].sort(key=lambda g: -g["count"])
     result["unknown_places"] = unknown

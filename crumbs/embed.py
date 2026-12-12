@@ -29,16 +29,21 @@ def _device(torch) -> str:
 
 
 def embed_all(conn, batch_size: int = 32) -> dict:
-    import torch
-    from PIL import Image
-    from transformers import DINOv3ViTImageProcessor, DINOv3ViTModel
+    from importlib import import_module
+
+    try:
+        torch = import_module("torch")
+        Image = import_module("PIL.Image")
+        transformers = import_module("transformers")
+    except ImportError:
+        raise ImportError("Install the models extra to compute DINOv3 embeddings") from None
 
     model_dir = config.DINOV3_MODEL
     if not model_dir:
         raise SystemExit("DINOV3_MODEL env var must point at a local DINOv3 checkpoint")
     device = _device(torch)
-    model = DINOv3ViTModel.from_pretrained(model_dir, dtype=torch.float32).to(device).eval()
-    proc = DINOv3ViTImageProcessor.from_pretrained(model_dir)
+    model = transformers.DINOv3ViTModel.from_pretrained(model_dir, dtype=torch.float32).to(device).eval()
+    proc = transformers.DINOv3ViTImageProcessor.from_pretrained(model_dir)
 
     rows = conn.execute(
         """SELECT m.id, m.content_hash FROM media_items m

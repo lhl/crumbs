@@ -52,7 +52,7 @@ def geolocate(conn, lat, lon) -> dict:
         d = haversine_m(lat, lon, p["lat"], p["lon"])
         if best_d is None or d < best_d:
             best, best_d = p, d
-    if best is not None and best_d <= 50000:
+    if best is not None and best_d is not None and best_d <= 50000:
         out["nearest_place"] = best["name"]
         out["nearest_place_m"] = round(best_d)
     return out
@@ -300,7 +300,7 @@ def make_handler(conn, token: str | None = None):
     from urllib.parse import parse_qs, urlparse
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a):
+        def log_message(self, format, *args):
             pass
 
         def _supplied_token(self):

@@ -68,7 +68,7 @@ def _matrix(exs):
 
 def fit(conn, exs=None) -> dict:
     exs = examples(conn) if exs is None else exs
-    report = {"answers": len(exs), "positives": int(sum(lbl for _, lbl in exs)), "min_answers": MIN_ANSWERS}
+    report: dict = {"answers": len(exs), "positives": int(sum(lbl for _, lbl in exs)), "min_answers": MIN_ANSWERS}
     if len(exs) < MIN_ANSWERS or report["positives"] in (0, len(exs)):
         report["status"] = "insufficient"
         report["note"] = (f"need {max(0, MIN_ANSWERS - len(exs))} more owner answers (with both confirmations "

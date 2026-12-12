@@ -49,11 +49,13 @@ class QueueTests(unittest.TestCase):
         _place(c, 1, "Synthetic Grill")
         _place(c, 2, "Synthetic Noodles")
         _visit(c, 1, photos=8)                # close call between two places: most uncertain
-        _cand(c, 1, 1, 40); _cand(c, 1, 2, 45)
+        _cand(c, 1, 1, 40)
+        _cand(c, 1, 2, 45)
         _visit(c, 2, photos=1)                # one far candidate, one photo
         _cand(c, 2, 2, 280)
         _visit(c, 3, photos=3)                # sign-confirmed: strong, no question
-        _cand(c, 3, 1, 30); _cand(c, 3, 1, 30, "signage-text")
+        _cand(c, 3, 1, 30)
+        _cand(c, 3, 1, 30, "signage-text")
         _visit(c, 4, photos=2, food=False, text="SYNTH TEA HOUSE")  # sign read, no place matched
         _visit(c, 5, photos=2)                # food, nothing nearby
         c.commit()

@@ -83,7 +83,7 @@ def normalize_labels(parsed: dict) -> dict:
 def _extract_json(content: str) -> dict:
     start, end = content.find("{"), content.rfind("}")
     if start < 0 or end <= start:
-        raise ValueError(f"no JSON object in model output: {content[:120]!r}")
+        raise ValueError("no JSON object in model output")
     return json.loads(content[start : end + 1])
 
 
@@ -141,17 +141,17 @@ def classify_all(conn, workers: int = 4, *, pending=None) -> dict:
             return r["id"], None, f"{type(e).__name__}: {e}", lost
 
     done, failed = 0, 0
+    from .decision import client, classify_photo
+
     context = nullcontext()
     if rows and target.provider == "shisa-de":
-        from .decision import client, classify_photo
-
         context = client(target)
     with context as decision, ThreadPoolExecutor(max_workers=workers) as ex:
         read = classify_one if decision is None else lambda path: classify_photo(decision, path, target)
         for offset in range(0, len(rows), workers):
             unavailable = False
             for media_id, result, err, lost in ex.map(work, rows[offset:offset + workers]):
-                if err is not None:
+                if err is not None or result is None:
                     failed += 1
                     unavailable |= lost
                     print(f"media {media_id} failed: {err}", flush=True)

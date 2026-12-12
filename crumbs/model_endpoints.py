@@ -101,7 +101,7 @@ def _json_request(target, suffix, timeout, body=None):
     req = urllib.request.Request(target.base_url + suffix,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers=headers)
-    handlers = [_NoRedirect()]
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
     if target.local:
         handlers.append(urllib.request.ProxyHandler({}))
     send = urllib.request.build_opener(*handlers).open

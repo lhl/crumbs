@@ -102,13 +102,17 @@ def candidate_features(conn, v, track, ts_list) -> tuple[dict, dict]:
 def score(f: dict, w: dict) -> tuple[float, list[str]]:
     s, why = 0.0, []
     if f["signage"]:
-        s += w["signage"]; why.append(f"signage-text name match (+{w['signage']:.0f})")
+        s += w["signage"]
+        why.append(f"signage-text name match (+{w['signage']:.0f})")
     if f["gps"]:
-        pts = w["gps"] * f["gps"]; s += pts; why.append(f"gps {f['gps_m']:.0f} m (+{pts:.0f})")
+        pts = w["gps"] * f["gps"]
+        s += pts
+        why.append(f"gps {f['gps_m']:.0f} m (+{pts:.0f})")
     for k, label in (("stay_overlap", "dwell stay overlap"), ("stay_near", "dwell stay near"),
                      ("track", "track present <=250 m"), ("food", "food photo in visit")):
         if f[k]:
-            s += w[k]; why.append(f"{label} (+{w[k]:.0f})")
+            s += w[k]
+            why.append(f"{label} (+{w[k]:.0f})")
     return s, why
 
 
@@ -242,7 +246,7 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
             (a["visit_id"], a["question"], a["kind"], a["priority"], a["place_id"], a["media_id"], a["subject"],
              a.get("checkin_id"), ALGO))
     conn.commit()
-    out = {k: stats[k] for k in ("visits", "candidate-strong", "candidate-weak", "unknown")}
+    out: dict = {k: stats[k] for k in ("visits", "candidate-strong", "candidate-weak", "unknown")}
     out.update(checkins=links, questions_eligible=len(asks), questions_open=len(chosen),
                eligible_by_kind=dict(Counter(a["kind"] for a in asks)),
                open_by_kind=dict(Counter(a["kind"] for a in chosen)))

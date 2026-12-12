@@ -15,10 +15,11 @@ from .places import AMENITIES, cell_key, cell_of
 def osm_rows(path):
     """Match Overpass' node and way IDs and approximate ways by their box center."""
     import osmium
+    from osmium.osm import Node, Way
 
     food = set(AMENITIES.split("|"))
     for obj in osmium.FileProcessor(str(path)).with_locations():
-        if not (obj.is_node() or obj.is_way()) or "name" not in obj.tags:
+        if not isinstance(obj, (Node, Way)) or "name" not in obj.tags:
             continue
         if obj.tags.get("amenity") in food:
             sector, kind = "food", obj.tags["amenity"]
@@ -26,7 +27,7 @@ def osm_rows(path):
             sector, kind = "lodging", obj.tags["tourism"]
         else:
             continue
-        if obj.is_node():
+        if isinstance(obj, Node):
             if not obj.location.valid():
                 continue
             lat, lon, feature = obj.location.lat, obj.location.lon, "node"

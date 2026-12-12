@@ -273,7 +273,7 @@ class Tools:
                 vids.append(v["id"])
         return self._keep([visit_card(self.conn, v, self.ex) for v in vids])
 
-    def call(self, name, args):
+    def call(self, name, args) -> dict:
         fn = getattr(self, name, None) if name in {"search_dishes", "food_visits_in_city", "visits_at_place",
                                                   "visit_details", "visits_near_me", "find_photos",
                                                   "day_timeline", "similar_photos", "look_at_photos"} else None
@@ -333,24 +333,24 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None) 
     t0 = time.time()
     tools = Tools(conn, lat, lon, vision=vision)
     specs = _tool_specs(lat is not None)
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
+    messages: list[dict] = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
     trace, text, error = [], "", None
 
     looked = False  # set once a look_at_photos call has returned observations
 
     def ask_model(choice):
-        for attempt in (1, 2):  # one retry: llama.cpp occasionally 500s on a turn
-            try:
-                if choice == "none":  # answer-only turn: offer no tools at all
-                    nudge = "Answer now from the tool results above."
-                    if looked:
-                        nudge += " Lead with the name the closer look reads, citing that moment's [p<photo_id>]."
-                    return chat(messages + [{"role": "user", "content": nudge}],
-                                [], tool_choice="none")
-                return chat(messages, specs, tool_choice=choice)
-            except urllib.error.HTTPError:
-                if attempt == 2:
-                    raise
+        if choice == "none":
+            nudge = "Answer now from the tool results above."
+            if looked:
+                nudge += " Lead with the name the closer look reads, citing that moment's [p<photo_id>]."
+            prompt, available = messages + [{"role": "user", "content": nudge}], []
+        else:
+            prompt, available = messages, specs
+        try:
+            return chat(prompt, available, tool_choice=choice)
+        except urllib.error.HTTPError:
+            # Retry once. The local model server occasionally fails a turn.
+            return chat(prompt, available, tool_choice=choice)
 
     try:
         for rnd in range(MAX_ROUNDS + 1):

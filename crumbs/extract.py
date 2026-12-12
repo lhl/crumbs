@@ -92,7 +92,8 @@ def extract_one(image_path) -> dict:
             {"type": "image_url", "image_url": {"url": model_image(image_path, target)}},
             {"type": "text", "text": PROMPT},
         ]}], 1100, SCHEMA)
-    for attempt in range(2):
+    retried = False
+    while True:
         resp = model_endpoints.chat(target, body, timeout=900)
         choice = resp["choices"][0]
         content = choice["message"]["content"] or ""
@@ -104,8 +105,9 @@ def extract_one(image_path) -> dict:
                 raise ValueError("no complete JSON in extraction output")
             parsed = validate_extraction(json.loads(content[start:end + 1]))
         except ValueError:
-            if attempt:
+            if retried:
                 raise
+            retried = True
             # Text-heavy evidence can exceed the ordinary read budget. Retry
             # once with more space, never promote a recovered prefix to evidence.
             body["max_tokens"] = 4096
@@ -135,7 +137,7 @@ def extract_all(conn, workers: int = 4, *, pending=None) -> dict:
         for offset in range(0, len(targets), workers):
             unavailable = False
             for media_id, result, error, lost_server in pool.map(work, targets[offset:offset + workers]):
-                if error is not None:
+                if error is not None or result is None:
                     failed += 1
                     unavailable |= lost_server
                     print(f"media {media_id} failed: {error}", flush=True)

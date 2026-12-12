@@ -85,7 +85,7 @@ def match_photos(conn) -> dict:
             near = places_within(conn, r["gps_lat"], r["gps_lon"], MATCH_RADIUS_M)
             for name in read:
                 scored = [(best_name(name, place_names(p)), p) for p in near]
-                scored = [((s, which), p) for (s, which), p in scored if s >= MATCH_MIN]
+                scored = [((s, which), p) for (s, which), p in scored if which is not None and s >= MATCH_MIN]
                 scored = [((s, which), p) for (s, which), p in scored
                           if not ((w := matched_words(name, which)) and _is_locality(w, near))]
                 if not scored:

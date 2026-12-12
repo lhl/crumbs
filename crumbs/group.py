@@ -146,6 +146,7 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
 
     def note(day: str, lat, lon):
         h = homes.at(day)
+        assert h is not None  # Empty home indexes return before trip assembly.
         seen_days.add(day)
         far[day] = max(far[day], haversine_m(h["lat"], h["lon"], lat, lon) / 1000.0)
 
@@ -175,6 +176,7 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
         span = [(date.fromisoformat(first) + timedelta(days=i)).isoformat()
                 for i in range((date.fromisoformat(last) - date.fromisoformat(first)).days + 1)]
         h = homes.at(first)
+        assert h is not None
         cand = [v for d in span for v in by_day.get(d, [])]
         away = [v for v in cand if v["lat"] is not None
                 and haversine_m(h["lat"], h["lon"], v["lat"], v["lon"]) / 1000.0 > home.AWAY_KM]

@@ -42,7 +42,7 @@ def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
     moments, cur, last = [], None, None
     for mid, ts in rows:
         t = _minutes(ts)
-        if cur is None or t - last > MOMENT_GAP_MIN:
+        if cur is None or last is None or t - last > MOMENT_GAP_MIN:
             cur = {"visit_id": visit_id, "date": ts[:10], "start": ts[11:16], "end": ts[11:16],
                    "media": [], "food": [], "names": [], "texts": [], "dishes": []}
             moments.append(cur)

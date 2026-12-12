@@ -81,7 +81,7 @@ def detect_periods(obs) -> list[dict]:
             n3 = sum(counts.get((c[0] + i, c[1] + j), 0) for i in (-1, 0, 1) for j in (-1, 0, 1))
             if n3 > best_n or (n3 == best_n and best is not None and counts[c] > counts[best]):
                 best, best_n = c, n3
-        if best_n < MIN_NIGHTS:
+        if best is None or best_n < MIN_NIGHTS:
             continue
         pts = [p for n, c in night_cell.items() if n.strftime("%Y-%m") == m
                and abs(c[0] - best[0]) <= 1 and abs(c[1] - best[1]) <= 1 for p in points[(n, c)]]

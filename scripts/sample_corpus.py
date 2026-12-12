@@ -58,7 +58,7 @@ def main():
         )
         exif = exif_for(files)
 
-        def sort_key(f):
+        def sort_key(f, exif=exif):
             r = exif.get(str(f), {})
             return r.get("DateTimeOriginal") or r.get("CreateDate") or r.get("FileModifyDate") or f.name
 

@@ -287,9 +287,11 @@ def _dish_search(conn, terms, area, window, ex):
         hit_terms, score = set(), 0
         for t in terms:
             if t in dish_text:
-                hit_terms.add(t); score += 2
+                hit_terms.add(t)
+                score += 2
             elif t in text:
-                hit_terms.add(t); score += 1
+                hit_terms.add(t)
+                score += 1
         if len(terms) > 1 and hit_terms == set(terms):
             score += 4 * len(terms)  # the whole phrase in one photo beats terms spread over a visit
         if hit_terms:

@@ -9,7 +9,6 @@ it need a fresher sync first?
 """
 
 import json
-from pathlib import Path
 
 from . import config
 

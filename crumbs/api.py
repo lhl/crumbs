@@ -99,7 +99,7 @@ def make_handler(conn):
     map_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a):
+        def log_message(self, format, *args):
             pass
 
         def _cors(self):

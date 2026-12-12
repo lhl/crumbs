@@ -34,7 +34,7 @@ def _norm_exif(ts) -> str | None:
     return ts[:10].replace(":", "-") + ts[10:]
 
 
-def _valid(y, mo, d, h=0, mi=0, s=0) -> datetime | None:
+def _valid(y: str, mo: str, d: str, h: str = "0", mi: str = "0", s: str = "0") -> datetime | None:
     try:
         t = datetime(int(y), int(mo), int(d), int(h), int(mi), int(s))
     except ValueError:

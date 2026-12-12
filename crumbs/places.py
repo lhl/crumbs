@@ -195,7 +195,7 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
 
 # -- offline candidates ---------------------------------------------------------
 
-def places_within(conn, lat: float, lon: float, radius_m: float, kind: str = None) -> list[dict]:
+def places_within(conn, lat: float, lon: float, radius_m: float, kind: str | None = None) -> list[dict]:
     dlat, dlon = angular_radius(lat, radius_m)
     west, east = lon - dlon, lon + dlon
     spans = [(west, east)]
@@ -256,7 +256,7 @@ def _gps_candidates(conn, radius_m: int) -> dict:
     return stats
 
 
-def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str = None) -> list[dict]:
+def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str | None = None) -> list[dict]:
     return places_within(conn, lat, lon, radius_m, kind)
 
 

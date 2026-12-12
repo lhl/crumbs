@@ -90,7 +90,7 @@ class PipelineTests(unittest.TestCase):
     def test_repeated_invalid_output_remains_a_failure(self):
         raw = json.dumps({"choices": [{"message": {"content": '{"visible_text": "unfinished'},
                                       "finish_reason": "length"}]}).encode()
-        with patch.object(model_endpoints.urllib.request.OpenerDirector, "open", side_effect=lambda *a, **k: io.BytesIO(raw)) as send:
+        with patch.object(model_endpoints.urllib.request.OpenerDirector, "open", side_effect=lambda *a, raw=raw, **k: io.BytesIO(raw)) as send:
             with self.assertRaisesRegex(ValueError, "token budget"):
                 extract.extract_one(self.analysis / "hash1.jpg")
         self.assertEqual(send.call_count, 2)
@@ -145,7 +145,7 @@ class PipelineTests(unittest.TestCase):
             raw = json.dumps({"choices": [{"message": {"content": json.dumps(parsed)},
                                            "finish_reason": reason}]}).encode()
             with self.subTest(parsed=parsed, reason=reason), patch.object(
-                    model_endpoints.urllib.request.OpenerDirector, "open", side_effect=lambda *a, **k: io.BytesIO(raw)):
+                    model_endpoints.urllib.request.OpenerDirector, "open", side_effect=lambda *a, raw=raw, **k: io.BytesIO(raw)):
                 with self.assertRaises(ValueError):
                     classify.classify_one(self.analysis / "hash1.jpg")
 

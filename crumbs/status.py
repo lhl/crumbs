@@ -47,7 +47,7 @@ def probe_glimmer(base_url: str | None = None, timeout: float = TIMEOUT_S) -> di
     try:
         _, models = _get(base + "/v1/models", timeout)
         ids = [m.get("id") for m in models.get("data", []) if isinstance(m, dict) and m.get("id")]
-        if ids:
+        if ids and isinstance(ids[0], str):
             out["model"] = ids[0].rsplit("/", 1)[-1]
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError):
         pass  # ready but no model list: still usable

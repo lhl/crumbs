@@ -723,6 +723,8 @@ def main(root):
                  "VALUES(1,9,55,'gps',16,'synthetic')")
     place_links.build(conn)
     with conn:
+        read_run = conn.execute("INSERT INTO runs(stage,created_by,status) VALUES ('extract','test','ok')").lastrowid
+        conn.execute("UPDATE extractions SET created_by='extract-v1-long',run_id=? WHERE media_id=1", (read_run,))
         analysis = dict.fromkeys(descriptions.Description.model_fields)
         analysis.update(caption="Grilled fish on a blue plate.", subjects=["food"], serving="plated",
                         dishes_visible=["fish"], privacy_cues=["people"])
@@ -811,6 +813,8 @@ def main(root):
         page.locator(".history-tile").click()
         page.get_by_text("See evidence", exact=True).click()
         expect(page.locator(".evidence-row")).to_contain_text("grilled fish")
+        expect(page.locator(".evidence-row")).to_contain_text(f"extract-v1-long · run #{read_run}")
+        expect(page.locator(".evidence-row")).to_contain_text("Classification · muse-glimmer-30b · synthetic")
         expect(page.locator(".evidence-row")).to_contain_text("UTC+09:00 · Recorded camera offset")
         expect(page.locator(".meal-hint")).to_contain_text("Possible lunch · local time and visible dishes")
         clue = page.locator(".directory-clue")

@@ -115,7 +115,8 @@ def classify_one(image_path: Path, *, target=None) -> dict:
             not all(isinstance(item, str) for item in parsed["evidence_types"]) or
             parsed["confidence"] not in SCHEMA["properties"]["confidence"]["enum"]):
         raise ValueError("invalid classification fields")
-    return {"parsed": normalize_labels(parsed), "raw": resp, "content": content}
+    return {"parsed": normalize_labels(parsed), "raw": resp, "content": content,
+            "created_by": "classify-v1-long" if budget > 8192 else "classify-v1"}
 
 
 def classification_targets(conn, *, target=None, labeled_only=False, cue=None):
@@ -158,12 +159,13 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cu
     def save(media_id, result):
         with conn:
             conn.execute(
-                "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json, created_by, run_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (media_id, model, checkpoint, role,
                  json.dumps(result["parsed"], ensure_ascii=False),
                  json.dumps({"content_text": result.get("content", ""),
-                             "timings": result["raw"].get("timings", {})}, ensure_ascii=False)),
+                             "timings": result["raw"].get("timings", {})}, ensure_ascii=False),
+                 result.get("created_by"), run.id if run is not None else None),
             )
 
     with ExitStack() as stack:

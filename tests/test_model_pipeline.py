@@ -113,6 +113,7 @@ class PipelineTests(unittest.TestCase):
         with patch.object(model_endpoints.urllib.request.OpenerDirector, "open", side_effect=response):
             result = extract.extract_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"], EVIDENCE)
+        self.assertEqual(result["created_by"], "extract-v1-long")
         self.assertEqual([r["max_tokens"] for r in requests], [1100, 4096])
         self.assertEqual(requests[1]["temperature"], 0.2)
 
@@ -229,6 +230,7 @@ class PipelineTests(unittest.TestCase):
         with patch.object(model_endpoints.urllib.request.OpenerDirector, "open", side_effect=response):
             result = classify.classify_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"]["category"], "food")
+        self.assertEqual(result["created_by"], "classify-v1-long")
         self.assertEqual([b["max_tokens"] for b in bodies], [8192, 32768])
 
     def test_classification_rejects_truncated_and_malformed_outputs(self):

@@ -146,8 +146,10 @@ def _inspect(conn, vid, ex):
                SELECT m.id,m.captured_local,m.gps_lat,m.gps_lon,t.offset_min,t.tz_source,
                       m.captured_precision AS precision,m.captured_at_source AS time_source,
                       c.model AS classifier,c.checkpoint AS triage,
+                      c.created_by AS classification_method,c.run_id AS classification_run,
                       json_extract(c.labels_json,'$.category') AS category,
-                      e.model AS reader,e.checkpoint AS extraction
+                      e.model AS reader,e.checkpoint AS extraction,
+                      e.created_by AS extraction_method,e.run_id AS extraction_run
                FROM visit_media vm JOIN media_items m ON m.id=vm.media_id
                LEFT JOIN visit_times t ON t.media_id=m.id
                LEFT JOIN current_classification c ON c.media_id=m.id

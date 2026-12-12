@@ -69,6 +69,9 @@ class ModelRoleTests(TestCase):
             self.assertEqual([r[0] for r in c.execute(f"SELECT role FROM {table} ORDER BY id")],
                              ["comparator", "production", "production", "production", "comparator", "comparator"])
             self.assertEqual(dict(c.execute(f"SELECT media_id,id FROM {view}")), {1: 4, 2: 2, 3: 3})
+            self.assertEqual(c.execute(f"SELECT count(*) FROM {table} WHERE created_by IS NULL AND run_id IS NULL")
+                             .fetchone()[0], 6)
+        self.assertIsNone(c.execute("PRAGMA foreign_key_check").fetchone())
 
     def test_same_model_checkpoint_keeps_distinct_roles_and_does_not_stale_pipeline(self):
         c = self.c

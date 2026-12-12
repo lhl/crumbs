@@ -174,6 +174,14 @@ class BatchTests(TestCase):
         for table in ("classifications", "extractions"):
             self.assertEqual(tuple(c.execute(f"SELECT count(*), min(model), max(checkpoint) FROM {table}").fetchone()),
                              (8, "shared", "shared"))
+            stage = "classify" if table == "classifications" else "extract"
+            result = c.execute(f"""SELECT r.stage,m.created_by,count(*)
+                                   FROM {table} m JOIN runs r ON r.id=m.run_id
+                                   GROUP BY r.stage,m.created_by""").fetchall()
+            self.assertEqual([tuple(row) for row in result], [(stage, stage + "-v1", 8)])
+        # Partial results still point to the interrupted batch after a successful resume.
+        self.assertEqual({r[0] for r in c.execute("SELECT r.status FROM classifications m JOIN runs r ON r.id=m.run_id")},
+                         {"failed", "ok"})
 
     def test_only_additional_targets_get_replica_card(self):
         primary = model_endpoints.Endpoint("http://localhost/v1", "shared", "openai")

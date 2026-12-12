@@ -86,4 +86,4 @@ def classify_photo(decision, path, target):
         raise ValueError("invalid decision model output")
     # Image probabilities are not calibrated; don't present them as high confidence.
     labels = {"category": category, "evidence_types": evidence, "confidence": "low", **_scores(result)}
-    return {"parsed": labels, "raw": {}, "content": ""}
+    return {"parsed": labels, "raw": {}, "content": "", "created_by": "classify-shisa-de-v1"}

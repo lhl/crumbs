@@ -24,6 +24,8 @@ Groups span at most 60 seconds with a known clock offset. All pairs must have DI
 
 On any stop, choose **See evidence** to find the review form. If there is no question, choose **Review this stop** to add one, even for a strong suggestion or an unnamed stop. The question stays available in **Review places** until answered or skipped. Confirm, reject, choose another listing, type a name or skip. Your answer takes precedence in the title. The map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
+Each photo lists the models and checkpoints behind its classification and text extraction. New batches also show the reader version and run number. The `-long` suffix marks a successful retry with a larger output budget. `classify-shisa-de-v1` uses the typed decision API. Older records keep only the details recorded at the time. Use `crumbs runs --limit 50` in the same archive to inspect recent batches. A saved reading can come from a batch that later failed on another photo.
+
 For a stop with [ambiguous check-ins](foursquare.md#explain-unlinked-photo-overlaps), compare the observation times and distances. **Confirm this check-in** links the selected version to these photos and uses its place name. This decision adds no directory ranking label.
 
 ## Calibrate place rankings

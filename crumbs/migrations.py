@@ -1116,6 +1116,13 @@ def m60_recurring_text(conn):
     _track_revisions(conn, "recurring_text_vectors")
 
 
+def m61_photo_readers(conn):
+    """Older rows identify their checkpoint only. Do not infer runs from timestamps."""
+    for table in ("classifications", "extractions"):
+        _add_column(conn, table, "created_by", "TEXT")
+        _add_column(conn, table, "run_id", "INTEGER REFERENCES runs(id)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1176,6 +1183,7 @@ MIGRATIONS = [
     (58, "project owner check-in choices separately from inferred associations", m58_checkin_decisions),
     (59, "local vectors for active dish and caption readings", m59_photo_text),
     (60, "query encodings of recurring photo text", m60_recurring_text),
+    (61, "photo reader versions and originating runs", m61_photo_readers),
 ]
 
 

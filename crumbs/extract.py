@@ -112,7 +112,8 @@ def extract_one(image_path, *, target=None) -> dict:
             body["max_tokens"] = 4096
             body["temperature"] = 0.2
             continue
-        return {"parsed": parsed, "content": content, "timings": resp.get("timings", {})}
+        return {"parsed": parsed, "content": content, "timings": resp.get("timings", {}),
+                "created_by": "extract-v1-long" if retried else "extract-v1"}
 
 
 def verify(conn, *, reread=False) -> dict:
@@ -163,10 +164,11 @@ def extract_all(conn, workers: int = 4, *, pending=None, run=None, expected=None
                 """, (media_id, before["content_hash"], before["reading"], before["data_json"])).fetchone():
                     raise ValueError("The photo or reading changed. Run verify-extractions again.")
             conn.execute(
-                "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text, created_by, run_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (media_id, servers[0].storage_model, servers[0].checkpoint,
-                 json.dumps(result["parsed"], ensure_ascii=False), result["content"]),
+                 json.dumps(result["parsed"], ensure_ascii=False), result["content"],
+                 result.get("created_by"), run.id if run is not None else None),
             )
 
     readers = [partial(extract_one, target=server) for server in servers]

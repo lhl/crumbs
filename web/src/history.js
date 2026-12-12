@@ -21,6 +21,11 @@ const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const dateRange = (a, b) => a === b ? a : `${a} – ${b}`;
 const time = (stamp) => stamp?.slice(11, 16) || '';
 
+function modelSource(label, model, checkpoint, method, run) {
+  if (!model) return '';
+  return [label, model, checkpoint, method, run ? `run #${run}` : null].filter(Boolean).join(' · ');
+}
+
 export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, showPhoto, onTripName }) {
   const panel = get('history');
   const toggle = get('btn-history');
@@ -297,8 +302,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         ${(p.directory || []).map(directoryClue).join('')}
         ${descriptionMarkup(p.description, esc)}
         ${p.text ? `<details><summary>Visible text</summary><p>${esc(p.text)}</p></details>` : ''}
-        <small>${p.classifier ? `Classification · ${esc(p.classifier)} · ${esc(p.triage)}` : ''}</small>
-        <small>${p.reader ? `Extraction · ${esc(p.reader)} · ${esc(p.extraction)}` : ''}</small></div>`;
+        <small>${esc(modelSource('Classification', p.classifier, p.triage, p.classification_method, p.classification_run))}</small>
+        <small>${esc(modelSource('Extraction', p.reader, p.extraction, p.extraction_method, p.extraction_run))}</small></div>`;
       row.querySelector('button').onclick = () => showPhotos(stop, i);
       box.append(row);
       setImg(row.querySelector('img'), p.id, 'thumb');

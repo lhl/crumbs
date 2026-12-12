@@ -97,6 +97,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(sdk.classify.call_count, 1)
         self.assertFalse(sdk.classify.call_args.kwargs["calibrated"])
         self.assertEqual(output["parsed"]["confidence"], "low")
+        self.assertEqual(output["created_by"], "classify-shisa-de-v1")
         self.assertEqual(output["parsed"]["category_probs"], dist)
         self.assertEqual(output["parsed"]["evidence_probs"]["menu"], .01)
         self.assertNotIn("omit-this", json.dumps(output))

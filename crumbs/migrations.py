@@ -595,6 +595,22 @@ def m31_original_locations(conn):
         PRIMARY KEY(media_id, source_path))""")
 
 
+def m32_visit_bounds(conn):
+    """Index visits with complete centers and keep the bounds in the same transaction."""
+    conn.execute("CREATE VIRTUAL TABLE visit_bounds USING rtree(id,south,north,west,east)")
+    conn.execute("""INSERT INTO visit_bounds SELECT id,center_lat,center_lat,center_lon,center_lon
+                    FROM visits WHERE center_lat IS NOT NULL AND center_lon IS NOT NULL""")
+    for event, clause, key in (("add", "INSERT", "NEW"), ("move", "UPDATE OF id,center_lat,center_lon", "OLD")):
+        conn.execute(f"""CREATE TRIGGER visit_bounds_{event} AFTER {clause} ON visits BEGIN
+            DELETE FROM visit_bounds WHERE id={key}.id;
+            INSERT INTO visit_bounds SELECT NEW.id,NEW.center_lat,NEW.center_lat,NEW.center_lon,NEW.center_lon
+                WHERE NEW.center_lat IS NOT NULL AND NEW.center_lon IS NOT NULL;
+        END""")
+    conn.execute("""CREATE TRIGGER visit_bounds_remove AFTER DELETE ON visits BEGIN
+        DELETE FROM visit_bounds WHERE id=OLD.id;
+    END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -626,6 +642,7 @@ MIGRATIONS = [
     (29, "approximate trip areas from stops and local nights", m29_trip_segments),
     (30, "current source events by recorded date", m30_source_events),
     (31, "verified alternate paths for photo originals", m31_original_locations),
+    (32, "visit radius lookup index", m32_visit_bounds),
 ]
 
 

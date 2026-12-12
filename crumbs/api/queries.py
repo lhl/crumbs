@@ -4,7 +4,7 @@ import json
 import threading
 
 from .. import current
-from ..geo import haversine_m
+from ..geo import visits_within
 from ..places import nearby as places_nearby, search_name
 
 
@@ -191,13 +191,10 @@ def anchor(conn, name, lat, lon, frm, to, radius, tier):
         lat, lon = coordinates(lat, lon)
         anchor = {"name": "coordinate anchor", "lat": lat, "lon": lon}
     visits, total = [], 0
-    for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL ORDER BY started_at"):
+    for d, v in visits_within(conn, lat, lon, radius):
         if not v["started_at"] or not v["ended_at"]:
             continue
         if not (frm <= v["started_at"][:10] and v["ended_at"][:10] <= to):
-            continue
-        d = haversine_m(lat, lon, v["center_lat"], v["center_lon"])
-        if d > radius:
             continue
         total += 1
         if tier == 0:

@@ -32,7 +32,7 @@ import json
 import re
 
 from . import areas, checkins, names, owner_questions
-from .places import haversine_m
+from .geo import haversine_m, visits_within
 
 MONTHS = {m: i + 1 for i, m in enumerate(
     ["january", "february", "march", "april", "may", "june", "july",
@@ -400,16 +400,12 @@ def ask(conn, question: str, lat=None, lon=None) -> dict:
         return local[0]
     q = " " + question.lower().strip() + " "
     # Family C: last time I was here (needs the owner's current location)
-    if ("last time" in q or "was here" in q or "near me" in q) and lat is not None:
-        rows = []
-        for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL ORDER BY started_at DESC"):
-            if haversine_m(lat, lon, v["center_lat"], v["center_lon"]) <= 1000:
-                rows.append(v["id"])
-                if len(rows) >= 5:
-                    break
+    if ("last time" in q or "was here" in q or "near me" in q) and lat is not None and lon is not None:
+        rows = [v["id"] for _, v in visits_within(conn, lat, lon, 1000, newest=True)[:5]]
         if not rows:
             return _unknown("No past visits found within 1 km of your current location.")
-        return _answer("Your past visits near here:", [visit_card(conn, vid) for vid in rows])
+        ex = _latest_extractions(conn, rows)
+        return _answer("Your past visits near here:", [visit_card(conn, vid, ex) for vid in rows])
 
     window = _window_from_query(q)
     try:

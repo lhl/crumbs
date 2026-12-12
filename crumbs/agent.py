@@ -23,6 +23,7 @@ Design:
   response says so; nothing is faked.
 """
 
+from functools import cached_property
 import json
 import re
 import time
@@ -34,7 +35,7 @@ from . import areas, config, model_endpoints, owner_questions
 from .ask import (_dish_search, _latest_extractions, _terms, ask as parse_ask,
                   food_visit_cards, venue_cards, visit_card)
 from .moments import day_visits, find_photos, moment_card, moment_line, visit_moments
-from .places import haversine_m
+from .geo import visits_within
 
 MAX_ROUNDS = 5
 MAX_CARDS = 6
@@ -120,9 +121,12 @@ class Tools:
     def __init__(self, conn, lat=None, lon=None, vision=None):
         self.conn, self.lat, self.lon = conn, lat, lon
         self.vision = vision or _vision
-        self.ex = _latest_extractions(conn)
         self.cards = {}  # visit_id -> full card, everything any tool returned
         self.photos = set()  # photo ids any tool returned (citable as [p<id>])
+
+    @cached_property
+    def ex(self):
+        return _latest_extractions(self.conn)
 
     def _keep(self, cards):
         for c in cards[:MAX_CARDS]:
@@ -269,13 +273,12 @@ class Tools:
                         "small print."}
 
     def visits_near_me(self):
-        if self.lat is None:
+        if self.lat is None or self.lon is None:
             return {"error": "current location unknown"}
-        vids = []
-        for v in self.conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL ORDER BY started_at DESC"):
-            if haversine_m(self.lat, self.lon, v["center_lat"], v["center_lon"]) <= 1000:
-                vids.append(v["id"])
-        return self._keep([visit_card(self.conn, v, self.ex) for v in vids])
+        nearby = visits_within(self.conn, self.lat, self.lon, 1000, newest=True)
+        vids = [v["id"] for _, v in nearby[:MAX_CARDS]]
+        ex = _latest_extractions(self.conn, vids)
+        return self._keep([visit_card(self.conn, v, ex) for v in vids]) | {"total_found": len(nearby)}
 
     def call(self, name, args) -> dict:
         fn = getattr(self, name, None) if name in {"search_dishes", "food_visits_in_city", "visits_at_place",

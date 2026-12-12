@@ -29,7 +29,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from .geo import angular_radius, cell as grid_cell, haversine_m
+from .geo import angular_radius, cell as grid_cell, haversine_m, windows
 from .names import alternate_names
 
 # Public Overpass instances rate-limit and 504 under load; rotate + retry.
@@ -180,22 +180,12 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
 
 def _within(conn, lat, lon, radius_m, kind=None, *, minimal=False):
     """Use disjoint index windows, then the exact spherical distance."""
-    dlat, dlon = angular_radius(lat, radius_m)
-    west, east = lon - dlon, lon + dlon
-    if dlon >= 180:
-        spans = [(-180, 180)]
-    elif west < -180:
-        spans = [(-180, east), (west + 360, 180)]
-    elif east > 180:
-        spans = [(west, 180), (-180, east - 360)]
-    else:
-        spans = [(west, east)]
     fields = "p.id,p.name,p.lat,p.lon" if minimal else "p.*"
-    for left, right in spans:
+    for bounds in windows(lat, lon, radius_m):
         for r in conn.execute(
                 f"""SELECT {fields} FROM place_bounds b JOIN places p ON p.id=b.id
                     WHERE b.north >= ? AND b.south <= ? AND b.east >= ? AND b.west <= ?""",
-                (lat - dlat, lat + dlat, left, right)):
+                bounds):
             if kind is not None and r["kind"] != kind:
                 continue
             d = haversine_m(lat, lon, r["lat"], r["lon"])

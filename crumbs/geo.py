@@ -44,6 +44,34 @@ def cell(lat: float, lon: float, deg: float = 0.01) -> tuple[int, int]:
     return math.floor(lat / deg), math.floor(lon / deg)
 
 
+def windows(lat, lon, radius_m):
+    """Disjoint R*Tree windows, including the opposite side of the date line."""
+    dlat, dlon = angular_radius(lat, radius_m)
+    west, east = lon - dlon, lon + dlon
+    if dlon >= 180:
+        spans = [(-180, 180)]
+    elif west <= -180:
+        spans = [(-180, east), (west + 360, 180)]
+    elif east >= 180:
+        spans = [(west, 180), (-180, east - 360)]
+    else:
+        spans = [(west, east)]
+    for left, right in spans:
+        yield lat - dlat, lat + dlat, left, right
+
+
+def visits_within(conn, lat, lon, radius_m, *, newest=False):
+    """Use the R*Tree for pruning only. Exact distance uses the stored center."""
+    found = []
+    for bounds in windows(lat, lon, radius_m):
+        for visit in conn.execute("""SELECT v.* FROM visit_bounds b JOIN visits v ON v.id=b.id
+                WHERE b.north>=? AND b.south<=? AND b.east>=? AND b.west<=?""", bounds):
+            distance = haversine_m(lat, lon, visit["center_lat"], visit["center_lon"])
+            if distance <= radius_m:
+                found.append((distance, visit))
+    return sorted(found, key=lambda hit: (hit[1]["started_at"] or "", hit[1]["id"]), reverse=newest)
+
+
 @lru_cache(maxsize=1)
 def _rg():
     try:

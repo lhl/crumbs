@@ -304,6 +304,19 @@ def create_app(conn) -> FastAPI:
             "Access-Control-Expose-Headers": "X-Crumbs-Crop-Source",
         })
 
+    @owner.get("/media/{id}/offset")
+    def photo_offset(id: Identifier):
+        from ..clock_review import read
+
+        try:
+            return read(conn, id)
+        except LookupError:
+            return error(404, "Photo unavailable.")
+
+    @owner.post("/media/{id}/offset")
+    def save_photo_offset(id: Identifier, item: contract.PhotoOffset):
+        return updates.edit_offset(conn, id, item)
+
     @owner.get("/media/{id}/similar")
     def similar(id: Identifier, limit: Positive = 12):
         try:

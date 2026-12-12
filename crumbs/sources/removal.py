@@ -24,7 +24,8 @@ OWNERS = {
 
 MEDIA_IDS = "(SELECT id FROM media_items WHERE import_id=?)"
 PHOTO_OUTPUTS = ("photo_place_matches", "photo_match_state", "extractions", "classifications",
-                 "photo_descriptions", "photo_documents", "embeddings", "tz_estimates", "photo_asset_keys")
+                 "photo_descriptions", "photo_documents", "embeddings", "tz_estimates", "photo_asset_keys",
+                 "photo_clock_edits")
 
 
 def _count(conn, relation, batch_id):
@@ -52,6 +53,10 @@ def _photos(conn, batch, effects, blockers):
         WHERE media_id IN {MEDIA_IDS}""", (i,)).fetchone()[0]
     if effects["labeled_photos"]:
         blockers.append("Saved photo labels depend on this import.")
+    effects["photo_offsets"] = _count(conn, f"""current_clock_edits WHERE offset_min IS NOT NULL
+        AND media_id IN {MEDIA_IDS}""", i)
+    if effects["photo_offsets"]:
+        blockers.append("Clear saved photo offsets before removing these photos.")
     effects["named_trips"] = _count(conn, f"""latest_trip_names t WHERE t.name IS NOT NULL AND EXISTS(
         SELECT 1 FROM json_each(t.media_ids_json) m WHERE m.value IN {MEDIA_IDS})""", i)
     if effects["named_trips"]:

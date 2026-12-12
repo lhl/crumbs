@@ -66,6 +66,12 @@ The day of a stop is the local date of its first photo. A night uses the previou
 
 With `grouped=1`, only groups that match in full are folded before pagination. `matched` counts all matching photos and `total` counts tiles. Each cover includes `burst.photos` and the minimum pairwise cosine in `burst.minimum`. By default `grouped=0`.
 
+### Photo offsets
+
+`GET /v1/media/{id}/offset` returns the local time, active offset and its source, the automatic estimate, any saved owner offset and an opaque key. Only photos with a time of day and no recorded offset accept a new value. `POST` to that path with the latest `key` and `offset_min` in minutes east of UTC, from −720 to +840. Send an explicit `null` to clear the saved value. A stale request returns 409.
+
+An owner offset applies only to this photo at this camera time. It never propagates to another photo. A newly recovered camera offset takes priority. `GET /v1/photos?scope=adjusted` finds all saved offsets, even if no longer active. Saving or clearing an offset also refreshes pending offline stages in one transaction. Stop and trip membership can change. Reload after saving. A photo batch cannot be withdrawn until its saved offsets are cleared.
+
 The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop, trip and segment IDs can change on regrouping.
 
 ## Source dates

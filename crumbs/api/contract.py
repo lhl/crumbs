@@ -56,6 +56,12 @@ class TripName(BaseModel):
     name: str | None = Field(max_length=160)
 
 
+class PhotoOffset(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    offset_min: int | None = Field(ge=-720, le=840)
+
+
 class BoundaryEdit(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     key: str = Field(pattern=r"^[0-9a-f]{64}$")

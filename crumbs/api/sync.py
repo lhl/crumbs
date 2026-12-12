@@ -2,7 +2,7 @@
 
 from threading import Lock
 
-from .. import foursquare, home_review, pipeline, stop_boundaries, trip_boundaries
+from .. import clock_review, foursquare, home_review, pipeline, stop_boundaries, trip_boundaries
 from ..sources import files
 from .guard import error
 
@@ -29,6 +29,9 @@ class ArchiveUpdates:
     def edit_stop(self, conn, item):
         return self._edit(lambda: stop_boundaries.change(conn, **item.model_dump()), "stop boundaries")
 
+    def edit_offset(self, conn, media_id, item):
+        return self._edit(lambda: clock_review.change(conn, media_id, **item.model_dump()), "the photo offset")
+
     def upload(self, conn, source, data, confirm):
         def read():
             try:
@@ -53,6 +56,8 @@ class ArchiveUpdates:
             return error(409, "Trips changed. Reopen Trips and check for pending stages in Status.")
         except stop_boundaries.StaleBoundary:
             return error(409, "Stops changed. Reopen History and check for pending stages in Status.")
+        except clock_review.StaleClock:
+            return error(409, "This offset cannot be applied. Reopen the photo to check its time.")
         except Exception:
             return error(503, f"Could not update {label}. Please try again.")
         finally:

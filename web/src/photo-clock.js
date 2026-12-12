@@ -21,6 +21,7 @@ export function clockEvidence(p, includeOffset = true) {
   if (p.offset_min == null) return prefix + 'UTC offset unknown';
   const zone = includeOffset ? utcOffset(p.offset_min) + ' · ' : '';
   if (p.tz_source === 'exif-offset') return prefix + zone + 'Recorded camera offset';
+  if (p.tz_source === 'owner') return prefix + zone + 'Owner-set offset';
   const method = methods[p.tz_source];
   return prefix + zone + (method ? 'Offset estimated from ' + method : 'Estimated offset');
 }

@@ -1010,6 +1010,26 @@ def m55_plan_stay_reviews(conn):
     _track_revisions(conn, "plan_stay_reviews")
 
 
+def m56_clock_edits(conn):
+    """Keep owner corrections distinct from both imported and estimated offsets."""
+    _script(conn, """
+    CREATE TABLE photo_clock_edits (
+        id INTEGER PRIMARY KEY, media_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+        captured_local TEXT NOT NULL,
+        offset_min INTEGER CHECK(offset_min BETWEEN -720 AND 840),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'user'
+    );
+    CREATE INDEX photo_clock_history ON photo_clock_edits(media_id,id);
+    CREATE VIEW current_clock_edits AS SELECT * FROM photo_clock_edits e
+        WHERE id=(SELECT max(i.id) FROM photo_clock_edits i WHERE i.media_id=e.media_id);
+    DROP VIEW moment_revision;
+    CREATE VIEW moment_revision AS SELECT sum(revision) AS rev FROM revisions WHERE dataset IN (
+        'media_items','tz_estimates','photo_clock_edits','visits','visit_media','moments','moment_media')
+    """)
+    _track_revisions(conn, "photo_clock_edits")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1065,6 +1085,7 @@ MIGRATIONS = [
     (53, "private Swarm check-in positions and precise times", m53_swarm_downloads),
     (54, "owner boundaries between photos", m54_stop_boundaries),
     (55, "owner judgments on exact lodging plans", m55_plan_stay_reviews),
+    (56, "owner photo UTC offsets", m56_clock_edits),
 ]
 
 

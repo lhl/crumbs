@@ -51,6 +51,39 @@ class SyncTests(TestCase):
         self.token.assert_not_called()
         self.fetch.assert_not_called()
 
+    def test_photo_offsets_require_owner_and_a_current_single_photo(self):
+        from test_time import _photo
+
+        with closing(db.connect(self.store)) as c:
+            c.execute("INSERT INTO source_imports(id,kind,scope,source_ref) VALUES (1,'photos','test','omit')")
+            _photo(c, 1, "2025-06-03 00:05:00", camera=None)
+            _photo(c, 2, "2025-06-03 00:06:00", camera=None)
+            c.commit()
+        path = "/v1/media/1/offset"
+        self.request(role="agent", status=403, path=path)
+        self.request(status=404, path="/v1/media/3/offset")
+        form = self.request(path=path)
+        self.assertTrue(form["editable"])
+        self.assertNotIn("content_hash", form)
+        answer = {"key": form["key"], "offset_min": 345}
+        self.request(answer, path=path, role="agent", status=403)
+        self.request(answer, path=path + "?tier=0", status=403)
+        self.request(answer, path="/v1/media/2/offset", status=409)
+        for bad in ({"key": form["key"]}, answer | {"offset_min": 901}, answer | {"offset_min": True},
+                    answer | {"offset_min": "0"}, answer | {"extra": "omit"}):
+            self.request(bad, path=path, status=400)
+        result = self.request(answer, path=path)
+        self.assertIn("group", result["completed"])
+        self.assertEqual(result["clock"]["utc"], "2025-06-02 18:20:00")
+        self.assertEqual(self.request(path=path)["source"], "owner")
+        self.request(answer, path=path, status=409)
+        selected, = self.request(path="/v1/photos?scope=adjusted")["items"]
+        self.assertTrue(selected["saved_offset"])
+        restored = self.request({"key": result["clock"]["key"], "offset_min": None}, path=path)
+        self.assertIsNone(restored["clock"]["utc"])
+        self.assertEqual(self.request(path="/v1/photos?scope=adjusted")["total"], 0)
+        self.fetch.assert_not_called()
+
     def test_planned_stay_answers_are_private_versioned_and_clearable_after_cancel(self):
         from test_plan_reviews import booking
 

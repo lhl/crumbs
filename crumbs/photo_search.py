@@ -6,12 +6,14 @@ import unicodedata
 from . import bursts, descriptions, embed, videos
 
 PAGE = 24
-SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated"}
+SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated", "adjusted"}
 SELECT = """
     SELECT m.id AS media_id,m.captured_local,m.captured_precision AS precision,
            m.captured_at_source AS time_source,
            (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
            (SELECT tz_source FROM current_media_time WHERE media_id=m.id) AS tz_source,
+           EXISTS(SELECT 1 FROM current_clock_edits u WHERE u.media_id=m.id
+                  AND u.offset_min IS NOT NULL) AS saved_offset,
            (SELECT min(visit_id) FROM visit_media WHERE media_id=m.id) AS visit_id,
            c.labels_json,e.data_json,d.data_json AS description
     FROM media_items m
@@ -109,6 +111,8 @@ def _index(conn, key):
             scopes.add("privacy")
         if row["visit_id"] is None:
             scopes.add("ungrouped")
+        if row["saved_offset"]:
+            scopes.add("adjusted")
         if "date" not in fields:
             scopes.add("undated")
         elif row["precision"] == "day":
@@ -116,7 +120,7 @@ def _index(conn, key):
         elif row["precision"] == "second":
             if row["offset_min"] is None:
                 scopes.add("no-offset")
-            elif row["tz_source"] != "exif-offset":
+            elif row["tz_source"] not in ("owner", "exif-offset"):
                 scopes.add("estimated")
         yield row["media_id"], scopes, folded("\n".join(fields.values()))
 
@@ -124,6 +128,7 @@ def _index(conn, key):
 def _photo(row):
     return {k: row[k] for k in ("media_id", "precision", "time_source", "visit_id")} | {
         "captured_local": _date(row),
+        "saved_offset": bool(row["saved_offset"]),
         "offset_min": row["offset_min"] if row["precision"] == "second" else None,
         "tz_source": row["tz_source"] if row["precision"] == "second" else None,
     }
@@ -208,7 +213,8 @@ class PhotoSearch:
         try:
             with self.lock:
                 revisions = tuple(conn.execute("""SELECT dataset,revision FROM revisions WHERE dataset IN (
-                    'media_items','tz_estimates','visit_media','classifications','extractions','photo_descriptions')
+                    'media_items','tz_estimates','photo_clock_edits','visit_media','classifications',
+                    'extractions','photo_descriptions')
                     ORDER BY dataset"""))
                 selectors = tuple(conn.execute("""SELECT sql FROM sqlite_temp_master
                     WHERE name IN ('current_classification','current_extraction') ORDER BY name"""))

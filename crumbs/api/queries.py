@@ -67,7 +67,7 @@ def _map(conn, map_cache, map_lock):
             revisions = tuple(
                 conn.execute(
                     """SELECT dataset, revision FROM revisions WHERE dataset IN
-                   ('media_items','tz_estimates','classifications','visits',
+                   ('media_items','tz_estimates','photo_clock_edits','classifications','visits',
                     'visit_media','trips','trip_visits','trip_names') ORDER BY dataset"""
                 )
             )

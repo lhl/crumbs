@@ -300,24 +300,27 @@ WHERE e.model = '{vision}' {production} AND e.id = (
 def _time_view(tz_algo: str) -> str:
     """Each timed photo's wall-clock time, UTC offset, and UTC instant.
 
-    The offset the camera recorded wins; otherwise the production tz
-    estimate (tz.py). `tz_source` says which, so an inferred offset is never
+    The offset the camera recorded wins, then an owner correction, then
+    the production estimate (tz.py). `tz_source` says which, so an inferred offset is never
     mistaken for an observed one. `utc` is NULL when no offset is known or
     the time is only a day (folder date).
     """
     t = tz_algo.replace("'", "''")
-    off = "COALESCE(m.captured_offset_min, t.offset_min)"
+    off = "COALESCE(m.captured_offset_min, u.offset_min, t.offset_min)"
     return f"""
 DROP VIEW IF EXISTS current_media_time;
 CREATE VIEW current_media_time AS
 SELECT m.id AS media_id, m.captured_local AS local, m.captured_precision AS precision,
        m.captured_at_source AS time_source, {off} AS offset_min,
-       CASE WHEN m.captured_offset_min IS NOT NULL THEN 'exif-offset' ELSE t.method END AS tz_source,
-       t.zone AS zone,
+       CASE WHEN m.captured_offset_min IS NOT NULL THEN 'exif-offset'
+            WHEN u.offset_min IS NOT NULL THEN 'owner' ELSE t.method END AS tz_source,
+       CASE WHEN u.offset_min IS NULL THEN t.zone END AS zone,
        CASE WHEN m.captured_precision = 'second' AND {off} IS NOT NULL
             THEN datetime(m.captured_local, printf('%+d minutes', -{off})) END AS utc
 FROM media_items m
 LEFT JOIN tz_estimates t ON t.media_id = m.id AND t.created_by = '{t}'
+LEFT JOIN current_clock_edits u ON u.media_id=m.id AND u.captured_local=m.captured_local
+    AND m.captured_precision='second' AND m.captured_offset_min IS NULL
 WHERE m.captured_local IS NOT NULL;
 """
 

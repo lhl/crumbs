@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright, expect
 
+from crumbs.images import MAGICK
 from crumbs import api, config, db
 from test_ask_review import build_store
 from test_history import add_trip
@@ -47,7 +48,7 @@ def main(root):
     conn.commit()
     conn.close()
     for i in (1, 2, 3):
-        subprocess.run(["magick", "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
+        subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
 
     # Never serve git-ignored exports, private tiles or other files from public/.
     dist = Path("spike/map-globe/dist")

@@ -54,7 +54,8 @@ def endpoint(role):
               if prefix + field in os.environ}
     if profile == "local" and not fields:
         # Preserve GLIMMER_URL for existing self-hosted LAN/tailnet deployments.
-        return Endpoint(config.GLIMMER_URL.rstrip("/") + "/v1", config.GLIMMER_MODEL, "glimmer")
+        return Endpoint(config.GLIMMER_URL.rstrip("/") + "/v1", config.GLIMMER_MODEL, "glimmer",
+                        local=_loopback(urlsplit(config.GLIMMER_URL).hostname or ""))
     shisa = profile == "shisa"
     base = fields.get("BASE_URL", SHISA_URL if shisa else "").rstrip("/")
     model = fields.get("MODEL", (SHISA_DECISION if role == "decision" else SHISA_GENERAL) if shisa else "")
@@ -100,13 +101,10 @@ def _json_request(target, suffix, timeout, body=None):
     req = urllib.request.Request(target.base_url + suffix,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers=headers)
-    if target.provider == "glimmer":
-        send = urllib.request.urlopen
-    else:
-        handlers = [_NoRedirect()]
-        if target.local:
-            handlers.append(urllib.request.ProxyHandler({}))
-        send = urllib.request.build_opener(*handlers).open
+    handlers = [_NoRedirect()]
+    if target.local:
+        handlers.append(urllib.request.ProxyHandler({}))
+    send = urllib.request.build_opener(*handlers).open
     with send(req, timeout=timeout) as response:
         return json.load(response)
 

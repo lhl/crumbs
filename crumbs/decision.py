@@ -1,8 +1,8 @@
 """Adapt Shisa DE's typed image decisions to Crumbs photo triage."""
 
-import base64
 from urllib.error import URLError
 
+from .images import model_image
 from .classify import EVIDENCE_ENUM
 
 CATEGORIES = {
@@ -30,8 +30,8 @@ def client(target):
     return DecisionModel(base_url=target.base_url, model=target.model, api_key=target.key() or "", max_workers=2)
 
 
-def classify_photo(decision, path):
-    image = "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+def classify_photo(decision, path, target):
+    image = model_image(path, target)
     try:
         result = decision.classify({}, HEADS, image=image, calibrated=False)
     except Exception as e:

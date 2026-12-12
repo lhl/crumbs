@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .images import MAGICK
 from . import config
 from .capture import capture_fields
 from .exif import TIME_TAGS, read_exif
@@ -35,7 +36,7 @@ def make_analysis_image(src: Path, dest: Path) -> bool:
     # ImageMagick write dest-0.jpg, dest-1.jpg, ... with returncode 0 and
     # no dest at all (found on burst exports in the 2025/2026 import).
     r = subprocess.run(
-        ["magick", f"{src}[0]", "-auto-orient", "-resize", "1024x1024>", "-quality", "85", str(dest)],
+        [MAGICK, f"{src}[0]", "-auto-orient", "-resize", "1024x1024>", "-strip", "-quality", "85", str(dest)],
         capture_output=True, text=True,
     )
     if r.returncode != 0 or not dest.exists():

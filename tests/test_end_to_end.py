@@ -24,6 +24,7 @@ import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from crumbs.images import MAGICK
 from crumbs import config, db, places, runs, tz
 from crumbs.ask import ask
 from crumbs.group import group_all
@@ -34,12 +35,12 @@ from crumbs.reconcile import reconcile_all
 HOME = (35.6812, 139.7671)          # Tokyo Station area (public)
 LUNCH = (35.0037, 135.7788)         # Gion area, Kyoto (public)
 GARDEN = (35.0394, 135.7292)        # Kinkaku-ji (public)
-TOOLS = shutil.which("exiftool") and shutil.which("magick")
+TOOLS = shutil.which("exiftool") and shutil.which(MAGICK)
 
 
 def _jpeg(path: Path, color: str, tags: list[str]):
     path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["magick", "-size", "32x32", f"xc:{color}", str(path)], check=True, capture_output=True)
+    subprocess.run([MAGICK, "-size", "32x32", f"xc:{color}", str(path)], check=True, capture_output=True)
     if tags:
         subprocess.run(["exiftool", "-q", "-overwrite_original", *tags, str(path)], check=True, capture_output=True)
 

@@ -6,6 +6,8 @@ Crumbs defaults to Muse Glimmer on `http://127.0.0.1:18080`. Existing `GLIMMER_U
 
 This is a post-hackathon option. The provider receives analysis images (including any readable faces, signs, or receipts) during triage and extraction. When you use the Ask agent, it receives your question and text from matching local records. An Ask photo lookup sends selected analysis images to the vision endpoint. Crumbs does not upload original photo files, raw location history, or the database through these model calls. If you don't want to share this material, keep the local defaults.
 
+New analysis images have metadata removed after orientation. Before sending any image to a non-loopback endpoint, including a LAN Glimmer server, Crumbs re-encodes the JPEG in memory with metadata stripped. This also covers existing analysis copies that retain EXIF or XMP. Conversion failures stop that image request. Visible content can still reveal locations or identities.
+
 Install with `pip install -e '.[shisa]'`. Use `crumbs-shisa` in place of `crumbs` to enable both hosted settings for one command. For example, `crumbs-shisa init-db` creates a separate store in `data/crumbs-shisa/`. Explicit `CRUMBS_DATA_DIR` and `CRUMBS_DB` settings still take precedence. Check those settings before running a batch.
 
 To use the profile with the regular `crumbs` command, choose a data directory explicitly. In the shell or service environment that runs Crumbs, provide `SHISA_API_KEY` through your secret manager or an ignored `.env` file you load explicitly. Crumbs does not automatically load `.env`. Then run:

@@ -7,13 +7,13 @@ result and a confident guess is a defect. Responses are stored raw alongside
 the parsed labels so every inference stays auditable and re-parseable.
 """
 
-import base64
 import json
 import urllib.error
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .images import model_image
 from . import config, model_endpoints
 
 MODEL = config.LOCAL_MODEL
@@ -93,13 +93,12 @@ def classify_one(image_path: Path) -> dict:
         from .decision import client, classify_photo
 
         with client(target) as decision:
-            return classify_photo(decision, image_path)
-    b64 = base64.b64encode(image_path.read_bytes()).decode()
+            return classify_photo(decision, image_path, target)
     # reasoning_effort=none is measured to cut this read from ~51 s to ~25 s
     # on text-heavy photos; the template still emits a short reasoning trace.
     body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+            {"type": "image_url", "image_url": {"url": model_image(image_path, target)}},
             {"type": "text", "text": PROMPT},
         ]}], 8192, SCHEMA)
     for budget in (8192, 32768):
@@ -148,7 +147,7 @@ def classify_all(conn, workers: int = 4, *, pending=None) -> dict:
 
         context = client(target)
     with context as decision, ThreadPoolExecutor(max_workers=workers) as ex:
-        read = classify_one if decision is None else lambda path: classify_photo(decision, path)
+        read = classify_one if decision is None else lambda path: classify_photo(decision, path, target)
         for offset in range(0, len(rows), workers):
             unavailable = False
             for media_id, result, err, lost in ex.map(work, rows[offset:offset + workers]):

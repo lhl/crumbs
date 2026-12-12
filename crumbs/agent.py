@@ -23,13 +23,13 @@ Design:
   response says so; nothing is faked.
 """
 
-import base64
 import json
 import re
 import time
 from pathlib import Path
 import urllib.error
 
+from .images import model_image
 from . import config, model_endpoints
 from .ask import (AREAS, _dish_search, _find_area, _latest_extractions, _terms, ask as parse_ask,
                   food_visit_cards, venue_cards, visit_card)
@@ -311,11 +311,11 @@ def _vision(conn, media_id, question, timeout=120):
     if not path.exists():
         from .label_server import ensure_preview  # local import: keeps agent import light
         path = ensure_preview(h[0])
-    b64 = base64.b64encode(path.read_bytes()).decode()
+    image = model_image(path, model_endpoints.endpoint("vision"))
     messages = [{"role": "system", "content": "Describe only what is visible in the photo. Answer in one short "
                  "sentence. Copy any visible shop or restaurant name exactly; do not guess names."},
                 {"role": "user", "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    {"type": "image_url", "image_url": {"url": image}},
                     {"type": "text", "text": question}]}]
     return _clean(_chat(messages, [], timeout=timeout, role="vision").get("content"))
 

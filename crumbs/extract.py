@@ -11,11 +11,11 @@ evidence kind that can promote a candidate beyond GPS proximity, though it
 still does not confirm anything by itself.
 """
 
-import base64
 import json
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
+from .images import model_image
 from . import config, model_endpoints
 
 SCHEMA = {
@@ -86,11 +86,10 @@ def validate_extraction(parsed) -> dict:
 
 
 def extract_one(image_path) -> dict:
-    b64 = base64.b64encode(image_path.read_bytes()).decode()
     target = model_endpoints.endpoint("vision")
     body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+            {"type": "image_url", "image_url": {"url": model_image(image_path, target)}},
             {"type": "text", "text": PROMPT},
         ]}], 1100, SCHEMA)
     for attempt in range(2):

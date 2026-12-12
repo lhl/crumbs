@@ -29,6 +29,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from .images import MAGICK
 from . import config, db, netguard
 
 PREVIEW_DIR_NAME = "previews"
@@ -75,7 +76,7 @@ def preview_path(content_hash: str, size: str = "small") -> Path:
 def ensure_preview(content_hash: str, size: str = "small", strict: bool = False) -> Path:
     """Return a stripped preview of the analysis image, creating it once.
 
-    The analysis copies keep their EXIF (including GPS); previews are
+    Older analysis copies can keep their EXIF (including GPS); previews are
     `-strip`ped. When ImageMagick fails, the labeler (owner-only, local)
     falls back to the analysis image itself; `strict=True` callers (the
     API) get the missing preview path instead, so an unstripped file is
@@ -91,7 +92,7 @@ def ensure_preview(content_hash: str, size: str = "small", strict: bool = False)
     # the same photo must never read a half-written JPEG.
     tmp = dest.with_name(f".{dest.stem}.{os.getpid()}.{threading.get_ident()}.jpg")
     r = subprocess.run(
-        ["magick", str(src), "-resize", f"{edge}x{edge}>", "-strip", "-quality", str(quality), str(tmp)],
+        [MAGICK, str(src), "-resize", f"{edge}x{edge}>", "-strip", "-quality", str(quality), str(tmp)],
         capture_output=True, text=True,
     )
     if r.returncode != 0 or not tmp.exists():

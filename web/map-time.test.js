@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseMapData } from './src/data.js';
-import { clockEvidence } from './src/photo-clock.js';
+import { clockEvidence, parseOffset, utcOffset, utcPreview } from './src/photo-clock.js';
+
+test('signed camera offsets include fractional hours and round-trip the displayed offset', () => {
+  for (let m = -720; m <= 840; m++) assert.equal(parseOffset(utcOffset(m).slice(3)), m);
+  for (const z of ['Z', 'z', '-00:00', '+0:00']) assert.equal(parseOffset(z), 0);
+  assert.equal(parseOffset('  +5:45  '), 345);
+  for (const invalid of ['', '5:45', '12', '+5', '+0530', '+00:60', '-12:01', '+14:01', '+1:2', '7pm']) {
+    assert.equal(parseOffset(invalid), null);
+  }
+});
+
+test('UTC previews cross midnight without local time zone conversions', () => {
+  assert.equal(utcPreview('2024-03-01 00:01:32', 345), '2024-02-29 18:16:32 UTC');
+  assert.equal(utcPreview('2024-12-31 23:34:56', -210), '2025-01-01 03:04:56 UTC');
+  assert.equal(utcPreview('0001-01-01 00:00:00', 1), '');
+  assert.equal(utcPreview('2025-02-29 00:00:00', 0), '');
+  assert.equal(utcPreview('2024-03-01 00:01:32', null), '');
+  assert.equal(utcPreview(null, 0), '');
+});
 
 test('camera evidence distinguishes recorded, inferred and unknown offsets', () => {
   const photo = { precision: 'second', captured_local: '2024-03-01 10:10:00' };
@@ -9,6 +27,8 @@ test('camera evidence distinguishes recorded, inferred and unknown offsets', () 
   assert.equal(clockEvidence({ ...photo, precision: 'day' }), '');
   assert.equal(clockEvidence({ ...photo, offset_min: 0, tz_source: 'exif-offset' }),
     'UTC+00:00 · Recorded camera offset');
+  assert.equal(clockEvidence({ ...photo, offset_min: 0, tz_source: 'owner' }),
+    'UTC+00:00 · Owner-set offset');
   assert.equal(clockEvidence({ ...photo, time_source: 'filename', offset_min: -210, tz_source: 'checkin-bracket' }),
     'Filename time · UTC−03:30 · Offset estimated from check-ins before and after');
 });

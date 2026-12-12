@@ -15,6 +15,25 @@ export function utcOffset(minutes) {
   return `UTC${minutes < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
 }
 
+export function parseOffset(value) {
+  const text = value.trim().replace('−', '-');
+  if (/^z$/i.test(text)) return 0;
+  const match = /^([+-])(\d{1,2}):([0-5]\d)$/.exec(text);
+  if (!match) return null;
+  const minutes = (+match[2] * 60 + +match[3]) * (match[1] === '-' ? -1 : 1);
+  return minutes < -720 || minutes > 840 ? null : (minutes || 0);
+}
+
+export function utcPreview(local, minutes) {
+  if (!local || minutes == null) return '';
+  const wall = local.replace(' ', 'T');
+  const time = Date.parse(wall + 'Z');
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 19) !== wall) return '';
+  const utc = new Date(time - minutes * 60000);
+  if (utc.getUTCFullYear() < 1 || utc.getUTCFullYear() > 9999) return '';
+  return utc.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+}
+
 export function clockEvidence(p, includeOffset = true) {
   if (p.precision !== 'second' || !p.captured_local) return '';
   const prefix = p.time_source === 'filename' ? 'Filename time · ' : '';

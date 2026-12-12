@@ -13,7 +13,7 @@ Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**.
 
 In Photos, open a thumbnail to step through the current results or choose **See evidence** on a grouped photo to inspect its stop. **With privacy cues** selects possible issues flagged by the description model. Other photos can still contain private content. Status shows how many photos have descriptions and captions for the active vision checkpoint. Searches and evidence views make no inference requests.
 
-Use **Estimated offsets** to inspect [camera time estimates](pipeline.md#camera-clocks-and-gps), including those based on check-ins. **Missing UTC offset** selects photos with local clock time that cannot yet join a UTC-ordered stop. **Date only** selects folder dates without a time. **Undated** selects photos without a date. On a dated photo outside a stop, choose **See day** to inspect the other records from that date.
+Use **Estimated offsets** to inspect [camera time estimates](pipeline.md#camera-clocks-and-gps), including those based on check-ins. **Missing UTC offset** selects photos with local clock time that cannot yet join a UTC-ordered stop. Choose [**Set offset**](#photo-offsets) if you know the correct offset. **Date only** selects folder dates without a time. **Undated** selects photos without a date. On a dated photo outside a stop, choose **See day** to inspect the other records from that date.
 
 When a [Live Photo pair](pipeline.md#match-live-photos) is available, **Open paired photo** in Videos or Calendar opens the still. In Photos, choose **View keyframes** on its tile to inspect the clip’s sampled frames. Grouped tiles show the ID of each paired photo even if the cover is another shot. Both resources keep their recorded clocks, which can disagree.
 
@@ -62,11 +62,15 @@ The first page of `?trip=5` also returns `trip_days` with counts of photo stops,
 
 The day of a stop is the local date of its first photo. A night uses the previous evening's date for the local 03:00 observation. A check-in must fall between the first and last stop in UTC, inclusive. Its date uses the recorded offset, or UTC if missing. That date may lie outside the camera dates. Time overlap alone cannot identify a stop or establish that the venue was part of the trip. The full calendar (`?day=…`) is independent of trip membership.
 
-`GET /v1/photos?q=soup&scope=all` searches up to 160 characters across current readings with an in-memory index. Results include at most 24 photos per page, newest first and undated last. Send `next` or `previous` as `offset`. Other scopes are `caption`, `text`, `privacy`, `ungrouped`, `estimated`, `no-offset`, `date-only` and `undated`. Only the active vision model, checkpoint and description version contribute captions.
+`GET /v1/photos?q=soup&scope=all` searches up to 160 characters across current readings with an in-memory index. Results include at most 24 photos per page, newest first and undated last. Send `next` or `previous` as `offset`. Other scopes are `caption`, `text`, `privacy`, `ungrouped`, `estimated`, `adjusted`, `no-offset`, `date-only` and `undated`. Only the active vision model, checkpoint and description version contribute captions.
 
 With `grouped=1`, only groups that match in full are folded before pagination. `matched` counts all matching photos and `total` counts tiles. Each cover includes `burst.photos` and the minimum pairwise cosine in `burst.minimum`. By default `grouped=0`.
 
 ### Photo offsets
+
+In **History → Photos**, choose **Set offset** on a photo with a missing or estimated offset. Check the local time. Enter the UTC offset in effect at capture, including any daylight saving adjustment, such as `+05:45`, `-03:30` or `Z` for UTC. Check the UTC date and time in the preview before choosing **Save offset and rebuild**. Closing before saving leaves the photo unchanged.
+
+After the app reloads, choose **Saved offsets → Review offset** to revise or clear a correction. The dialog shows what will apply after clearing. A recorded offset or a date without a time cannot be edited.
 
 `GET /v1/media/{id}/offset` returns the local time, active offset and its source, the automatic estimate, any saved owner offset and an opaque key. Only photos with a time of day and no recorded offset accept a new value. `POST` to that path with the latest `key` and `offset_min` in minutes east of UTC, from −720 to +840. Send an explicit `null` to clear the saved value. A stale request returns 409.
 

@@ -17,7 +17,7 @@ from asgi_server import live_api
 from crumbs.images import MAGICK
 from crumbs.timeutil import utc_ms
 from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
-from crumbs import documents, itinerary, msgvault, videos
+from crumbs import documents, itinerary, msgvault, pipeline, videos
 from scripts.make_fixture import _video
 from test_calendars import meeting
 from test_itinerary import calendar
@@ -85,6 +85,72 @@ def serve(handler):
         finally:
             server.shutdown()
             thread.join()
+
+
+def photo_offsets(browser, root, web, errors):
+    store = root / "offset.db"
+    with closing(db.connect(store)) as c:
+        db.init_schema(c)
+        build_store(c)
+        with c:
+            c.execute("UPDATE media_items SET captured_offset_min=NULL WHERE id IN (2,3)")
+        pipeline.run(c, inference=False)
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+        page.goto(web)
+        page.set_default_timeout(8000)
+
+        def photos():
+            page.locator("#btn-history").click()
+            page.locator("[data-section=photos]").click()
+
+        photos()
+        scope = page.get_by_label("Photo scope")
+        dialog = page.locator("#photo-offset")
+        field = dialog.get_by_label("UTC offset", exact=True)
+        save = dialog.get_by_text("Save offset and rebuild")
+        expect(page.locator(".photo-match", has_text="Recorded camera offset")).not_to_contain_text("Set offset")
+        scope.select_option("estimated")
+        page.locator(".photo-match", has_text="Offset estimated").get_by_text("Set offset").click()
+        expect(field).to_have_value("+09:00")
+        expect(dialog).to_contain_text("a nearby photo")
+        page.keyboard.press("Escape")
+        scope.select_option("no-offset")
+        edit = page.locator(".photo-match", has_text="offset unknown").get_by_text("Set offset")
+        edit.click()
+        expect(save).to_be_disabled()
+        field.fill("+14:01")
+        expect(save).to_be_disabled()
+        field.fill("+14:00")
+        expect(dialog.locator("output")).to_have_text("2026-01-19 22:10:00 UTC")
+        assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+        page.route("**/v1/media/3/offset", lambda r: r.fulfill(status=409, json={"error": "Reopen the photo."}), times=1)
+        save.click()
+        expect(dialog).to_contain_text("Reopen the photo.")
+        page.keyboard.press("Escape")
+        edit.click()
+        field.fill("-03:30")
+        save.click()
+        expect(dialog).to_contain_text("Offset saved. UTC−03:30")
+        with page.expect_navigation():
+            dialog.get_by_text("Close and reload app").click()
+        photos()
+        scope.select_option("adjusted")
+        expect(page.locator(".photo-match")).to_have_count(1)
+        page.get_by_text("Review offset").click()
+        expect(field).to_have_value("-03:30")
+        expect(save).to_be_disabled()
+        expect(dialog).to_contain_text("After clearing · UTC offset unknown")
+        dialog.get_by_text("Clear saved offset").click()
+        expect(dialog).to_contain_text("Saved offset cleared")
+        with page.expect_navigation():
+            page.keyboard.press("Escape")
+        photos()
+        scope.select_option("no-offset")
+        expect(edit).to_be_visible()
+        page.close()
 
 
 def stop_edits(browser, root, web, errors):
@@ -1064,6 +1130,7 @@ def main(root):
         expect(page.locator("#ask-box")).to_be_hidden()
         assert not any("/v1/" in u for u in requests)
         map_clocks(browser, web, url, errors)
+        photo_offsets(browser, root, web, errors)
         route_db = root / "route.db"
         with closing(db.connect(route_db)) as route:
             db.init_schema(route)

@@ -2,8 +2,10 @@
 import { setImg } from './api.js';
 import { keyframes } from './videos.js';
 import { clockEvidence } from './photo-clock.js';
+import { createClockEditor } from './clock-editor.js';
 
 export function photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos }) {
+  const editClock = createClockEditor();
   let filter;
   function button(label, handler) {
     const b = document.createElement('button');
@@ -49,6 +51,9 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         view.title = `Within a minute · lowest visual similarity ${minimum.toFixed(3)}`;
         cell.append(view);
       }
+      if (p.saved_offset || (p.precision === 'second' && p.tz_source !== 'exif-offset')) {
+        cell.append(editClock(p));
+      }
       if (p.visit_id) {
         cell.append(button('See evidence', () => push('visit', p.visit_id, `Photo ${p.media_id} · Visit evidence`)));
       } else if (p.captured_local) {
@@ -76,6 +81,7 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         <option value="privacy">With privacy cues</option>
         <option value="ungrouped">Outside stops</option>
         <option value="estimated">Estimated offsets</option>
+        <option value="adjusted">Saved offsets</option>
         <option value="no-offset">Missing UTC offset</option>
         <option value="date-only">Date only</option>
         <option value="undated">Undated</option>

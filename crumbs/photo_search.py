@@ -2,9 +2,9 @@
 import json
 import re
 import threading
-import unicodedata
 
 from . import bursts, descriptions, embed, text_encoder, videos
+from .names import folded
 
 PAGE = 24
 SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated",
@@ -24,10 +24,6 @@ SELECT = """
     LEFT JOIN photo_descriptions d ON d.media_id=m.id AND d.model=? AND d.checkpoint=? AND d.created_by=?
 """
 ORDER = " ORDER BY m.captured_local DESC,m.id DESC"
-
-
-def folded(value):
-    return unicodedata.normalize("NFKC", value).casefold()
 
 
 def visual_hits(conn, query, area, window, limit):
@@ -202,13 +198,13 @@ class PhotoSearch:
         self.dish_version = None
         self.dishes = []
 
-    def _recurring(self, conn, key, version, q, dish, offset):
+    def _recurring(self, conn, key, version, q, dish, offset, period, trip):
         from . import recurring
 
         if self.dish_version != version:
             self.dishes = recurring.collect(conn)
             self.dish_version = version
-        matches = recurring.matching(self.dishes, q)
+        matches, title = recurring.scope(conn, recurring.matching(self.dishes, q), period, trip)
         selected = None
         if dish:
             choice = next((d for d in matches if d.summary()["id"] == dish), None)
@@ -226,7 +222,7 @@ class PhotoSearch:
             photo["dish"] = summary
             photo["caption"] = None
             photo["snippets"] = [{"field": "visible dish", "value": reading.value}] if selected else []
-        return {"items": items, "total": total, "matched": total, "selected_dish": selected,
+        return {"items": items, "total": total, "matched": total, "selected_dish": selected, "trip_name": title,
                 "related_available": _related_available(conn), "offset": offset,
                 "previous": max(0, offset - PAGE) if offset else None,
                 "next": offset + PAGE if offset + PAGE < total else None}
@@ -275,14 +271,17 @@ class PhotoSearch:
         return self.bursts
 
     def read(self, conn, params):
-        if any(k not in ("q", "scope", "offset", "grouped", "dish") or len(values) != 1 for k, values in params.items()):
+        keys = {"q", "scope", "offset", "grouped"}
+        if params.get("scope") == ["recurring"]:
+            keys.update(("dish", "period", "trip"))
+        if any(k not in keys or len(values) != 1 for k, values in params.items()):
             raise ValueError("Invalid photo filters")
         q = params.get("q", [""])[0]
         scope = params.get("scope", ["all"])[0]
         grouped = params.get("grouped", ["0"])[0]
         offset = int(params.get("offset", [0])[0])
         dish = params.get("dish", [None])[0]
-        if dish is not None and (scope != "recurring" or not re.fullmatch("[0-9a-f]{64}", dish)):
+        if dish is not None and not re.fullmatch("[0-9a-f]{64}", dish):
             raise ValueError("Invalid recurring dish selection")
         if scope == "recurring" and grouped != "0":
             raise ValueError("Use recurring dishes without burst grouping")
@@ -305,7 +304,8 @@ class PhotoSearch:
                     WHERE name IN ('current_classification','current_extraction') ORDER BY name"""))
                 version = (conn, key, revisions, selectors)
                 if scope == "recurring":
-                    return self._recurring(conn, key, version, q, dish, offset)
+                    return self._recurring(conn, key, version, q, dish, offset,
+                                           params.get("period", [""])[0], params.get("trip", [None])[0])
                 if self.version != version:
                     self.index = list(_index(conn, key))
                     self.version = version

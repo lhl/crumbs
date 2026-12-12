@@ -3,9 +3,13 @@
 from datetime import date, timedelta
 import re
 
-from . import areas, checkins, flighty, itinerary, lodging, names, trip_questions
+from . import areas, checkins, flighty, itinerary, lodging, names, recurring, trip_questions
 
 _FLIGHT = re.compile(r"\bflights?\b", re.I)
+_DISHES = re.compile(
+    r"\b(?:(?:repeated|recurring|most[ -](?:photographed|common|frequent))\s+dish(?:es| names)|"
+    r"dishes\s+(?:show up|appear|(?:did|do|have) (?:I|we) (?:photograph(?:ed)?|eat|see))"
+    r"(?: in (?:my|our) photos)? (?:most often|most frequently|on multiple (?:dates|days)|more than once))\b", re.I)
 _CHOICE = re.compile(r"\b(?:(?P<label>saved|liked)\s+(?:places|venues)|"
                      r"(?:places|venues)\s+(?:(?:I|we)(?:'ve| have)?\s+(?P<past>saved|liked)|"
                      r"did\s+(?:I|we)\s+(?P<verb>save|like))|shortlist)\b", re.I)
@@ -20,6 +24,8 @@ _ON_TRIP = re.compile(r"\b(?:on|during|for)\s+(?:(?:my|our|the)\s+)?"
 
 
 def intent(question):
+    if match := _DISHES.search(question):
+        return "dishes", match
     if match := _CHOICE.search(question):
         label = match["label"] or match["past"] or match["verb"] or "saved"
         return ("liked" if label.casefold().startswith("like") else "saved"), match
@@ -49,6 +55,7 @@ def answer(conn, question):
         preference = {"preference": kind}
         kind = "checkin"
     lookup, reason, label = {
+        "dishes": (recurring.lookup, "Local repeated dish readings", "Dish photos in trip"),
         "flight": (_flights, "Local flight records", "Flight overlap in time"),
         "stay": (_stays, "Local overnight lookup", "Nights linked to trip"),
         "stay_plan": (_planned_stays, "Local lodging plans", "Plan dates overlap trip"),
@@ -76,7 +83,7 @@ def answer(conn, question):
             selected["answer"] = "Several trips match. Choose one by number, such as “on trip #5”.\n" + selected["answer"]
             return selected, reason
         trip, = selected["trips"]
-        options = {"trip_key": trip["key"]} if kind == "checkin" else {"trip_id": trip["id"]}
+        options = {"trip_key": trip["key"]} if kind in ("checkin", "dishes") else {"trip_id": trip["id"]}
         result = lookup(conn, prefix, tail, **options, **preference)
         result["evidence"]["trips"] = [trip["id"]]
         result["answer"] = f"{label} #{trip['id']} · {trip['name']} · " + result["answer"]

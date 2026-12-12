@@ -60,8 +60,13 @@ def is_cjk(ch: str) -> bool:
             or 0xAC00 <= o <= 0xD7AF or 0xF900 <= o <= 0xFAFF)
 
 
+def folded(value: str) -> str:
+    """Match width and case while retaining punctuation and word boundaries."""
+    return unicodedata.normalize("NFKC", value).casefold()
+
+
 def normalize(name: str) -> str:
-    t = unicodedata.normalize("NFKC", name or "").casefold()
+    t = folded(name or "")
     return " ".join(_PUNCT.sub(" ", t).split())
 
 

@@ -221,13 +221,9 @@ def timeline(conn, params, *, first=False, owner=False):
 
 
 def _trip_window(conn, key):
-    from .trip_names import titles
+    from .trip_names import by_key
 
-    if not re.fullmatch("[0-9a-f]{64}", key):
-        raise ValueError("Invalid trip key")
-    title = next((t for t in titles(conn).values() if t["key"] == key), None)
-    if not title:
-        raise LookupError("This trip changed. Reopen Trips to choose its current stops.")
+    title = by_key(conn, key)
     start, end = conn.execute("SELECT started_utc,ended_utc FROM trips WHERE id=?", (title["trip_id"],)).fetchone()
     if not start or not end or end < start:
         raise LookupError("This trip has no usable UTC interval for check-ins.")

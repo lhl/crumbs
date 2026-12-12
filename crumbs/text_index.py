@@ -11,7 +11,7 @@ from typing import NamedTuple
 import numpy as np
 
 from . import descriptions, runs, text_encoder
-from .photo_search import folded
+from .names import folded
 
 ALGO = "text-v1(dishes,captions,nfkc,casefold)"
 LIMIT = 24

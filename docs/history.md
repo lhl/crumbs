@@ -64,6 +64,10 @@ The [meal evidence rules](#possible-meals) apply to each photo. A reading can qu
 
 The owner API accepts `/v1/photos?scope=recurring` with optional `q` and `offset`. Each of up to 24 results includes a representative photo and a `dish` summary. Add `dish=ID` using the summary's `id` to page through matching photos from newest to oldest. The detail response shows the reading from each photo. The archive must still contain supporting evidence on two dates for that selection.
 
+Try asking “Which dishes appear most often?”, “Repeated dishes in 2025-11” or “What dishes did I photograph most often on my last trip?”. These owner lookups run locally even with agent mode enabled. Ask returns up to six names and cites the earliest and latest supporting photos for each. A question about eating still gets photo evidence only.
+
+Use the returned `dish_filters` with `/v1/photos` to see the complete selection. `period` accepts YYYY or YYYY-MM. `trip` is the current trip membership key. Crumbs counts distinct local dates after filtering by period and trip stops. A regrouped trip with different members requires a fresh lookup.
+
 ## Possible meals
 
 Open **See evidence** on a stop to look for a meal suggestion above its photos. `crumbs meals` counts tentative types and unknowns. `crumbs meals 2025-03-01` lists the suggestions, supporting photo IDs, local times and visible dish readings on one day.

@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from .photo_search import folded
+from .names import folded
 from .text_encoder import Encoder
 
 

@@ -3,6 +3,7 @@
 from collections import defaultdict
 import hmac
 import json
+import re
 
 
 class StaleTrip(Exception):
@@ -37,6 +38,16 @@ def titles(conn, trip_id=None):
     saved = {r["trip_key"]: r for r in conn.execute("SELECT trip_key,id,name FROM latest_trip_names")}
     return {tid: _title(tid, key, names[tid], saved.get(key))
             for tid, key, _ in _groups(conn, trip_id)}
+
+
+def by_key(conn, key):
+    """Resolve the exact membership supplied by a previous owner lookup."""
+    if not re.fullmatch("[0-9a-f]{64}", key):
+        raise ValueError("Invalid trip key")
+    title = next((t for t in titles(conn).values() if t["key"] == key), None)
+    if not title:
+        raise LookupError("This trip changed. Reopen Trips to choose its current stops.")
+    return title
 
 
 def detached(conn, current):

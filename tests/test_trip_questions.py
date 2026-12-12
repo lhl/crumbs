@@ -3,7 +3,7 @@ import json
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crumbs import agent, ask, checkins, history, itinerary, lodging, segments, trip_names
+from crumbs import agent, ask, checkins, history, itinerary, lodging, photo_search, segments, trip_names
 from test_checkins import add, fixture
 from test_history import add_trip
 from test_itinerary import calendar, event
@@ -11,6 +11,52 @@ from test_lodging import add_night
 
 
 class TripQuestions(TestCase):
+    def test_recurring_dishes_stay_local_with_dates_and_membership(self):
+        with self.c:
+            self.c.execute("UPDATE classifications SET labels_json=? WHERE media_id=2",
+                           (json.dumps({"category": "food"}),))
+            self.c.execute("UPDATE extractions SET data_json=?", (json.dumps({
+                "dish_candidates": [{"name": "Rice bowl", "basis": "seen"}]}),))
+        chat = Mock(side_effect=AssertionError("owner history stays local"))
+        for phrase in ("What dishes appear most often?", "Most photographed dishes", "Show repeated dishes",
+                       "What dishes do I eat most often?", "Which dishes have I photographed more than once?"):
+            result = agent.run_agent(self.c, phrase, chat=chat)
+            self.assertFalse(result["agent"]["used"])
+            self.assertEqual(result["dishes"][0]["dates"], 3)
+            self.assertIn("cannot show who ate", result["answer"])
+            self.assertEqual(result["evidence"]["media"], [3, 1])
+        private = agent.run_agent(self.c, "My repeated dish names", owner=False, chat=chat)
+        self.assertNotIn("dishes", private)
+        self.assertNotIn("Rice bowl", str(private))
+        chat.assert_not_called()
+        for question in ("Repeated dishes in 2025", "Which dishes show up in my photos most often in 2025-11?",
+                         "Repeated dishes on trip #5", "Recurring dishes in 2025 on my last trip"):
+            result = ask.ask(self.c, question)
+            self.assertEqual(result["dishes"][0]["dates"], 2)
+            self.assertEqual(result["evidence"]["media"], [2, 1])
+            params = {k: [v] for k, v in result["dish_filters"].items()}
+            search = photo_search.PhotoSearch()
+            item, = search.read(self.c, params)["items"]
+            self.assertEqual(item["dish"], result["dishes"][0])
+            page = search.read(self.c, dict(params, dish=[item["dish"]["id"]]))
+            self.assertEqual([row["media_id"] for row in page["items"]], [2, 1])
+        for unsupported in ("Repeated dishes in 2025-13", "Recurring dishes in 2026", "Repeated dishes in Unknown",
+                            "Show vegan repeated dishes", "Repeated dishes on trip #7"):
+            self.assertEqual(ask.ask(self.c, unsupported)["status"], "unknown")
+
+    def test_recurring_dishes_reject_stale_trip_and_invalid_period(self):
+        search = photo_search.PhotoSearch()
+        trip = trip_names.titles(self.c)[5]["key"]
+        params = {"scope": ["recurring"], "trip": [trip]}
+        self.assertEqual(search.read(self.c, params)["trip_name"], "Tea trail")
+        self.c.execute("DELETE FROM trip_visits WHERE visit_id=1")
+        with self.assertRaises(LookupError):
+            search.read(self.c, params)
+        for bad in ({"scope": ["recurring"], "trip": ["5"]}, {"scope": ["recurring"], "period": ["2025-13"]},
+                    {"period": ["2025"]}, {"scope": ["all"], "trip": [trip]}):
+            with self.assertRaises(ValueError):
+                search.read(self.c, bad)
+
     def test_checkin_stops_are_limited_to_trip_evidence(self):
         with self.c:
             self.c.execute("UPDATE trips SET started_utc='2025-11-24 02:00:00',ended_utc='2025-11-25 04:00:00'")

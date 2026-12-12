@@ -111,6 +111,29 @@ class PipelineTests(TestCase):
         self.assertEqual(dict(c.execute("SELECT * FROM revisions")), before)
         self.assertEqual(pipeline.stale_stages(c), [])
 
+    def test_bulk_stage_page_budget_is_temporary_and_preserves_larger_settings(self):
+        c = self.c
+
+        def size():
+            return c.execute("PRAGMA cache_size").fetchone()[0]
+
+        c.execute("PRAGMA cache_size=256")
+        with runs.run(c, "group", "test"):
+            self.assertEqual(size(), -96 * 1024)
+        self.assertEqual(size(), 256)
+        with self.assertRaisesRegex(ValueError, "rollback"), runs.atomic(c) as batch:
+            with runs.run(batch, "candidates", "test"):
+                self.assertEqual(size(), -96 * 1024)
+                raise ValueError("rollback")
+        self.assertEqual(size(), 256)
+        with runs.run(c, "sync-foursquare", "test"):
+            self.assertEqual(size(), 256)
+        for larger in (-128 * 1024, 256 * 1024):
+            c.execute(f"PRAGMA cache_size={larger}")
+            with runs.run(c, "reconcile", "test"):
+                self.assertEqual(size(), larger)
+            self.assertEqual(size(), larger)
+
     def test_atomic_offline_rebuild_rolls_back_all_stages_on_late_failure(self):
         c = self.c
         c.commit()

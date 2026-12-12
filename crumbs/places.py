@@ -262,14 +262,15 @@ def _gps_candidates(conn, radius_m: int) -> dict:
     for v in visits:
         if any(cell_key(c) not in done for c in cells_around(v["center_lat"], v["center_lon"], radius_m)):
             stats["visits_in_unfetched_cells"] += 1
-        found = places_within(conn, v["center_lat"], v["center_lon"], radius_m, sectors=("food",))
-        for p in found:
-            d = p["distance_m"]
-            conn.execute(
+        # Keep the public distance and tie order without decoding every name
+        # variant and provider field for each nearby venue at every stop.
+        nearby = _within(conn, v["center_lat"], v["center_lon"], radius_m, minimal=True, sectors=("food",))
+        found = sorted((round(d, 1), row["id"]) for d, row in nearby)
+        if found:
+            conn.executemany(
                 "INSERT OR IGNORE INTO visit_place_candidates (visit_id, place_id, distance_m, evidence, score, created_by) "
                 "VALUES (?, ?, ?, 'gps', ?, ?)",
-                (v["id"], p["id"], d, round(1.0 / (1.0 + d / 100.0), 4), ALGO))
-        if found:
+                ((v["id"], pid, d, round(1.0 / (1.0 + d / 100.0), 4), ALGO) for d, pid in found))
             stats["visits_with_candidates"] += 1
             stats["candidates"] += len(found)
     return stats

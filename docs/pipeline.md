@@ -161,6 +161,8 @@ The import ID stays reserved as an empty marker so run history cannot point to a
 
 ## Rebuild from Status
 
+Grouping, candidate search and ranking temporarily request a 96 MiB SQLite page cache on the writer connection to reduce repeated index reads and writes. Larger existing budgets are left alone. Each stage restores the original setting on success or failure. This budget covers SQLite data pages only.
+
 In the owner app, open **Status** and review the list under **Processing**. **Rebuild locally** runs the same stale stages as `crumbs run --no-inference`, using only stored evidence. It never scans a folder or contacts a provider. The **Refresh** button just rereads status. Close and reopen Status to check progress. When processing finishes, reload the app for the updated map, trip IDs and review questions.
 
 `POST /v1/rebuild` takes `{"scope":"derived"}` and waits for the result. `GET /v1/rebuild` reports the active stage and completed stages for this server process. Both are owner-only. A rebuild and a web sync cannot run at the same time in one server. A competing request returns 409. Avoid changing the store from the terminal during a rebuild. If a stage fails, check `crumbs runs` and retry when other writes finish. Earlier completed stages can be reused.

@@ -66,6 +66,22 @@ class PlaceCacheTests(unittest.TestCase):
         self.assertEqual((out["failed"], out["cells_still_missing"]), (1, 1))
         self.assertEqual(places.needed_cells(c)[1], {places.cell_of(35.0045, 135.0045)})
 
+    def test_bulk_candidate_order_and_scores_match_radius_search(self):
+        c = _store()
+        self.addCleanup(c.close)
+        with c:
+            c.executemany("""INSERT INTO places(external_id,name,lat,lon,sector,source) VALUES
+                (?,'Paper Bird',?,135.0045,?,'synthetic')""",
+                [("a", 35.0055, "food"), ("b", 35.0045, "food"), ("c", 35.00550001, "food"),
+                 ("d", 35.0045, "lodging"), ("e", 35.0099, "food")])
+        found = places.places_within(c, 35.0045, 135.0045, 300, sectors=("food",))
+        self.assertEqual([p["external_id"] for p in found], ["b", "a", "c"])
+        for _ in range(2):
+            self.assertEqual(places.build_candidates(c)["candidates"], 3)
+            rows = c.execute("SELECT place_id,distance_m,score FROM visit_place_candidates ORDER BY id")
+            self.assertEqual(list(map(tuple, rows)), [(p["id"], p["distance_m"],
+                             round(1 / (1 + p["distance_m"] / 100), 4)) for p in found])
+
 
 if __name__ == "__main__":
     unittest.main()

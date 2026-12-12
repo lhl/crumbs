@@ -51,6 +51,30 @@ class Run:
 
 
 @contextmanager
+def _stage_cache(conn, stage):
+    """Give large candidate tables room for their indexes during a rebuild.
+
+    The writer touches the visit and place indexes in very different orders.
+    A small page cache repeatedly spills dirty index pages to the WAL.
+    Keep the larger budget local to this connection and the relevant stages.
+    """
+    if stage not in {"group", "candidates", "reconcile"}:
+        yield
+        return
+    budget_kib = 96 * 1024
+    current = conn.execute("PRAGMA main.cache_size").fetchone()[0]
+    kib = -current if current < 0 else current * conn.execute("PRAGMA main.page_size").fetchone()[0] // 1024
+    if kib >= budget_kib:
+        yield
+        return
+    conn.execute(f"PRAGMA main.cache_size={-budget_kib}")
+    try:
+        yield
+    finally:
+        conn.execute(f"PRAGMA main.cache_size={current}")
+
+
+@contextmanager
 def run(conn, stage: str, created_by: str, params: dict | None = None):
     """Record independent stage runs durably. A Batch instead publishes or
     rolls back its run records and derived data in the same transaction."""
@@ -62,7 +86,8 @@ def run(conn, stage: str, created_by: str, params: dict | None = None):
         conn.commit()
     r = Run(conn, cur.lastrowid)
     try:
-        yield r
+        with _stage_cache(conn, stage):
+            yield r
     except BaseException as e:
         if not standalone:
             raise

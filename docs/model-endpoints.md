@@ -219,3 +219,20 @@ On a Strix Halo CPU with eight threads and bfloat16, 97 queries had a target amo
 | [Granite Embedding 278M Multilingual](https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual) | 19 | 18 | 25 | 29 | 187 | 17.9 |
 
 Timings exclude startup and the synthetic test. The evaluator uses bfloat16 when PyTorch reports AVX-512 BF16 support, float32 otherwise. No search results, place scores or production model settings change during this comparison.
+
+## Index dish readings and captions
+
+Set up [a local text encoder](#evaluate-cross-language-retrieval) first. Use the same archive and model settings when building and searching.
+
+```sh
+crumbs index-text
+crumbs related-photos "grilled eel"
+```
+
+`index-text` uses the current extraction’s dish names and the selected description model’s captions and visible dishes. It reads no pixels and makes no requests to a hosted model. Raw OCR blocks and place names remain available through ordinary photo search. The index is optional. `crumbs run` does not build it.
+
+`related-photos` returns up to 24 different phrases and photos, ordered by cosine similarity. It excludes phrases that contain every search word. Use literal search to find those. For a repeated phrase, the command shows one example, preferring a visible dish, and the number of indexed photos with that reading. A result can come from a menu, a receipt, a model’s visual guess or a caption. Even an unrelated query can have a nearest match. Cosine is a similarity score and cannot establish an order or visit. Command output is private.
+
+- Run `index-text` again after changes. Unchanged phrases reuse their vectors. A query only uses indexed readings still active on the same photo. If `indexed` is smaller than `expected`, some current photo and phrase combinations are missing.
+- The database holds one private text index per store. Changing model weights, tokenizer, prompts or precision requires a rebuild. Reindexing replaces obsolete vectors after checking the input revision. Withdrawing a photo batch removes its vectors.
+- Vectors, term digests and backups of them are personal data. Protect them along with the rest of the store.

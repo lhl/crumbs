@@ -21,6 +21,8 @@ def register(add):
     meal.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     docs = add("documents", documents, "inspect stored document readings offline")
     docs.add_argument("photo", metavar="ID", type=int, nargs="?", help="show private fields for one photo")
+    related = add("related-photos", related_photos, "find related dish readings and captions without literal matches")
+    related.add_argument("phrase")
     sim = add("similar", similar, "nearest photos or near-duplicate pairs from embeddings")
     mode = sim.add_mutually_exclusive_group()
     mode.add_argument("--threshold", type=float, default=0.98, help="minimum cosine for the pairs report")
@@ -36,6 +38,12 @@ def register(add):
         search.add_argument("--sector", choices=get_args(Sector), help="limit results to a place sector")
     geo = add("export-spike", export_spike, "export private map GeoJSON for offline analysis")
     geo.add_argument("--out", default="-")
+
+
+def related_photos(conn, args):
+    from ..text_index import related
+
+    print(json.dumps(related(conn, args.phrase), indent=2, ensure_ascii=False))
 
 
 def documents(conn, args):

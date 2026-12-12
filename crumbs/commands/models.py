@@ -8,6 +8,7 @@ def register(add):
     add("check-models", check_models, "exercise configured endpoints on generated images and synthetic Ask", store=False)
     add("check-documents", check_documents, "test vision on generated travel and receipt cards", store=False)
     add("evaluate-text", evaluate_text, "compare multilingual retrieval on sample phrases and stored dish readings")
+    add("index-text", index_text, "index current dish names and captions for local cross-language retrieval")
     add("embed", embed, "compute DINOv3 embeddings for imported photos")
     cls = add("classify", classify, "classify photos with the configured decision model")
     cls.add_argument("--workers", type=int, default=4)
@@ -30,6 +31,12 @@ def register(add):
     regions = add("evaluate-regions", evaluate_regions, "estimate extra extraction reads from saved boxes, offline")
     for report in (models, regions):
         report.add_argument("files", nargs="*", metavar="NAME=FILE", help="optional saved classification JSONL")
+
+
+def index_text(conn, args):
+    from ..text_index import build
+
+    print(json.dumps(build(conn), indent=2))
 
 
 def evaluate_text(conn, args):

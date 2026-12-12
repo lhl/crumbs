@@ -1,4 +1,5 @@
 """Local CPU retrieval over stored text. No model names resolved over the network."""
+import hashlib
 from importlib import import_module
 import os
 from pathlib import Path
@@ -16,6 +17,18 @@ def directory() -> Path:
 def installed() -> bool:
     root = directory()
     return all((root / name).is_file() for name in ("modules.json", "model.safetensors", "tokenizer.json"))
+
+
+def fingerprint(root, precision):
+    """Identify local weights, tokenizer, prompts and pooling independently of path."""
+    key = hashlib.sha256(precision.encode())
+    for path in sorted(root.rglob("*")):
+        if path.suffix not in {".safetensors", ".json", ".model", ".txt"} or not path.is_file():
+            continue
+        with path.open("rb") as src:
+            key.update(path.relative_to(root).as_posix().encode() + b"\0")
+            key.update(hashlib.file_digest(src, "sha256").digest())
+    return key.hexdigest()
 
 
 def normalize(vectors, count):
@@ -37,14 +50,18 @@ class Encoder:
         try:
             torch = import_module("torch")
             library = import_module("sentence_transformers")
+            root = directory().resolve()
             self.model = library.SentenceTransformer(
-                str(directory().resolve()), device="cpu", local_files_only=True, trust_remote_code=False,
+                str(root), device="cpu", local_files_only=True, trust_remote_code=False,
                 model_kwargs={"use_safetensors": True, "dtype": torch.float32})
             features = getattr(torch.cpu, "get_capabilities", lambda: {})()
             self.precision = "float32"
             if features.get("avx512_bf16"):
                 self.model.to(torch.bfloat16)
                 self.precision = "bfloat16"
+            dimension = getattr(self.model, "get_embedding_dimension", None)
+            self.dimension = dimension() if dimension else self.model.get_sentence_embedding_dimension()
+            self.key = fingerprint(root, self.precision)
         except ImportError:
             raise ValueError("Install the text extra with a compatible CPU PyTorch build") from None
         except Exception:

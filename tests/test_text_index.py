@@ -1,0 +1,142 @@
+"""Private local retrieval over active readings only."""
+from contextlib import closing
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+import numpy as np
+
+from crumbs import db, descriptions, pipeline, text_encoder, text_index as index
+from crumbs.sources import removal
+from test_checkins import fixture
+
+
+class Encoder:
+    key = "test-encoder"
+    dimension = 2
+
+    def __init__(self):
+        self.docs = []
+        self.queries = []
+
+    def encode(self, terms, *, query=False):
+        (self.queries if query else self.docs).extend(terms)
+        return np.array([[1, 0] if t in ("soup", "スープ", "miso soup") else
+                         [0, 1] if t == "matcha parfait" else [-1, 0] for t in terms], dtype=np.float32)
+
+
+class TextIndexTests(TestCase):
+    def setUp(self):
+        self.c = self.enterContext(closing(fixture()))
+        self.encoder = Encoder()
+        self.enterContext(patch.object(text_encoder, "Encoder", return_value=self.encoder))
+
+    def save(self, mid, dishes):
+        with self.c:
+            data = json.dumps({"dish_candidates": [{"name": name, "basis": basis} for name, basis in dishes]})
+            self.c.execute("UPDATE extractions SET data_json=? WHERE media_id=?", (data, mid))
+
+    def test_replay_and_new_sources_reuse_terms_without_persisting_text(self):
+        c = self.c
+        before = pipeline.stale_stages(c)
+        self.assertEqual(index.build(c), {"distinct_terms": 4, "encoded": 4, "written": 4, "removed": 0})
+        self.assertEqual(pipeline.stale_stages(c), before)
+        self.assertNotIn("miso soup", str(list(map(tuple, c.execute("SELECT * FROM photo_text_vectors")))))
+        self.assertEqual(index.build(c), {"distinct_terms": 4, "encoded": 0, "written": 0, "removed": 0})
+        self.save(3, [("  ＭＩＳＯ    SOUP ", "seen")])
+        stale = index.related(c, "スープ")
+        self.assertEqual((stale["indexed"], stale["expected"]), (3, 4))
+        self.assertEqual(stale["items"][0]["field"], "menu")
+        self.assertNotIn("soup dumplings", str(stale))
+        self.assertEqual(index.build(c), {"distinct_terms": 3, "encoded": 0, "written": 1, "removed": 1})
+        self.assertEqual(len(self.encoder.docs), 4)
+        first = index.related(c, "スープ")["items"][0]
+        self.assertEqual((first["field"], first["photos"], first["media_id"]), ("visible dish", 2, 3))
+        self.assertEqual(first["cosine"], 1)
+        self.assertNotIn("miso soup", str(index.related(c, "soup")).casefold())
+        self.save(3, [("Miso soup", "read_on_receipt")])
+        self.assertNotIn("visible dish", str(index.related(c, "スープ")["items"][0]))
+        self.assertEqual(index.build(c)["encoded"], 0)
+        self.assertEqual(self.encoder.queries, ["スープ", "スープ", "soup", "スープ"])
+
+    def test_selected_captions_and_dishes_only_and_one_result_per_photo(self):
+        c = self.c
+        with c:
+            c.execute("UPDATE extractions SET role='comparator'")
+            run = c.execute("INSERT INTO runs(stage,created_by) VALUES('describe','test')").lastrowid
+            c.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
+                         VALUES(1,?,?,?,?,?)""", (*descriptions.active_key(),
+                         json.dumps({"caption": "Warm tea", "dishes_visible": ["Miso soup"],
+                                     "privacy_cues": ["omit"], "service_number": "omit"}), run))
+        self.assertEqual(index.build(c)["encoded"], 2)
+        self.assertEqual(set(self.encoder.docs), {"warm tea", "miso soup"})
+        result, = index.related(c, "スープ")["items"]
+        self.assertEqual((result["field"], result["source"]), ("visible dish", "description"))
+        result, = index.related(c, "miso")["items"]
+        self.assertEqual(result["field"], "caption")
+        with patch.object(descriptions, "active_key", return_value=("other", "ckpt", "other")):
+            self.assertEqual(index.related(c, "tea")["items"], [])
+        for query in (" ", "a" * 161):
+            with self.assertRaises(ValueError):
+                index.related(c, query)
+
+    def test_encoder_changes_and_concurrent_edit_do_not_mix_vector_spaces(self):
+        c = self.c
+        index.build(c)
+        self.encoder.key = "replacement"
+        with self.assertRaisesRegex(ValueError, "differ"):
+            index.related(c, "soup")
+        previous = list(map(tuple, c.execute("SELECT * FROM photo_text_vectors")))
+        original = self.encoder.encode
+
+        def concurrent(terms):
+            self.assertFalse(c.in_transaction)
+            self.save(1, [("other", "seen")])
+            return original(terms)
+
+        with patch.object(self.encoder, "encode", side_effect=concurrent), self.assertRaisesRegex(ValueError, "changed"):
+            index.build(c)
+        self.assertEqual(previous, list(map(tuple, c.execute("SELECT * FROM photo_text_vectors"))))
+        stats = index.build(c)
+        self.assertEqual((stats["encoded"], stats["removed"]), (3, 4))
+        self.assertNotIn("miso soup", str(index.related(c, "スープ")))
+        with c:
+            c.execute("UPDATE photo_text_vectors SET vector=zeroblob(8)")
+        with self.assertRaisesRegex(ValueError, "Invalid text"):
+            index.related(c, "soup")
+        self.assertEqual(index.build(c)["encoded"], 3)
+        self.assertEqual(index.related(c, "soup")["indexed"], 3)
+
+    def test_photo_withdrawal_removes_only_the_affected_vectors(self):
+        c = self.c
+        with c:
+            c.execute("UPDATE visits SET created_by='group-synthetic'")
+            c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES('photos','test','test')")
+            c.execute("UPDATE media_items SET import_id=2 WHERE id=3")
+        pipeline.run(c, inference=False)
+        initial = removal.remove(c, 2)
+        index.build(c)
+        with self.assertRaises(ValueError):
+            removal.remove(c, 2, initial["confirmation"])
+        plan = removal.remove(c, 2)
+        self.assertEqual(plan["effects"]["photo_outputs"]["photo_text_vectors"], 1)
+        removal.remove(c, 2, plan["confirmation"])
+        self.assertEqual(c.execute("SELECT count(*) FROM photo_text_vectors").fetchone()[0], 3)
+        self.assertNotIn("soup dumplings", str(index.related(c, "スープ")))
+        self.assertFalse(c.execute("PRAGMA foreign_key_check").fetchall())
+        db.init_schema(c)
+
+    def test_fingerprint_is_sensitive_to_nested_weights_config_and_precision(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "dense").mkdir()
+        weights = root / "dense" / "model.safetensors"
+        weights.write_bytes(b"a")
+        first = text_encoder.fingerprint(root, "float32")
+        self.assertNotEqual(first, text_encoder.fingerprint(root, "bfloat16"))
+        weights.write_bytes(b"b")
+        second = text_encoder.fingerprint(root, "float32")
+        self.assertNotEqual(first, second)
+        (root / "config.json").write_text("{}")
+        self.assertNotEqual(second, text_encoder.fingerprint(root, "float32"))

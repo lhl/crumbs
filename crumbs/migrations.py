@@ -1088,6 +1088,21 @@ def m58_checkin_decisions(conn):
     """)
 
 
+def m59_photo_text(conn):
+    """A replaceable local retrieval index. Recover the actual reading from active evidence."""
+    conn.execute("""CREATE TABLE photo_text_vectors (
+        media_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+        digest BLOB NOT NULL CHECK(length(digest)=32),
+        encoder TEXT NOT NULL,
+        dim INTEGER NOT NULL CHECK(dim>0),
+        vector BLOB NOT NULL CHECK(length(vector)=dim*4),
+        created_by TEXT NOT NULL,
+        run_id INTEGER NOT NULL REFERENCES runs(id),
+        PRIMARY KEY(media_id,digest)
+    )""")
+    _track_revisions(conn, "photo_text_vectors")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1146,6 +1161,7 @@ MIGRATIONS = [
     (56, "owner photo UTC offsets", m56_clock_edits),
     (57, "explicit venue shortlists and likes", m57_venue_preferences),
     (58, "project owner check-in choices separately from inferred associations", m58_checkin_decisions),
+    (59, "local vectors for active dish and caption readings", m59_photo_text),
 ]
 
 

@@ -98,6 +98,44 @@ class CheckinChoiceTests(TestCase):
         self.assertFalse(c.execute("SELECT 1 FROM corrections").fetchone())
         self.assertNotEqual(options(c, 1)[0]["choice"], choice)
 
+    def test_restored_photos_cannot_reclaim_a_later_confirmation(self):
+        for revised in (False, True):
+            with self.subTest(revised=revised), closing(two_stops()) as c:
+                review.answer_question(c, 10, "link", choice=options(c, 1)[-1]["choice"])
+
+                def regroup(extra_photo_at=None):
+                    partial = extra_photo_at is not None
+                    with c:
+                        if partial:
+                            c.execute("UPDATE visit_media SET visit_id=? WHERE media_id=3", (extra_photo_at,))
+                        for table in ("review_questions", "visit_resolutions"):
+                            c.execute(f"DELETE FROM {table}" + (" WHERE visit_id IN (1,3)" if partial else ""))
+                        return corrections.reproject(c, reconcile.ALGO, [1, 3] if partial else None)
+
+                # Change one photo set, confirm on the competing stop, undo the change.
+                self.assertEqual(regroup(1)["ambiguous_visits"], 1)
+                if revised:
+                    add(c, "second", "Revised Mall", "2025-11-24 04:30:00", venue="new")
+                picked = options(c, 2)[0]
+                review.answer_question(c, 11, "link", choice=picked["choice"])
+                for extra in (3, None):
+                    self.assertEqual(regroup(extra)["ambiguous_visits"], 1)
+                    self.assertIsNone(checkins.evidence(c, 1))
+                    self.assertEqual(checkins.evidence(c, 2)["id"], picked["id"])
+                    self.assertEqual(checkins.timeline(c, {"photos": ["linked"]})["total"], 1)
+                    q = review.inbox(c, kind="regroup")["question"]
+                    self.assertEqual(q["visit"]["visit_id"], 1)
+                    self.assertIn("different photos", q["visit"]["review"]["question"])
+                    self.assertNotIn("choice", options(c, 1)[-1])
+                review.reopen(c, **review.inbox(c)["history"][0]["reopen"])
+                regroup()
+                self.assertFalse(c.execute("SELECT 1 FROM current_visit_checkins").fetchone())
+                q = review.inbox(c, kind="regroup")["question"]
+                review.answer_question(c, q["question_id"], "link", choice=options(c, 1)[-1]["choice"])
+                regroup()
+                self.assertEqual(checkins.evidence(c, 1)["id"], picked["id"])
+                self.assertIsNone(checkins.evidence(c, 2))
+
     def test_competing_owner_requests_claim_an_observation_once(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         path = root / "choices.db"

@@ -59,6 +59,25 @@ def backfill(conn) -> int:
     return made
 
 
+def _reassigned_checkins(conn) -> set[int]:
+    """Earlier owner confirmations displaced by a newer one for this source.
+
+    A photo set can disappear during a split, freeing its check-in to be
+    reviewed elsewhere. If the old set returns, never silently reinstate
+    that answer, even after the newer one has itself been reopened.
+    """
+    return {row[0] for row in conn.execute("""
+        SELECT id FROM (
+            SELECT c.id, row_number() OVER (
+                PARTITION BY o.provider,o.external_id ORDER BY c.id DESC
+            ) AS position
+            FROM corrections c JOIN checkin_observations o
+              ON o.id=json_extract(c.answer_json,'$.checkin_id')
+            WHERE c.target='visit_place' AND c.status='named'
+              AND json_extract(c.answer_json,'$.confirmed_checkin')=1
+        ) WHERE position>1""")}
+
+
 def reproject(conn, question_algo: str, visit_ids=None) -> dict:
     """Hold split, partial and competing answers for explicit review.
 
@@ -84,6 +103,7 @@ def reproject(conn, question_algo: str, visit_ids=None) -> dict:
         for vid in visits:
             touched[vid].append((mids, c))
 
+    reassigned = _reassigned_checkins(conn)
     for visit_id, answers in touched.items():
         if visit_ids is not None and visit_id not in visit_ids:
             continue
@@ -91,12 +111,14 @@ def reproject(conn, question_algo: str, visit_ids=None) -> dict:
         current = by_visit[visit_id]
         # A partial answer cannot establish that the rest of a joined stop
         # was the same place. This also keeps the question editable by set.
-        if mids != current:
+        if mids != current or c["id"] in reassigned:
+            prompt = ("The photos in this stop changed. What place do they show?" if mids != current else
+                      "You later linked this check-in to different photos. What place do these photos show?")
             stats["ambiguous_visits"] = stats.get("ambiguous_visits", 0) + 1
             conn.execute(
                 "INSERT INTO review_questions (visit_id, question, kind, priority, created_by) "
                 "VALUES (?, ?, 'regroup', 100, 'corrections-v1')",
-                (visit_id, "The photos in this stop changed. What place do they show?"))
+                (visit_id, prompt))
             continue
         if c["status"] in ("reopened", "requested"):
             from .reconcile import owner_question

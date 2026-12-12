@@ -222,4 +222,6 @@ During an open place review, History and `GET /v1/review/inbox` can offer a `cho
 
 Confirming a check-in preserves the specific observation you reviewed with that set of photos. A later sync may add a different venue nearby or update that same check-in. History keeps the confirmed version on the stop and labels it when a newer version exists. The check-in timeline shows current records. A new version never inherits your confirmation. The old distance and time gap can be unavailable for older answers.
 
+Changing the stop's photo set puts its confirmation on hold. If you link the same check-in to a different stop and then restore the original grouping, only the later confirmation applies. The earlier stop returns to **Review places → Regrouped stops**. Reopening the newer answer leaves both stops available for review.
+
 A rejection excludes that provider check-in from the same photo stop, even if the provider revises the venue. A different check-in at that venue remains eligible. [Reopen the review](history.md#revise-an-answer-or-a-skip) to reconsider the answer using current evidence. Neither action edits the provider record or the independent evaluation.

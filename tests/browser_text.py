@@ -1,5 +1,6 @@
-"""Related readings from known text vectors, without loading real weights."""
+"""Repeated and related readings on generated data, without real weights."""
 from contextlib import closing
+import json
 from unittest.mock import patch
 
 from playwright.sync_api import expect
@@ -8,6 +9,64 @@ from asgi_server import live_api
 from crumbs import api, db, text_encoder, text_index
 from test_checkins import fixture
 from test_text_index import Encoder
+
+
+def recurring_dishes(browser, root, web, errors):
+    store = root / "repeated.db"
+    with closing(fixture()) as c, closing(db.connect(store)) as target:
+        with c:
+            for mid in range(1, 4):
+                c.execute("UPDATE extractions SET data_json=? WHERE media_id=?", (json.dumps({
+                    "dish_candidates": [
+                        {"name": "<Parfait> with tea", "basis": "seen"},
+                        {"name": "Cedar soup", "basis": "seen" if mid != 3 else "read_on_menu"}]}), mid))
+        c.backup(target)
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+        page.set_default_timeout(8000)
+        page.goto(web)
+        page.locator("#btn-history").click()
+        page.locator("[data-section=photos]").click()
+        scope = page.get_by_label("Photo scope")
+        query = page.get_by_label("Search photos", exact=True)
+        status = page.locator("#history-status")
+        cards = page.locator(".photo-match")
+        expect(cards).to_have_count(3)
+        page.get_by_label("Group similar shots").check()
+        scope.select_option("recurring")
+        expect(page.get_by_label("Group similar shots")).not_to_be_visible()
+        expect(status).to_contain_text("1–2 of 2")
+        expect(cards.first).to_contain_text("<Parfait> with tea")
+        expect(cards.locator("parfait")).to_have_count(0)
+        expect(cards.first).to_contain_text("3 dates")
+        expect(cards.last).to_contain_text("2 dates")
+        for width in (320, 390, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.locator("#history").evaluate("el => el.scrollWidth <= el.clientWidth")
+        query.fill("Ｃｅｄａｒ")
+        query.press("Enter")
+        expect(cards).to_have_count(1)
+        cards.get_by_text("View 2 photos").click()
+        expect(status).to_contain_text("Cedar soup · 2 dates")
+        expect(cards).to_have_count(2)
+        expect(cards.first).to_contain_text("visible dish")
+        expect(cards.first).not_to_contain_text("Parfait")
+        cards.first.locator("img").click()
+        expect(page.locator("#viewer")).to_be_visible()
+        page.keyboard.press("Escape")
+        cards.first.get_by_text("See evidence").click()
+        expect(page.locator("#history .ask-card")).to_have_count(1)
+        page.locator("#history-back").click()
+        page.get_by_text("Back to dish names").click()
+        expect(scope).to_have_value("recurring")
+        expect(query).to_have_value("Ｃｅｄａｒ")
+        expect(cards).to_have_count(1)
+        scope.select_option("all")
+        expect(page.get_by_label("Group similar shots")).to_be_visible()
+        expect(page.locator(".repeated-dish")).to_have_count(0)
+        page.close()
 
 
 def related_photos(browser, root, web, errors):

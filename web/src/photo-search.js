@@ -6,7 +6,7 @@ import { createClockEditor } from './clock-editor.js';
 
 export function photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos }) {
   const editClock = createClockEditor();
-  let filter;
+  let filter, dishList;
   function button(label, handler) {
     const b = document.createElement('button');
     b.textContent = label;
@@ -21,8 +21,11 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     const input = form.querySelector('[type=search]');
     const group = form.querySelector('[type=checkbox]');
     const semantic = current.scope === 'related';
-    group.closest('label').hidden = semantic;
-    input.placeholder = semantic ? 'Describe a dish or scene' : 'Caption, label, text, dish or date';
+    const recurring = current.scope === 'recurring';
+    group.closest('label').hidden = semantic || recurring;
+    input.placeholder = semantic ? 'Describe a dish or scene' :
+      recurring ? 'Words in a dish name' : 'Caption, label, text, dish or date';
+    if (recurring || filter?.scope === 'recurring') content.replaceChildren();
     if (semantic && !current.q) {
       filter = current;
       status.textContent = 'Enter a phrase to find related dish readings and captions across languages.';
@@ -54,6 +57,19 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     const grid = document.createElement('div');
     grid.className = 'photo-results';
     content.replaceChildren(grid);
+    const dish = page.selected_dish;
+    if (dish) {
+      status.textContent = `${dish.name} · ${dish.dates} dates · ${range} photos · Visible dish readings`;
+      const bar = document.createElement('div');
+      bar.className = 'result-pages';
+      bar.append(button('Back to dish names', () => {
+        input.value = dishList.filter.q;
+        results(dishList.filter, dishList.top);
+      }));
+      grid.before(bar);
+    } else if (recurring) {
+      status.textContent = `${range} · Dish names seen on two or more dates. Model readings can’t show who ate or liked a dish.`;
+    }
     for (const [i, p] of items.entries()) {
       const cell = document.createElement('div');
       cell.className = 'photo-match';
@@ -63,6 +79,19 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
       image.innerHTML = '<img alt="">';
       setImg(image.firstChild, p.media_id, 'thumb');
       const text = document.createElement('div');
+      if (recurring && !dish) {
+        const summary = p.dish;
+        text.className = 'repeated-dish';
+        text.innerHTML = `<strong>${esc(summary.name)}</strong><b>${summary.dates} dates</b>
+          <small>${esc(summary.first)} – ${esc(summary.latest)}</small>`;
+        cell.append(image, text, button(`View ${summary.photos} photos`, () => {
+          dishList = { filter: current, top: panel.scrollTop };
+          input.value = current.q;
+          results({ ...current, dish: summary.id, offset: 0 });
+        }));
+        grid.append(cell);
+        continue;
+      }
       text.innerHTML = `<b>${esc(when)}</b>
         <small>Photo ${p.media_id} · ${esc(p.category || 'unclassified')}</small>
         ${p.precision === 'second' ? `<small>${esc(clockEvidence(p))}</small>` : ''}
@@ -106,8 +135,9 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     }
     const pages = document.createElement('div');
     pages.className = 'result-pages';
-    if (previous != null) pages.append(button('Previous photos', () => results({ ...filter, offset: previous })));
-    if (next != null) pages.append(button('Next photos', () => results({ ...filter, offset: next })));
+    const unit = recurring && !dish ? 'dish names' : 'photos';
+    if (previous != null) pages.append(button(`Previous ${unit}`, () => results({ ...filter, offset: previous })));
+    if (next != null) pages.append(button(`Next ${unit}`, () => results({ ...filter, offset: next })));
     content.append(pages);
     panel.scrollTop = top;
   }
@@ -118,6 +148,7 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
       <input type="search" aria-label="Search photos" placeholder="Caption, label, text, dish or date" maxlength="160">
       <select aria-label="Photo scope">
         <option value="all">All photos</option>
+        <option value="recurring">Repeated dishes</option>
         <option value="related" hidden>Related dishes &amp; captions</option>
         <option value="text">With visible text</option>
         <option value="caption">With captions</option>
@@ -139,7 +170,7 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     group.checked = state.grouped === '1';
     form.onsubmit = e => {
       e.preventDefault();
-      const grouped = group.checked && scope.value !== 'related' ? '1' : '0';
+      const grouped = group.checked && !['related', 'recurring'].includes(scope.value) ? '1' : '0';
       results({ q: input.value.trim(), scope: scope.value, grouped, offset: 0 });
     };
     scope.onchange = () => form.requestSubmit();

@@ -56,6 +56,8 @@ With at least 30 eligible answers including both confirmations and rejections, t
 
 ## Repeated dish names
 
+Choose **History → Photos → Repeated dishes**. Search within the names or leave the field empty for all repeats. Use the photo count button on a name to inspect the readings, then **See evidence** on a photo to check the source at its stop. **Back to dish names** returns to the previous list and scroll position.
+
 `crumbs recurring-dishes` lists dish readings that appear in grouped food photos on two or more local dates. Give it a phrase such as `crumbs recurring-dishes 'tea cake'` to match words in the name. The count of dates comes first, with the newest supporting photo breaking ties. Ten photos on the same day contribute one date.
 
 The [meal evidence rules](#possible-meals) apply to each photo. A reading can qualify at any hour. The grouping ignores case, character width and extra whitespace but preserves spelling and punctuation differences. It does not combine translations or establish what anyone ate, ordered or liked.

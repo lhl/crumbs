@@ -272,6 +272,9 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .photo-search select { max-width: 100%; }
 .related-reading { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #e1e6e2; }
 .related-reading strong { display: block; margin: 3px 0; color: #14523f; }
+.repeated-dish { max-width: 100%; overflow-wrap: anywhere; }
+.repeated-dish strong { display: block; color: #14523f; font-size: 1.12em; margin-bottom: 5px; }
+.repeated-dish b { font-weight: 600; }
 #history .photo-search input[type=checkbox] { width: 16px; height: 16px; accent-color: #195c4b; }
 .result-pages { margin: 16px 0; justify-content: center; }
 .photo-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; }

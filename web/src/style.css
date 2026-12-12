@@ -232,6 +232,10 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #history h3 { font-size: 14px; margin: 14px 0 8px; color: #14523f; }
 #history article p { margin: 4px 0 8px; white-space: pre-wrap; }
 #history .evidence-row { padding: 10px 0; border-top: 1px solid #eee; border-radius: 0; }
+.earlier-checkins { margin: 12px 0; padding: 10px 14px; background: #edf4f0; border-radius: 10px; overflow-wrap: anywhere; }
+.earlier-checkins summary { font-weight: 650; color: #14523f; cursor: pointer; padding: 4px 0; }
+.earlier-checkins > div { border-top: 1px solid #d2e3db; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; }
+.earlier-checkins > div > div { flex: 1 1 160px; }
 #history .directory-clue { background: #edf4f0; border-left: 3px solid #42806c; padding: 7px 10px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 #history .description { padding: 8px 10px; margin: 10px 0; background: #f4f3ef; border-radius: 10px; }
 #history .description summary { color: #30554b; font-size: 13px; }

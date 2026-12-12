@@ -228,6 +228,27 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     </div>`;
   }
 
+  function earlierCheckins(prior) {
+    const state = stack.at(-1);
+    const details = document.createElement('details');
+    details.className = 'earlier-checkins';
+    details.open = Boolean(state.earlier);
+    details.ontoggle = () => { state.earlier = details.open; };
+    const shown = prior.examples.length;
+    const partial = shown < prior.venues;
+    details.innerHTML = `<summary>Earlier check-ins nearby · ${count(prior.venues, 'venue')}</summary>
+      <p>Foursquare · within ${prior.radius_m} m of this stop, over a day earlier. These records don’t confirm a return visit.${partial ? ` Showing ${shown} venues, name matches first.` : ''}</p>`;
+    for (const p of prior.examples) {
+      const row = document.createElement('div');
+      row.innerHTML = `<div><b>${esc(p.name)}</b>
+        <small>${p.distance_m} m · ${count(p.dates, 'earlier date')}${p.name_match ? ' · Matches a name read in the photos' : ''}</small></div>
+        <button>See ${esc(p.day)}</button>`;
+      row.querySelector('button').onclick = () => push('day', p.day, p.day);
+      details.append(row);
+    }
+    return details;
+  }
+
   function inspect(box, stop) {
     const e = stop.evidence;
     const ranking = e.ranking.map((p) => `<li><b>${esc(p.name)}</b> · ${esc(p.source)} · ${esc(p.score)} points
@@ -238,6 +259,9 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       ${e.stays.map((s) => `<p>Location history · dwell ${esc(s.time_relation)} · ${Math.round(s.center_distance_m)} m away</p>`).join('')}
       <h2>Photo evidence</h2>
       <p>Labels and text are model readings. A menu item alone doesn’t establish what you ordered.</p>`;
+    if (e.earlier_checkins?.venues) {
+      box.querySelector('h2:last-of-type').before(earlierCheckins(e.earlier_checkins));
+    }
     const starts = new Map(e.moments.map((m) => [m.media[0], m]));
     const differentClocks = new Set(e.moments.map(m => m.offset_min)).size > 1;
     for (const [i, p] of e.photos.entries()) {

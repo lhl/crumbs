@@ -143,7 +143,8 @@ def main(root):
     add_night(conn)
     with conn:
         conn.execute("UPDATE itinerary_observations SET status='tentative' WHERE kind='flight'")
-        conn.execute("UPDATE visits SET started_utc=datetime(started_at,'-9 hours'), ended_utc=datetime(ended_at,'-9 hours')")
+        conn.execute("""UPDATE visits SET started_utc=datetime(started_at,'-9 hours'),
+                         ended_utc=datetime(ended_at,'-9 hours'), local_date=substr(started_at,1,10)""")
     segments.build(conn)
     flights = root / "flights.csv"
     write_csv(flights, flight(Date="2025-11-24", **{"Gate Departure (Scheduled)": "2025-11-24T01:00",
@@ -268,6 +269,15 @@ def main(root):
         expect(clue).to_contain_text("Visit unverified")
         expect(page.locator("#history ol")).to_contain_text("gps 40 m")
         expect(page.locator("#history .candidate")).to_have_count(2)
+        prior = page.locator(".earlier-checkins")
+        prior.locator("summary").click()
+        expect(prior).to_contain_text("2 venues")
+        expect(prior).to_contain_text("Prior Inn")
+        expect(prior).not_to_contain_text("Former Lodge")
+        prior.get_by_text("See 2012-01-01", exact=True).click()
+        expect(page.locator(".day-events")).to_contain_text("Prior Inn")
+        page.locator("#history-back").click()
+        expect(prior.locator("button").first).to_be_visible()
         page.locator("#history-back").click()
         expect(page.locator("#history .ask-card")).to_have_count(1)
         page.locator("[data-section=trips]").click()

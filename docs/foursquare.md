@@ -158,6 +158,12 @@ Run `crumbs reconcile` after syncing. It rebuilds the stop links using the same 
 
 The review inbox can ask about a link. Confirming records an owner-provided name. Rejecting suppresses that association while preserving the original check-in. New sync data takes effect on the next reconciliation. Hosted Ask can see matching place names when enabled.
 
+### Inspect earlier check-ins nearby
+
+In **History → See evidence**, expand **Earlier check-ins nearby** when available. It uses the [earlier check-in comparison](#compare-earlier-check-ins) within 150 m. It can appear even without a check-in during the photo stop. Select a date to see that day's observations and use Back to return.
+
+The owner view shows up to five venues, with matching photo names first, then nearer examples. For each venue ID, it shows the most recent qualifying check-in that matched a distinctive name read in the photos, or the latest qualifying example otherwise. The displayed date, name and distance refer to that one check-in. The count covers all distinct qualifying dates at that venue. These clues do not change place scores or answer a review question.
+
 ## Browse all observations
 
 Open [History → Check-ins](history.md#check-in-history) for a searchable timeline independent of photo coverage. You can browse immediately after a sync or import. Run `crumbs run --no-inference` to update the optional links to photo stops.

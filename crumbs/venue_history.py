@@ -50,9 +50,25 @@ def earlier(conn, visit, *, index=None):
         if distance > max(RADII_M):
             continue
         if readings is None:
-            readings = {names.normalize(n) for n in names.photo_names(conn, visit["id"]) if names.specific(names.core(n))}
+            readings = {names.normalize(n) for n in names.photo_names(conn, visit["id"])
+                        if names.distinctive(names.core(n))}
         found.append(Prior(distance, r, names.normalize(r["venue_name"]) in readings))
     return sorted(found, key=lambda p: (p.distance, p.row["id"]))
+
+
+def clues(conn, visit):
+    """One dated example per venue. Prefer a matching name, then the most recent observation."""
+    groups = defaultdict(list)
+    for p in earlier(conn, visit):
+        groups[p.row["venue_id"]].append(p)
+    examples = []
+    for observations in groups.values():
+        chosen = max(observations, key=lambda p: (p.name_match, p.row["checked_utc"], -p.distance))
+        examples.append({"name": chosen.row["venue_name"], "day": chosen.row["day"],
+                         "distance_m": round(chosen.distance), "name_match": chosen.name_match,
+                         "dates": len({p.row["day"] for p in observations})})
+    examples.sort(key=lambda item: (not item["name_match"], item["distance_m"], item["name"]))
+    return {"venues": len(examples), "examples": examples[:5], "radius_m": max(RADII_M)}
 
 
 def _scores(priors, radius, target, directory):

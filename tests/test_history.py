@@ -54,6 +54,27 @@ class HistoryTests(TestCase):
         self.addCleanup(self.c.close)
         add_trip(self.c)
 
+    def test_earlier_checkins_only_on_owner_stop(self):
+        from crumbs.api import queries
+
+        c = self.c
+        c.execute("UPDATE visits SET local_date=substr(started_at,1,10)")
+        for i in range(6):
+            add(c, f"prior{i}", "Synthetic Prior", "2025-10-12 02:00:00", f"omit-{i}")
+        add(c, "sign", "Synthetic Grill", "2025-10-06 16:00:00", "omit-venue", 35.0126)
+        add(c, "later", "Different Name", "2025-10-09 02:00:00", "omit-venue")
+        add(c, "same", "Contemporaneous", venue="same")
+        detail = history.read(c, {"visit": ["1"]})["stops"][0]
+        clues = detail["evidence"]["earlier_checkins"]
+        self.assertEqual((clues["venues"], len(clues["examples"])), (7, 5))
+        self.assertEqual(clues["examples"][0], {"name": "Synthetic Grill", "name_match": True,
+                         "distance_m": 111, "day": "2025-10-07", "dates": 2})
+        for value in ("omit-", "lat", "checked_utc", "Contemporaneous"):
+            self.assertNotIn(value, json.dumps(clues))
+        self.assertNotIn("earlier_checkins", json.dumps(history.read(c, {"trip": ["5"]})))
+        for response in (detail["card"], queries.visit(c, 1, 1), queries.visit(c, 1, 2)):
+            self.assertNotIn("Synthetic Prior", json.dumps(response))
+
     def test_trip_day_and_evidence(self):
         home = history.read(self.c, {})
         self.assertEqual((len(home["days"]), len(home["places"]), home["unknown_places"]), (3, 1, 2))

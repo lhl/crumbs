@@ -15,6 +15,8 @@ Keep original files, exports, messages and logs in ignored private directories. 
 
 The core package includes offline geocoding, time zones, calendar support and Pillow for saved mask handling. The `places` extra adds OSM and Overture import support. The `shisa` extra provides the hosted decision client. Installing it alone makes no remote model requests. The optional `models` extra adds PyTorch and Transformers for local DINOv3 embedding. Install a hardware-compatible PyTorch build on the machine doing that work. Use `uv sync --inexact` when keeping extra packages already present in an environment.
 
+The `text` extra adds [local cross-language retrieval](model-endpoints.md#evaluate-cross-language-retrieval) with Sentence Transformers. Select a compatible CPU build of PyTorch on the processing machine. The standard tests use deterministic vectors and require no model files.
+
 After changing dependencies, run `uv lock` and review the lockfile before committing it. Use public registry URLs only. The frontend has its own npm lockfile in `web/`.
 
 ## CLI commands

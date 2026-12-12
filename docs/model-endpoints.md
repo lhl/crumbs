@@ -194,3 +194,28 @@ The owner label API uses `visible_name` with a string for the transcription, an 
 - Balanced recall averages name and abstention recall equally. It requires both positive and negative labels.
 
 [Compare crops](regions.md#compare-venue-name-readings) to score the same vision model on three views of each image. Use `crumbs-shisa compare-crops --synthetic` for generated scenes only.
+
+## Evaluate cross-language retrieval
+
+`crumbs evaluate-text` compares text embeddings against known target phrases in English, Japanese, Chinese and Korean. It runs on CPU with local files. It uses no photo pixels or hosted services, including under the Shisa profile. No weights ship with Crumbs.
+
+Install the [PyTorch build for your machine](https://docs.pytorch.org/get-started/locally/) and the `text` extra. Obtain a trusted, complete [Sentence Transformers](https://sbert.net/docs/package_reference/sentence_transformer/model.html) checkpoint with a safetensors model and tokenizer under its publisher’s terms. Set `CRUMBS_TEXT_MODEL` to the local directory or put it at `models/text` in an editable checkout. Use an empty store for just the synthetic comparison.
+
+```sh
+pip install -e '.[text]'
+export CRUMBS_TEXT_MODEL=~/models/embeddinggemma-300m
+crumbs evaluate-text
+```
+
+- `from_english` and `to_english` test 48 invented phrase pairs in both directions. Each query has 48 candidate readings. Top counts show how often the paired phrase appears in the first 1, 5 or 24 results.
+- `dish_readings` uses these examples plus 50 additional pairs. Each query needs at least one expected translation in the active extracted dish names. Ranking uses distinct terms after Unicode width, case and whitespace normalization. `nonliteral` leaves out terms containing all query words. The best rank of any listed target counts. The report contains only counts, ranks, precision and timings.
+- This is a retrieval check. The phrase list is incomplete. A result ranked above the target could be another valid translation, and the photo model could have read the target incorrectly. No score confirms a meal.
+
+On a Strix Halo CPU with eight threads and bfloat16, 97 queries had a target among 11,579 distinct dish readings. Each run used its model’s query and document encoders and cosine similarity over all 768 dimensions.
+
+| Local model | First of 48 from English | First of 48 to English | Top 24, archive | Top 24, nonliteral | Nonliteral median rank | Archive seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| [EmbeddingGemma 300M](https://huggingface.co/google/embeddinggemma-300m) | 42 | 43 | 55 | 67 | 4 | 33.2 |
+| [Granite Embedding 278M Multilingual](https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual) | 19 | 18 | 25 | 29 | 187 | 17.9 |
+
+Timings exclude startup and the synthetic test. The evaluator uses bfloat16 when PyTorch reports AVX-512 BF16 support, float32 otherwise. No search results, place scores or production model settings change during this comparison.

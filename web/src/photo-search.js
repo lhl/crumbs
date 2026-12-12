@@ -43,9 +43,11 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
     scope.querySelector('[value=related]').hidden = !page.related_available;
     filter = current;
     const { items, total, matched, offset, next, previous } = page;
-    const note = current.scope === 'privacy'
-      ? 'Possible privacy cues only. Always check before sharing.'
-      : 'Captions, text and labels are model readings.';
+    const note = {
+      privacy: 'Possible privacy cues only. Always check before sharing.',
+      uncertain: 'The reader returned clues despite saying it could not determine the evidence.',
+      recovered: 'Some labels may be missing because the classifier stopped early.',
+    }[current.scope] || 'Captions, text and labels are model readings.';
     const range = items.length ? `${offset + 1}–${offset + items.length} of ${total.toLocaleString()}` : 'No matches';
     const folded = matched > total ? ` · ${matched.toLocaleString()} photos including similar shots` : '';
     if (page.related) {
@@ -100,8 +102,10 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
       }
       text.innerHTML = `<b>${esc(when)}</b>
         <small>Photo ${p.media_id} · ${esc(p.category || 'unclassified')}</small>
+        ${p.classification_recovered ? '<small>Labels recovered from a partial reply.</small>' : ''}
         ${p.precision === 'second' ? `<small>${esc(clockEvidence(p))}</small>` : ''}
         ${p.caption ? `<p>${esc(p.caption)}</p>` : ''}
+        ${!p.related && p.uncertain_reading ? '<div class="reading-warning">Uncertain reading. Check text, names and dishes against the photo.</div>' : ''}
         ${p.snippets.map(s => `<small><b>${esc(s.field)}</b> · ${esc(s.value)}</small>`).join('')}`;
       cell.append(image, text);
       if (p.related) {
@@ -110,7 +114,8 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         match.className = 'related-reading';
         const count = r.photos === 1 ? '' : ` · ${r.photos.toLocaleString()} photos`;
         match.innerHTML = `<small>${esc(r.field)} · model reading</small>
-          <strong>${esc(r.value)}</strong><small>Cosine ${r.cosine.toFixed(3)}${count}</small>`;
+          <strong>${esc(r.value)}</strong><small>Cosine ${r.cosine.toFixed(3)}${count}</small>
+          ${r.uncertain_reading ? '<div class="reading-warning">Uncertain reading. Check this match against the photo.</div>' : ''}`;
         text.prepend(match);
         if (r.value.length <= input.maxLength) {
           cell.append(button('Find this text', () => {
@@ -162,6 +167,8 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         <option value="recurring">Repeated dishes</option>
         <option value="related" hidden>Related dishes &amp; captions</option>
         <option value="text">With visible text</option>
+        <option value="uncertain">Uncertain readings</option>
+        <option value="recovered">Recovered labels</option>
         <option value="caption">With captions</option>
         <option value="privacy">With privacy cues</option>
         <option value="ungrouped">Outside stops</option>

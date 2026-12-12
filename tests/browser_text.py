@@ -109,6 +109,9 @@ def related_photos(browser, root, web, errors):
         with closing(fixture()) as c, closing(db.connect(store)) as target:
             with c:
                 c.execute("UPDATE extractions SET data_json=replace(data_json,'matcha parfait','<Parfait>')")
+                c.execute("""UPDATE extractions SET data_json=json_set(data_json,'$.cannot_determine',json('true'))
+                             WHERE media_id=1""")
+                c.execute("""UPDATE classifications SET raw_json='{"recovered":true}' WHERE media_id=3""")
             text_index.build(c)
             c.backup(target)
         with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
@@ -124,6 +127,13 @@ def related_photos(browser, root, web, errors):
             status = page.locator("#history-status")
             cards = page.locator(".photo-match")
             expect(cards).to_have_count(3)
+            scope.select_option("uncertain")
+            expect(cards).to_have_count(1)
+            expect(cards.first).to_contain_text("Uncertain reading")
+            expect(cards.first).not_to_contain_text("partial reply")
+            scope.select_option("recovered")
+            expect(cards.first).to_contain_text("Labels recovered from a partial reply")
+            expect(cards.first).not_to_contain_text("Uncertain reading")
             scope.select_option("related")
             expect(status).to_contain_text("Enter a phrase")
             expect(cards).to_have_count(0)
@@ -134,6 +144,8 @@ def related_photos(browser, root, web, errors):
             expect(cards.first).to_contain_text("menu · model reading")
             expect(cards.first).to_contain_text("miso soup")
             expect(cards.first).to_contain_text("Cosine 1.000")
+            expect(cards.locator(".reading-warning")).to_have_count(1)
+            expect(cards.first.locator(".related-reading .reading-warning")).to_contain_text("Uncertain reading")
             expect(page.locator(".related-reading strong").get_by_text("<Parfait>")).to_have_count(1)
             expect(cards.locator("parfait")).to_have_count(0)
             for width in (320, 390, 1280):
@@ -151,6 +163,7 @@ def related_photos(browser, root, web, errors):
             expect(scope).to_have_value("all")
             expect(query).to_have_value("miso soup")
             expect(cards).to_have_count(1)
+            expect(cards.first.locator(".reading-warning")).to_contain_text("Uncertain reading")
             expect(page.get_by_label("Group similar shots")).to_be_visible()
             with closing(db.connect(store)) as c, c:
                 c.execute("UPDATE extractions SET data_json=replace(data_json,'miso soup','noodles')")

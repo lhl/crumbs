@@ -132,6 +132,42 @@ class TextIndexTests(TestCase):
         db.init_schema(c)
 
     @patch.object(text_encoder, "installed", return_value=True)
+    def test_uncertain_reading_follows_current_match_without_reencoding(self, _installed):
+        c = self.c
+        search = photo_search.PhotoSearch()
+        params = {"q": ["スープ"], "scope": ["related"]}
+        index.build(c)
+        first = search.read(c, params)["items"][0]
+        self.assertNotIn("uncertain_reading", first["related"])
+        with c:
+            c.execute("""UPDATE extractions SET data_json=json_set(data_json,'$.cannot_determine',json('true'))
+                         WHERE media_id=1""")
+        after = search.read(c, params)["items"][0]
+        self.assertEqual(after["related"], first["related"] | {"uncertain_reading": True})
+        self.assertEqual(index.related(c, "スープ")["items"][0], after["related"] | {"media_id": 1})
+        self.assertEqual(index.build(c)["encoded"], 0)
+        with c:
+            c.execute("UPDATE extractions SET data_json=json_remove(data_json,'$.cannot_determine')")
+        self.assertEqual(search.read(c, params)["items"][0], first)
+
+    @patch.object(text_encoder, "installed", return_value=True)
+    def test_caption_match_does_not_inherit_uncertainty_of_a_separate_reading(self, _installed):
+        c = self.c
+        with c:
+            c.execute("""UPDATE extractions SET data_json='{"cannot_determine":true,"visible_text":"omit"}'
+                         WHERE media_id=1""")
+            run = c.execute("INSERT INTO runs(stage,created_by) VALUES('describe','test')").lastrowid
+            c.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
+                         VALUES(1,?,?,?,?,?)""", (*descriptions.active_key(), json.dumps({"caption": "miso soup"}), run))
+        index.build(c)
+        page = photo_search.PhotoSearch().read(c, {"q": ["スープ"], "scope": ["related"]})
+        photo = page["items"][0]
+        self.assertTrue(photo["uncertain_reading"])
+        self.assertEqual(photo["related"]["field"], "caption")
+        self.assertNotIn("uncertain_reading", photo["related"])
+        self.assertNotIn("omit", json.dumps(page))
+
+    @patch.object(text_encoder, "installed", return_value=True)
     def test_owner_photo_search_loads_lazily_and_refreshes_stale_matches(self, _installed):
         c = self.c
         search = photo_search.PhotoSearch()

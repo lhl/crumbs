@@ -305,4 +305,6 @@ crumbs related-photos "grilled eel"
 
 `GET /v1/photos` reports `related_available` when vectors and local checkpoint files are present. `GET /v1/photos?scope=related&q=grilled+eel` loads the local encoder on demand and returns photo cards with the specific `related` reading, evidence type, source, cosine and number of photos. It accepts a phrase of up to 160 characters. It has no paging or burst grouping. Compare `related.indexed` with `related.expected` to check coverage. A 409 indicates the model or index needs attention. Restart the API after switching checkpoints.
 
+An uncertain dish match carries `uncertain_reading: true` on the `related` result and in `crumbs related-photos`. The warning belongs to the example reading. A separate caption on the same photo does not inherit it. The current record supplies the warning even if the vector already existed. See [photo filters](history.md#owner-api) to inspect uncertain readings across the archive.
+
 This search is owner-only. It is absent from the read-only agent contract. Ordinary photo searches and prepared recurring phrases do not load the encoder.

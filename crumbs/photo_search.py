@@ -3,12 +3,12 @@ import json
 import re
 import threading
 
-from . import bursts, descriptions, embed, text_encoder, videos
+from . import bursts, descriptions, embed, extract, text_encoder, videos
 from .names import folded
 
 PAGE = 24
 SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated",
-          "adjusted", "recurring"}
+          "adjusted", "recurring", "uncertain", "recovered"}
 SELECT = """
     SELECT m.id AS media_id,m.captured_local,m.captured_precision AS precision,
            m.captured_at_source AS time_source,
@@ -17,7 +17,7 @@ SELECT = """
            EXISTS(SELECT 1 FROM current_clock_edits u WHERE u.media_id=m.id
                   AND u.offset_min IS NOT NULL) AS saved_offset,
            (SELECT min(visit_id) FROM visit_media WHERE media_id=m.id) AS visit_id,
-           c.labels_json,e.data_json,d.data_json AS description
+           c.labels_json,c.recovered_prefix,e.data_json,d.data_json AS description
     FROM media_items m
     LEFT JOIN current_classification c ON c.media_id=m.id
     LEFT JOIN current_extraction e ON e.media_id=m.id
@@ -75,9 +75,8 @@ def _date(row):
     return stamp[:10] if stamp and row["precision"] == "day" else stamp
 
 
-def _fields(row):
+def _fields(row, extraction):
     labels = json.loads(row["labels_json"] or "{}")
-    extraction = json.loads(row["data_json"] or "{}")
     description = json.loads(row["description"] or "{}")
     fields = {
         "date": _date(row),
@@ -99,8 +98,13 @@ def _fields(row):
 
 def _index(conn, key):
     for row in conn.execute(SELECT + ORDER, key):
-        fields = _fields(row)
+        reading = json.loads(row["data_json"] or "{}")
+        fields = _fields(row, reading)
         scopes = {"all"}
+        if extract.uncertain_reading(reading):
+            scopes.add("uncertain")
+        if row["recovered_prefix"]:
+            scopes.add("recovered")
         if "caption" in fields:
             scopes.add("caption")
         if "visible text" in fields:
@@ -133,7 +137,8 @@ def _photo(row):
 
 
 def _preview(row, terms):
-    fields = _fields(row)
+    reading = json.loads(row["data_json"] or "{}")
+    fields = _fields(row, reading)
     snippets = []
     for label, value in fields.items():
         if label in {"date", "category", "caption"}:
@@ -150,6 +155,8 @@ def _preview(row, terms):
             break
     return _photo(row) | {
         "category": fields.get("category"),
+        **({"classification_recovered": True} if row["recovered_prefix"] else {}),
+        **({"uncertain_reading": True} if extract.uncertain_reading(reading) else {}),
         "caption": fields.get("caption"), "snippets": snippets,
     }
 

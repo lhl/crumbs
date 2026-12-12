@@ -63,6 +63,33 @@ class PhotoSearchTests(TestCase):
         self.c.execute("UPDATE photo_descriptions SET data_json='{}'")
         self.assertEqual(self.query("train")["total"], 0)
 
+    def test_uncertainty_and_recovered_classification_are_independent_photo_filters(self):
+        c = self.c
+        self.assertEqual(self.query(scope="uncertain")["total"], 0)
+        with c:
+            c.execute("""UPDATE extractions SET data_json=json_set(data_json,'$.cannot_determine',json('true'))
+                         WHERE media_id=1""")
+            c.execute("""UPDATE extractions SET data_json='{"cannot_determine":true,"visible_text":" "}'
+                         WHERE media_id=2""")
+            c.execute("""UPDATE classifications SET raw_json='{"recovered":true,"private":"omit"}'
+                         WHERE media_id=3""")
+        item, = self.query(scope="uncertain")["items"]
+        self.assertEqual(item["media_id"], 1)
+        self.assertTrue(item["uncertain_reading"])
+        self.assertNotIn("classification_recovered", item)
+        self.assertEqual(self.query("fish", "uncertain")["items"], self.query("fish")["items"])
+        self.assertFalse(self.query("fish", "recovered")["items"])
+        other, = self.query(scope="recovered")["items"]
+        self.assertEqual(other["media_id"], 3)
+        self.assertTrue(other["classification_recovered"])
+        self.assertNotIn("uncertain_reading", other)
+        self.assertNotIn("omit", json.dumps(other))
+        with c:
+            c.execute("UPDATE classifications SET raw_json='{}'")
+            c.execute("UPDATE extractions SET role='comparator'")
+        self.assertEqual(self.query(scope="uncertain")["total"], 0)
+        self.assertEqual(self.query(scope="recovered")["total"], 0)
+
     def test_current_inputs_refresh_and_cache_does_not_cross_stores(self):
         other = fixture()
         self.addCleanup(other.close)

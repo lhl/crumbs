@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import descriptions, runs, text_encoder
+from . import descriptions, extract, runs, text_encoder
 from .names import folded
 
 ALGO = "text-v1(dishes,captions,nfkc,casefold)"
@@ -22,13 +22,20 @@ class Reading(NamedTuple):
     field: str
     value: str
     source: str
+    uncertain_reading: bool = False
+
+    def summary(self):
+        return {"media_id": self.media_id, "field": self.field, "value": self.value, "source": self.source,
+                **({"uncertain_reading": True} if self.uncertain_reading else {})}
 
 
 def _readings(conn):
     kinds = {"read_on_menu": "menu", "read_on_receipt": "receipt", "seen": "visible dish"}
     for mid, payload in conn.execute("SELECT media_id,data_json FROM current_extraction ORDER BY media_id"):
-        for dish in json.loads(payload).get("dish_candidates") or []:
-            yield Reading(mid, kinds.get(dish.get("basis"), "dish"), dish.get("name"), "extraction")
+        data = json.loads(payload)
+        uncertain = extract.uncertain_reading(data)
+        for dish in data.get("dish_candidates") or []:
+            yield Reading(mid, kinds.get(dish.get("basis"), "dish"), dish.get("name"), "extraction", uncertain)
     for mid, payload in conn.execute("""
             SELECT media_id,data_json FROM photo_descriptions
             WHERE model=? AND checkpoint=? AND created_by=? ORDER BY media_id""", descriptions.active_key()):
@@ -222,7 +229,7 @@ class Catalog:
                 if chosen is None:
                     continue
                 used.add(chosen.media_id)
-                items.append({**chosen._asdict(), "photos": len({r.media_id for r in rows}),
+                items.append({**chosen.summary(), "photos": len({r.media_id for r in rows}),
                               "cosine": round(float(np.clip(scores[i], -1, 1)), 4)})
                 if len(items) == LIMIT:
                     break

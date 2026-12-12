@@ -202,6 +202,32 @@ class LodgingTests(TestCase):
         lodging.review(c, key, saved["revision"], "dismiss")
         self.assertEqual(ask.ask(c, question)["lodging"], [])
 
+    def test_planned_stays_use_property_dates_without_asserting_attendance(self):
+        c = self.c
+        c.execute("DELETE FROM home_periods")
+        c.execute("UPDATE itinerary_observations SET starts_at='2025-11-27' WHERE kind='lodging_out'")
+        for question in ("My planned stays", "Scheduled stays in 京都 in 2025", "My first hotel booking?",
+                         "Booked hotels in Japan", "Lodging plans at Planned Inn in November 2025",
+                         "Hotel reservations on 2025-11-26", "Planned stays on my last trip"):
+            with self.subTest(question):
+                out = agent.run_agent(c, question, chat=lambda *_a, **_k: self.fail("Unexpected model call"))
+                self.assertFalse(out["agent"]["used"])
+                self.assertEqual(out["status"], "answered")
+                self.assertIn("Stay unverified", out["answer"])
+                row, = out["scheduled"]
+                self.assertEqual((row["nights"], row["gps_dates"], row["name"]), (3, [], "Planned Inn"))
+                self.assertEqual(out["evidence"]["plans"], [{"provider": "tripit", "id": k} for k in row["events"]])
+                self.assertNotIn("lat", row)
+                self.assertNotIn("lon", row)
+                if "trip" in question:
+                    self.assertEqual(out["evidence"]["trips"], [5])
+        for question in ("Hotel bookings on 2025-11-27", "Planned stays on 2025-11-23", "Lodging plans in France",
+                         "Hotel reservations at Map Inn", "Booked stays in 2020", "Hotel reservations on 2025-02-29"):
+            with self.subTest(question):
+                out = ask.ask(c, question)
+                self.assertEqual((out["status"], out["scheduled"]), ("unknown", []))
+        self.assertNotIn("scheduled", ask.ask(c, "When did I stay at Planned Inn?"))
+
     def test_no_guess_for_unnamed_or_missing_overnights(self):
         c = self.c
         with c:

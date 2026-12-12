@@ -225,6 +225,14 @@ class MailReaderTests(TestCase):
         self.assertEqual(plan["name"], "Check in Inn")
         self.assertIn("checkin_id", plan)
         self.assertNotIn("distance_m", plan)
+        from crumbs import ask
+
+        plans = ask.ask(c, "Hotel bookings at Map Inn on 2025-11-24")
+        planned, = plans["scheduled"]
+        self.assertEqual((planned["provider"], planned["name"]), ("msgvault", "Map Inn"))
+        self.assertNotIn("omit-", str(plans))
+        self.assertIsNone(planned["near"])
+        self.assertEqual(ask.ask(c, "Hotel reservations at Map Inn in Kyoto")["scheduled"], [])
         add(c, "other", name="Check-in Inn", when="2025-11-24 12:40:00")
         c.execute("UPDATE checkin_observations SET category='Hotel'")
         self.assertEqual(matching(), [])

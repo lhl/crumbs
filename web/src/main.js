@@ -11,7 +11,7 @@ import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
 import { createCueReview } from './cues.js';
 import { earlierNames, localTime, venueSummary } from './checkins.js';
-import { drawPlans } from './itinerary.js';
+import { drawPlans, drawStayPlan } from './itinerary.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
@@ -609,6 +609,12 @@ async function runAsk() {
       box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
         <div class="muted">Local flight records</div>`;
       drawPlans(box, d.flights, esc);
+      return;
+    }
+    if (d.scheduled) {
+      box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
+        <div class="muted">Local lodging plans · Checkout date excluded</div>`;
+      for (const item of d.scheduled) drawStayPlan(box, item);
       return;
     }
     if (d.lodging) {

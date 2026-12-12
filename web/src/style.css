@@ -326,7 +326,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .checkin-trip { width: 100%; line-height: 1.6; overflow-wrap: anywhere; }
 #history .checkin-search input { flex: 1 1 215px; min-width: 0; }
 .ask-checkin, .ask-night { margin: 8px 0; overflow-wrap: anywhere; }
-#ask-answer .plan, .ask-trip { margin-top: 8px; padding: 9px; border: 1px solid #ddd; border-radius: 8px; overflow-wrap: anywhere; }
+#ask-answer :is(.plan,.stay-plan), .ask-trip { margin-top: 8px; padding: 9px; border: 1px solid #ddd; border-radius: 8px; overflow-wrap: anywhere; }
 .ask-trip button { margin-top: 6px; display: block; }
 #ask-answer .plan small { display: block; color: #556; font-size: 12px; }
 .checkin-list { max-width: 760px; margin: 16px auto; }

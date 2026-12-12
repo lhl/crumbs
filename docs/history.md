@@ -223,6 +223,8 @@ Run `crumbs lodging` for aggregate counts, including confirmed and dismissed nig
 
 ### Ask about nights away
 
+To search the plans themselves, try **My planned stays**, **Hotel bookings at North Wind Inn in 2025**, **Scheduled stays in Kyoto on 2025-03-01** or **Hotel reservations on my last trip**. These questions return up to six plans, latest arrival first, with attendance unverified. First and last refer to arrival. A date matches any planned night, excluding checkout. Trip scope uses overlap with the trip’s local calendar dates. Area searches require TripIt coordinates. Email plans can match by date or property name. The owner can open nearby Foursquare evidence from a TripIt result.
+
 Try **Where did I stay in Kyoto in March 2025?**, **My last confirmed stay**, **When did I stay at North Wind Inn?** or `crumbs ask 'Where did I stay on 2025-03-01?'`. Use the date of the evening. Ask uses approximate offline areas and searches only your confirmations by property name. Unnamed stays remain unnamed. Plans and check-ins can appear as clues for a possible night. Nearby listings and dismissed nights stay out of the answer.
 
 Ask shows up to six nights with confirmations first. Choose **See night** to review the evidence in Stays. First and last requests use chronological order. These explicit English stay questions run on the owner’s machine even with `--agent`. The read-only agent token cannot use this lookup. Other free-form questions can still reach the configured Ask model.

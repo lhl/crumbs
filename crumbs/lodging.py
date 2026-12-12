@@ -173,7 +173,7 @@ def _scheduled(pairs, reservations, nights):
     return sorted(result, key=lambda p: (p["arrival"], p["departure"], p["events"][0]), reverse=True)
 
 
-def overview(conn):
+def overview(conn, *, plan_area=None):
     """Owner overview including plans that predate any track or home baseline."""
     conn.execute("SAVEPOINT lodging_overview")
     try:
@@ -181,6 +181,10 @@ def overview(conn):
         reservations = itinerary.lodging_reservations(conn)
         report = _evidence(conn, None, None, None, scheduled=scheduled, reservations=reservations)
         plans = _scheduled(scheduled, reservations, report["nights"])
+        if plan_area:
+            # Never assign an email a position based on a similar hotel name.
+            matches = areas.match_centers(((p["events"][0], p["lat"], p["lon"]) for p in scheduled), plan_area)
+            plans = [p for p in plans if p["provider"] == "tripit" and p["events"][0] in matches]
         dates = {date.fromisoformat(p["arrival"]) + timedelta(days=i)
                  for p in plans for i in range(p["nights"])}
         return {**report, "scheduled": plans, "planned_dates": len(dates)}

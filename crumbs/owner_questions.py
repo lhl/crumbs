@@ -8,6 +8,8 @@ _FLIGHT = re.compile(r"\bflights?\b", re.I)
 _ROUTE = re.compile(r"(?:#?([A-Z0-9]{2,3}\s?\d{1,5}[A-Z]?)\b\s*)?"
                     r"(?:(?:FROM\s+)?([A-Z]{3})\b\s*)?(?:(?:TO\s+|[-→]\s*)([A-Z]{3}))?")
 _STAY = re.compile(r"\b(?:stay(?:s|ed)?|lodgings?|overnights?)\b", re.I)
+_STAY_PLAN = re.compile(r"\b(?:(?:planned|scheduled|booked)\s+(?:stays?|lodging|hotels?)|"
+                        r"(?:hotel|lodging|stay)\s+(?:bookings?|reservations?|plans?))\b", re.I)
 _HOTEL = re.compile(r"\b(?:my|our|which|what)\s+(?:hotel|hostel|inn)s?\b", re.I)
 _ON_TRIP = re.compile(r"\b(?:on|during|for)\s+(?:(?:my|our|the)\s+)?"
                       r"(?:(first|last|earliest|latest|oldest|most recent)\s+)?trip\b", re.I)
@@ -18,6 +20,8 @@ def intent(question):
         return "flight", match
     if match := checkins.INTENT.search(question):
         return "checkin", match
+    if match := _STAY_PLAN.search(question):
+        return "stay_plan", match
     if match := _STAY.search(question) or _HOTEL.search(question):
         return "stay", match
     if match := trip_questions.INTENT.search(question):
@@ -36,6 +40,7 @@ def answer(conn, question):
     lookup, reason, label = {
         "flight": (_flights, "Local flight records", "Flight overlap in time"),
         "stay": (_stays, "Local overnight lookup", "Nights linked to trip"),
+        "stay_plan": (_planned_stays, "Local lodging plans", "Plan dates overlap trip"),
         "checkin": (checkins.lookup, "Local Foursquare lookup", "Check-ins during trip"),
     }[kind]
     if not trip_questions.INTENT.search(question):
@@ -153,9 +158,7 @@ def _item(n):
             "name": name, "summary": " · ".join(parts)}
 
 
-def _stays(conn, prefix, tail, *, trip_id=None):
-    evidence = {"visits": [], "places": [], "media": [], "nights": []}
-    out = {"status": "unknown", "evidence": evidence, "results": [], "lodging": []}
+def _stay_query(tail):
     date = re.search(r"(?:^|\s)(?:on\s+|in\s+)?(\d{4}-\d{2}(?:-\d{2})?)[.?!\s]*$", tail, re.I)
     if date:
         tail = tail[:date.start()]
@@ -163,6 +166,54 @@ def _stays(conn, prefix, tail, *, trip_id=None):
     params = checkins.history_filters(tail)
     when = date[1] if date else "-".join(params[k] for k in ("year", "month") if k in params)
     name = names.normalize(params.get("q", ""))
+    return params, when, name
+
+
+def _planned_stays(conn, prefix, tail, *, trip_id=None):
+    """Filter planned night dates. A match answers only a question about plans."""
+    from .ask import calendar_window
+
+    evidence = {"visits": [], "places": [], "media": [], "plans": []}
+    out = {"status": "unknown", "evidence": evidence, "results": [], "scheduled": []}
+    params, when, name = _stay_query(tail)
+    try:
+        start, end = calendar_window(when) if when else ("0001-01-01", "9999-12-31")
+    except ValueError:
+        return {**out, "answer": "Use a valid calendar date for the planned night."}
+    if trip_id is not None:
+        trip = conn.execute("SELECT started_at,ended_at FROM trips WHERE id=?", (trip_id,)).fetchone()
+        if not trip or not all(trip):
+            return {**out, "answer": "The trip has no complete date range."}
+        start, end = max(start, trip[0][:10]), min(end, trip[1][:10])
+    try:
+        report = lodging.overview(conn, plan_area=params.get("area"))
+    except areas.AmbiguousArea as err:
+        return {**out, "answer": str(err)}
+    rows = [p for p in report["scheduled"] if start <= end and p["arrival"] <= end and start < p["departure"]
+            and (not name or name in names.normalize(p["name"]))]
+    scope = " Area searches require TripIt coordinates." if params.get("area") else ""
+    if not rows:
+        return {**out, "answer": "No matching planned stays." + scope}
+    first = re.search(r"\b(first|earliest|oldest)\b", prefix, re.I)
+    last = re.search(r"\b(last|latest|most recent)\b", prefix, re.I)
+    if first:
+        rows.reverse()
+    shown = rows[:1 if first or last else 6]
+    evidence["plans"] = [{"provider": p["provider"], "id": key} for p in shown for key in p["events"]]
+    header = f"{len(rows):,} lodging plan{'s' if len(rows) != 1 else ''} · Stay unverified"
+    if params.get("area"):
+        header += " · approximate area using TripIt coordinates"
+    if len(shown) < len(rows):
+        header += " · " + ("earliest" if first else "latest" if last else "showing six")
+    lines = [f"- {p['arrival']} to {p['departure']} · {p['name']} · {p['provider']}"
+             + (" · dates overlap other plans" if p["overlaps"] else "") for p in shown]
+    return {**out, "status": "answered", "answer": "\n".join([header, *lines]), "scheduled": shown}
+
+
+def _stays(conn, prefix, tail, *, trip_id=None):
+    evidence = {"visits": [], "places": [], "media": [], "nights": []}
+    out = {"status": "unknown", "evidence": evidence, "results": [], "lodging": []}
+    params, when, name = _stay_query(tail)
     try:
         report = lodging.evidence(conn, trip_id, area=params.get("area"))
     except areas.AmbiguousArea as err:

@@ -753,6 +753,22 @@ def m42_directory_versions(conn):
     _track_revisions(conn, "place_snapshots")
 
 
+def m43_place_ids(conn):
+    """Prevent old place references from pointing to another business after removal."""
+    _script(conn, """
+        CREATE TABLE place_sequence (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_id INTEGER NOT NULL
+        );
+        INSERT INTO place_sequence SELECT 1,coalesce(max(id),0) FROM places
+    """)
+    conn.execute("""CREATE TRIGGER advance_place_sequence AFTER INSERT ON places
+                    BEGIN UPDATE place_sequence SET last_id=max(last_id,NEW.id); END""")
+    # Without these each deleted listing can scan every dependent row.
+    for table in ("photo_place_matches", "visit_checkins", "review_questions", "corrections", "place_links"):
+        conn.execute(f"CREATE INDEX {table}_by_place ON {table}(place_id)")
+    conn.execute("CREATE INDEX resolutions_by_place ON visit_resolutions(top_place_id)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -795,6 +811,7 @@ MIGRATIONS = [
     (40, "guard removed batches and preserve history-only sync revisions", m40_batch_guards),
     (41, "preserve photo IDs after source withdrawal", m41_photo_ids),
     (42, "prior directory listings and complete cell attribution", m42_directory_versions),
+    (43, "stable place IDs and indexed file withdrawal", m43_place_ids),
 ]
 
 

@@ -143,6 +143,20 @@ def needed_cells(conn, radius_m: int = 300) -> tuple[set[tuple[int, int]], set[t
     return need, {c for c in need if cell_key(c) not in done}
 
 
+def remember_listing(conn, place_id, batch_id, fields):
+    # Zero is the previously cached listing when it came from no file import.
+    conn.execute("""INSERT INTO place_snapshots
+        (place_id,batch_id,name,kind,cuisine,lat,lon,names_json,sector,source)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(place_id,batch_id) DO UPDATE SET
+            name=excluded.name,kind=excluded.kind,cuisine=excluded.cuisine,
+            lat=excluded.lat,lon=excluded.lon,names_json=excluded.names_json,
+            sector=excluded.sector,source=excluded.source
+        WHERE (name,kind,cuisine,lat,lon,names_json,sector,source)
+           IS NOT (excluded.name,excluded.kind,excluded.cuisine,excluded.lat,excluded.lon,
+                   excluded.names_json,excluded.sector,excluded.source)""", (place_id, batch_id, *fields))
+
+
 def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpass_bbox, limit=None) -> dict:
     """Online, opt-in: fetch every not-yet-cached cell around food visits."""
     need, missing = needed_cells(conn, radius_m)
@@ -161,11 +175,18 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
             for p in found:
                 names = json.dumps(p.get("names") or [], ensure_ascii=False)
                 cur = conn.execute(
-                    "INSERT OR IGNORE INTO places (external_id, name, kind, cuisine, lat, lon, source, names_json) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT OR IGNORE INTO places (id, external_id, name, kind, cuisine, lat, lon, source, names_json) "
+                    "VALUES ((SELECT last_id+1 FROM place_sequence), ?, ?, ?, ?, ?, ?, ?, ?)",
                     (p["external_id"], p["name"], p["kind"], p["cuisine"], p["lat"], p["lon"], SOURCE, names))
                 stats["places_new"] += cur.rowcount
-                if not cur.rowcount:  # already cached (e.g. from a 300 m circle): keep its alternate names current
+                if not cur.rowcount:
+                    # A covered cell must still have its online results after the
+                    # overlapping file disappears. Keep those fields separately.
+                    row = conn.execute("SELECT id,source FROM places WHERE external_id=?", (p["external_id"],)).fetchone()
+                    if row and row["source"] == "osm-extract":
+                        remember_listing(conn, row["id"], 0, (p["name"], p["kind"], p["cuisine"],
+                                         p["lat"], p["lon"], names, "food", SOURCE))
+                        continue
                     conn.execute("UPDATE places SET names_json=? WHERE external_id=? AND source=? AND names_json IS NOT ?",
                                  (names, p["external_id"], SOURCE, names))
             conn.execute(

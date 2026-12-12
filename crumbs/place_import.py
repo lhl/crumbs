@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from .names import alternate_names
-from .places import AMENITIES, cell_key, cell_of
+from .places import AMENITIES, cell_key, cell_of, remember_listing
 
 # Limit the broader taxonomy branches to destinations. For example,
 # travel_and_transportation also includes repair shops and travel agencies.
@@ -115,20 +115,6 @@ def coverage(path):
             yield cell_key((i, j))
 
 
-def _remember(conn, place_id, batch_id, fields):
-    # Zero is the previously cached listing when it came from no file import.
-    conn.execute("""INSERT INTO place_snapshots
-        (place_id,batch_id,name,kind,cuisine,lat,lon,names_json,sector,source)
-        VALUES (?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(place_id,batch_id) DO UPDATE SET
-            name=excluded.name,kind=excluded.kind,cuisine=excluded.cuisine,
-            lat=excluded.lat,lon=excluded.lon,names_json=excluded.names_json,
-            sector=excluded.sector,source=excluded.source
-        WHERE (name,kind,cuisine,lat,lon,names_json,sector,source)
-           IS NOT (excluded.name,excluded.kind,excluded.cuisine,excluded.lat,excluded.lon,
-                   excluded.names_json,excluded.sector,excluded.source)""", (place_id, batch_id, *fields))
-
-
 def import_places(conn, paths, cells=None):
     paths = [Path(p).expanduser().resolve(strict=True) for p in paths]
     if not paths or any(not p.is_file() or p.suffix not in {".osm", ".pbf", ".parquet"} for p in paths):
@@ -162,8 +148,9 @@ def import_places(conn, paths, cells=None):
                                    "WHERE external_id=?", (uid,)).fetchone()
                 if row is None:
                     pid = conn.execute(
-                        "INSERT INTO places(external_id,source,name,kind,cuisine,lat,lon,names_json,sector) "
-                        "VALUES (?,?,?,?,?,?,?,?,?)", (uid, source, *fields)).lastrowid
+                        "INSERT INTO places(id,external_id,source,name,kind,cuisine,lat,lon,names_json,sector) "
+                        "VALUES ((SELECT last_id+1 FROM place_sequence),?,?,?,?,?,?,?,?,?)",
+                        (uid, source, *fields)).lastrowid
                     stats["new"] += 1
                 else:
                     pid = row[0]
@@ -171,9 +158,9 @@ def import_places(conn, paths, cells=None):
                                           (pid,)).fetchone()[0]
                     if newest > import_id:
                         # Replaying an earlier file can recover its displaced fields.
-                        _remember(conn, pid, import_id, (*fields, source))
+                        remember_listing(conn, pid, import_id, (*fields, source))
                     elif newest < import_id:
-                        _remember(conn, pid, newest, tuple(row[1:]))
+                        remember_listing(conn, pid, newest, tuple(row[1:]))
                     if newest <= import_id and tuple(row[1:]) != (*fields, source):
                         conn.execute("UPDATE places SET name=?,kind=?,cuisine=?,lat=?,lon=?,names_json=?,sector=?,"
                                      "source=? WHERE id=?", (*fields, source, pid))

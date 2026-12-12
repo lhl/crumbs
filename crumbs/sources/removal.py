@@ -2,7 +2,7 @@
 import hmac
 import json
 
-from . import ledger
+from . import directory_removal, ledger
 from .. import group, pipeline, runs
 
 OWNERS = {
@@ -14,6 +14,8 @@ OWNERS = {
     "wanderings": {"gps_points"},
     "device": {"gps_points"},
     "photos": {"photos", "alternate_paths"},
+    "osm-extract": {"place_credits"},
+    "overture": {"place_credits"},
 }
 
 MEDIA_IDS = "(SELECT id FROM media_items WHERE import_id=?)"
@@ -127,6 +129,8 @@ def _plan(conn, batch_id):
         _track(conn, batch, kind, effects, blockers)
     elif kind == "photos":
         _photos(conn, batch, effects, blockers)
+    elif kind in ("osm-extract", "overture"):
+        directory_removal.preview(conn, kind, batch, effects, blockers)
     elif kind in ("tripit", "flighty", "sam"):
         effects["current_replacements"] = _replacement_versions(conn, kind, batch_id)
     report = {"batch": batch, "effects": effects, "blocked": blockers}
@@ -162,7 +166,9 @@ def _delete(conn, kind, plan):
         group.clear_derived(conn)
         for table in PHOTO_OUTPUTS:
             conn.execute(f"DELETE FROM {table} WHERE media_id IN {MEDIA_IDS}", args)
-    for label in OWNERS[kind] - {"boxes"}:
+    if kind in ("osm-extract", "overture"):
+        directory_removal.withdraw(conn, kind, batch_id)
+    for label in OWNERS[kind] - {"boxes", "place_credits"}:
         conn.execute(f"DELETE FROM {ledger.RELATIONS[label]} WHERE import_id=?", args)
     # Retain an anonymous slot so SQLite never reuses the ID in a run log.
     conn.execute("""UPDATE source_imports SET kind='removed',source_ref='',scope='',provenance='removed',

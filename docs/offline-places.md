@@ -33,3 +33,11 @@ All sectors are searchable and eligible for [venue links](foursquare.md#link-ven
 Regional files may cover only part of a grid cell. By default the importer leaves online lookup coverage unknown. If you have verified full coverage, pass `--covered-cells data/places/cells.csv` with the files. The CSV header is `i,j` and each row is the integer pair `floor(latitude / 0.01), floor(longitude / 0.01)` for a fully covered cell, including empty cells. This tells the optional Overpass fetcher to skip these areas. Keep the manifest private. Check remaining coverage with `crumbs places-fetch --dry-run`.
 
 Each declared cell records all distinct input batches in the import command, including files with no matching places. Supply the complete file set when reapplying a manifest. Replaying only one file with the manifest would attribute the full coverage claim to that file.
+
+## Withdraw a file
+
+Find the batch with `crumbs imports places` and preview it with `crumbs remove-import ID`. See [removing an import](pipeline.md#remove-an-import) for the confirmation step.
+
+- `listings_removed` counts records that would disappear. These IDs stay retired. `listings_restored` counts those that revert to a previous file or cached Overpass record under their existing IDs. Removing a superseded file leaves newer listings in place.
+- An owner answer linked to an affected listing blocks withdrawal. If `missing_fields_batches` lists earlier imports, replay the corresponding original files without a coverage manifest to recover their fields, then preview again. A legacy archive may lack an earlier online record if its fields were already overwritten.
+- `coverage_cells_invalidated` includes every cell whose coverage claim needs this file. `legacy_coverage` counts the subset whose manifest predates file tracking, so Crumbs invalidates those claims for that provider too. Other providers keep their coverage. Only mark a cell covered again after verifying the complete set of inputs.

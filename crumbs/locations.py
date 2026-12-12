@@ -15,7 +15,9 @@ Best uses of this source, in order:
    track at a different offset.
 """
 
+import hashlib
 import json
+import math
 from bisect import bisect_left, bisect_right
 from datetime import datetime, timedelta, timezone
 from itertools import accumulate
@@ -38,30 +40,55 @@ def _iso(ts_ms: int) -> str:
     return datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _wanderings_point(feature):
+    geometry = feature["geometry"]
+    properties = feature["properties"]
+    coords = geometry["coordinates"]
+    if (feature.get("type") != "Feature" or geometry.get("type") != "Point"
+            or not isinstance(coords, list) or len(coords) != 2):
+        raise ValueError
+    lon, lat = coords
+    timestamp = properties["ts"]
+    if type(timestamp) is not int or any(
+        type(x) not in (int, float) or not math.isfinite(x) or abs(x) > limit
+        for x, limit in zip((lon, lat), (180, 90))
+    ):
+        raise ValueError
+    accuracy = properties.get("acc")
+    if accuracy is not None and (type(accuracy) not in (int, float) or not math.isfinite(accuracy) or accuracy < 0):
+        raise ValueError
+    return timestamp, _iso(timestamp), lat, lon, accuracy
+
+
 def import_wanderings(conn, path: Path) -> dict:
-    data = json.loads(path.read_text())
-    feats = data["features"]
-    cur = conn.execute(
-        "INSERT INTO source_imports (kind, scope, source_ref) VALUES ('wanderings', ?, ?)",
-        (f"Wanderings locations export ({len(feats)} points)", str(path)),
-    )
-    import_id = cur.lastrowid
+    data = path.expanduser().read_bytes()
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    try:
+        doc = json.loads(data)
+        if doc.get("type") != "FeatureCollection" or not isinstance(doc.get("features"), list):
+            raise ValueError
+    except (AttributeError, ValueError, RecursionError):
+        raise ValueError("Expected a Wanderings GeoJSON FeatureCollection") from None
     rows = []
-    for f in feats:
-        lon, lat = f["geometry"]["coordinates"]
-        p = f["properties"]
-        rows.append((int(p["ts"]), _iso(int(p["ts"])), lat, lon, p.get("acc"), import_id))
-    # Dedupe on (ts, lat, lon) — the same key the Muse-side ingest tool
-    # uses — so re-importing an overlapping export is a no-op for old points.
-    before = conn.execute("SELECT COUNT(*) FROM location_records").fetchone()[0]
-    conn.executemany(
-        "INSERT OR IGNORE INTO location_records (ts_ms, recorded_at, lat, lon, accuracy_m, import_id, source) "
-        "VALUES (?, ?, ?, ?, ?, ?, 'wanderings')",
-        rows,
-    )
-    conn.commit()
-    after = conn.execute("SELECT COUNT(*) FROM location_records").fetchone()[0]
-    return {"points_in_file": len(rows), "new_points": after - before, "import_id": import_id}
+    for n, feature in enumerate(doc["features"], 1):
+        try:
+            rows.append(_wanderings_point(feature))
+        except (KeyError, AttributeError, TypeError, ValueError, OSError, OverflowError):
+            raise ValueError(f"Invalid Wanderings point at record {n}") from None
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        earlier = conn.execute("SELECT id FROM source_imports WHERE kind='wanderings' AND source_ref=?",
+                               (digest,)).fetchone()
+        import_id = earlier[0] if earlier else conn.execute(
+            "INSERT INTO source_imports(kind,scope,source_ref) VALUES ('wanderings',?,?)",
+            (f"Wanderings locations export ({len(rows)} points)", digest),
+        ).lastrowid
+        added = conn.executemany(
+            """INSERT INTO location_records(ts_ms,recorded_at,lat,lon,accuracy_m,import_id,source)
+               VALUES (?,?,?,?,?,?,'wanderings') ON CONFLICT(ts_ms,lat,lon,source) DO NOTHING""",
+            ((*r, import_id) for r in rows),
+        ).rowcount
+    return {"points_in_file": len(rows), "new_points": added, "import_id": import_id}
 
 
 def dwell_clusters(pts) -> list[list]:
@@ -158,7 +185,7 @@ def derive_stays(conn) -> dict:
 
 def _track(conn):
     return conn.execute(
-        "SELECT ts_ms, lat, lon FROM location_records WHERE accuracy_m IS NULL OR accuracy_m <= ? ORDER BY ts_ms",
+        "SELECT DISTINCT ts_ms, lat, lon FROM location_records WHERE accuracy_m IS NULL OR accuracy_m <= ? ORDER BY ts_ms",
         (ACC_MAX_M,),
     ).fetchall()
 

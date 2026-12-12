@@ -295,7 +295,12 @@ def main(argv=None) -> int:
     elif args.cmd == "import-locations":
         from .locations import import_wanderings
 
-        print("import-locations:", import_wanderings(conn, Path(args.path)))
+        try:
+            print("import-locations:", import_wanderings(conn, Path(args.path)))
+        except OSError:
+            ap.error("Cannot read the local track file")
+        except ValueError as e:
+            ap.error(str(e))
     elif args.cmd == "stays":
         from .locations import derive_stays
 

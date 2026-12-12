@@ -1,4 +1,6 @@
 """Recover interrupted imports without modifying originals."""
+from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +11,7 @@ import tempfile
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
-from crumbs import config, db, images, importer
+from crumbs import config, current, db, home, images, importer, locations
 
 
 @skipUnless(shutil.which(images.MAGICK) and shutil.which("exiftool"), "needs image tools")
@@ -78,3 +80,53 @@ class PhotoTests(TestCase):
                     patch.object(importer, "make_analysis_image", side_effect=convert):
                 self.assertEqual(importer.import_photos(c, self.input, "test")["inserted"], 1)
         self.assertEqual([tuple(r) for r in c.execute("SELECT gps_lat,gps_lon FROM media_items")], [(None, None)] * 2)
+
+
+class TrackTests(TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "personal.geojson"
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.addCleanup(self.conn.close)
+        db.init_schema(self.conn)
+        self.now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        self.timestamp = int(self.now.timestamp()) * 1000
+
+    def load(self, *features):
+        self.path.write_text(json.dumps({"type": "FeatureCollection", "features": features}))
+        return locations.import_wanderings(self.conn, self.path)
+
+    def point(self, xy=None, **properties):
+        return {"type": "Feature", "geometry": {"type": "Point", "coordinates": xy or [4, 5]},
+                "properties": {"ts": self.timestamp, **properties}}
+
+    def test_replay_and_device_provenance(self):
+        first = self.load(self.point(), self.point())
+        again = self.load(self.point(), self.point())
+        self.assertEqual((first["new_points"], again["new_points"]), (1, 0))
+        self.assertEqual(first["import_id"], again["import_id"])
+        ref, = self.conn.execute("SELECT source_ref FROM source_imports").fetchone()
+        self.assertTrue(ref.startswith("sha256:"))
+        current.record(self.conn, 5, 4, now=self.now)
+        self.assertEqual(current.latest(self.conn, self.now)["age_s"], 0)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM location_records").fetchone()[0], 2)
+        self.assertEqual(len(locations._track(self.conn)), 1)
+        with patch("crumbs.tz.zone_at", return_value="UTC"):
+            self.assertEqual(len(home.observations(self.conn)), 1)
+
+    def test_invalid_points_never_store_a_partial_track(self):
+        for bad in (None, self.point([4, 180]), self.point([float("nan"), 2]),
+                    self.point([False, 2]), self.point([1]), self.point(acc=-1),
+                    self.point(ts=1 << 64), self.point(ts=1.5), self.point(ts=None),
+                    {**self.point(), "properties": {}}, {**self.point(), "type": "LineString"}):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "at record 2$"):
+                self.load(self.point(), bad)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM source_imports").fetchone()[0], 0)
+        self.conn.execute("""CREATE TRIGGER fail_import BEFORE INSERT ON location_records
+                          WHEN NEW.lon = 6 BEGIN SELECT RAISE(ABORT, 'stop'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.load(self.point(), self.point([6, 5]))
+        for table in ("source_imports", "location_records"):
+            self.assertEqual(self.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)

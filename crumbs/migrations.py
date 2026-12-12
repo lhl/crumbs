@@ -420,6 +420,12 @@ def m22_model_roles(conn):
                 END""")
 
 
+def m23_track_sources(conn):
+    """An identical device report must not disappear into an imported track."""
+    conn.execute("DROP INDEX idx_loc_dedupe")
+    conn.execute("CREATE UNIQUE INDEX idx_loc_dedupe ON location_records(ts_ms,lat,lon,source)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -442,6 +448,7 @@ MIGRATIONS = [
     (20, "versioned flight observations", m20_flights),
     (21, "owner label collection method", m21_label_collection),
     (22, "separate production and comparator evidence", m22_model_roles),
+    (23, "source-aware track identity", m23_track_sources),
 ]
 
 

@@ -53,7 +53,8 @@ def observations(conn):
             "WHERE m.gps_lat IS NOT NULL AND t.precision = 'second'"):
         out.append((datetime.fromisoformat(r[0]), r[1], r[2]))
     for ts, lat, lon in conn.execute(
-            "SELECT recorded_at, lat, lon FROM location_records WHERE accuracy_m IS NULL OR accuracy_m <= 200"):
+            "SELECT recorded_at, lat, lon FROM location_records WHERE accuracy_m IS NULL OR accuracy_m <= 200 "
+            "GROUP BY ts_ms, lat, lon ORDER BY min(id)"):
         zone = zone_at(lat, lon)
         if zone:
             local = utc_naive(ts).astimezone(ZoneInfo(zone)).replace(tzinfo=None)

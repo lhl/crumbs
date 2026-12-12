@@ -37,7 +37,7 @@ def record(conn, lat: float, lon: float, accuracy_m: float | None = None, now: d
 def latest(conn, now: datetime | None = None) -> dict | None:
     """{lat, lon, as_of (UTC ISO 'Z'), age_s} of the newest posted location, or None."""
     row = conn.execute(
-        "SELECT lat, lon, ts_ms FROM location_records WHERE source = ? ORDER BY ts_ms DESC LIMIT 1", (SOURCE,)).fetchone()
+        "SELECT lat, lon, ts_ms FROM location_records WHERE source = ? ORDER BY ts_ms DESC, id DESC LIMIT 1", (SOURCE,)).fetchone()
     if row is None:
         return None
     at = datetime.fromtimestamp(row[2] / 1000, tz=timezone.utc)

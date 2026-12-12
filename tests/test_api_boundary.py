@@ -13,6 +13,7 @@ from unittest.mock import patch
 from asgi_server import LiveServer
 from crumbs import api, db
 from test_ask_review import build_store
+from test_foursquare import checkin
 
 
 class BoundaryTests(TestCase):
@@ -28,10 +29,11 @@ class BoundaryTests(TestCase):
         self.live = LiveServer(app)
         self.addCleanup(self.live.close)
 
-    def request(self, path, token="owner", data=None):
+    def request(self, path, token="owner", data=None, extra=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.live.server_port, timeout=4)
         try:
             headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            headers.update(extra or {})
             conn.request("GET" if data is None else "POST", path, body=data, headers=headers)
             r = conn.getresponse()
             self.assertEqual(r.getheader("Cache-Control"), "no-store")
@@ -80,6 +82,60 @@ class BoundaryTests(TestCase):
         code, answer = self.request("/v1/ask?q=grilled+fish", "agent")
         self.assertEqual(code, 200)
         api.contract.Answer.model_validate(answer)
+
+    def test_file_preview_requires_owner_exact_type_and_current_confirmation(self):
+        path = "/v1/imports/file?source=foursquare"
+        headers = {"Content-Type": "application/octet-stream"}
+        body = json.dumps([checkin(11, "omit")]).encode() + b" " * 70000
+        self.assertEqual(self.request(path, "bad", b"invalid", headers)[0], 401)
+        self.assertEqual(self.request(path, "agent", b"invalid", headers)[0], 403)
+        self.assertEqual(self.request(path, data=b"{}")[0], 415)
+        self.assertEqual(self.request("/v1/current", data=b"{}", extra=headers)[0], 415)
+        self.assertEqual(self.request(path, data=body, extra={**headers, "Content-Encoding": "gzip"})[0], 415)
+        self.assertEqual(self.request(path + "&source=tripit", data=body, extra=headers)[0], 400)
+        self.assertEqual(self.request(path, data=b"omit", extra=headers)[0], 400)
+        self.assertEqual(self.request(path, data=body, extra={**headers, "X-Crumbs-Confirm": "omit"})[0], 400)
+        with patch.object(api.guard, "MAX_FILE", 64):
+            for data in (b"x" * 65, [b"x" * 60, b"y" * 5]):
+                self.assertEqual(self.request(path, data=data, extra=headers)[0], 413)
+        code, result = self.request(path, data=[body[:20], body[20:]], extra=headers)
+        self.assertEqual((code, result["state"], result["writes"]), (200, "preview", 1))
+        self.assertNotIn("omit", json.dumps(result))
+        self.assertFalse(self.request("/v1/imports?source=foursquare")[1]["items"])
+        headers["X-Crumbs-Confirm"] = result["confirm"]
+        self.assertEqual(self.request(path, data=body + b" ", extra=headers)[0], 409)
+        self.assertFalse(self.request("/v1/imports?source=foursquare")[1]["items"])
+        code, result = self.request(path, data=body, extra=headers)
+        self.assertEqual((code, result["state"], result["writes"]), (200, "saved", 1))
+        self.assertNotIn("confirm", result)
+        self.assertEqual(self.request(path, data=body, extra=headers)[0], 409)
+        self.assertEqual(len(self.request("/v1/imports?source=foursquare")[1]["items"]), 1)
+
+    def test_file_preview_reserves_writer_slot_and_releases_on_failure(self):
+        path = "/v1/imports/file?source=foursquare"
+        headers = {"Content-Type": "application/octet-stream"}
+        body = json.dumps([checkin(2)]).encode()
+        started, release = Event(), Event()
+
+        def wait(*args):
+            started.set()
+            release.wait(5)
+            raise RuntimeError("omit")
+
+        with patch("crumbs.sources.files.import_file", side_effect=wait), ThreadPoolExecutor(1) as worker:
+            first = worker.submit(self.request, path, "owner", body, headers)
+            try:
+                self.assertTrue(started.wait(3))
+                self.assertEqual(self.request("/v1/rebuild", data=b'{"scope":"derived"}')[0], 409)
+                self.assertEqual(self.request("/v1/sync/foursquare", data=b'{"scope":"checkins"}')[0], 409)
+                self.assertEqual(self.request(path, data=body, extra=headers)[0], 409)
+                self.assertEqual(self.request("/v1/visits")[0], 200)
+            finally:
+                release.set()
+            code, result = first.result()
+            self.assertEqual(code, 503)
+            self.assertNotIn("omit", json.dumps(result))
+        self.assertEqual(self.request(path, data=body, extra=headers)[0], 200)
 
     def test_agent_concurrency_does_not_block_regular_reads(self):
         gate, release = Barrier(5, timeout=4), Event()

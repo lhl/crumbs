@@ -15,6 +15,8 @@ from .. import netguard
 PUBLIC = {"/v1/health", "/v1/openapi.json", "/v1/skill"}
 AGGREGATE = {"/v1/search", "/v1/nearby", "/v1/visits", "/v1/places", "/v1/anchor"}
 MAX_BODY = 65536
+FILE_ROUTE = "/v1/imports/file"
+MAX_FILE = 16 * 1024 * 1024
 
 
 def error(code: int, message: str) -> JSONResponse:
@@ -49,7 +51,8 @@ class Guard:
 
     def check(self, request: Request, path: str) -> Response | None:
         headers = request.headers
-        if any(len(headers.getlist(key)) > 1 for key in ("authorization", "host", "origin")):
+        if any(len(headers.getlist(key)) > 1 for key in ("authorization", "host", "origin",
+                                                        "content-type", "x-crumbs-confirm")):
             return error(400, "ambiguous headers")
         if not netguard.request_allowed(headers, self.protected):
             return error(403, "request from a non-local page refused (set CRUMBS_API_TOKEN for remote use)")
@@ -58,7 +61,8 @@ class Guard:
                 status_code=204,
                 headers={
                     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-                    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type" + (
+                        ", X-Crumbs-Confirm" if path == FILE_ROUTE else ""),
                 },
             )
         role = request.state.role = self.role(request)
@@ -71,11 +75,17 @@ class Guard:
                 return error(403, "the agent token is read-only")
             if request.method != "POST":
                 return error(405, "method not allowed")
-            if not netguard.is_json(headers):
-                return error(415, "writes must be sent as application/json")
             size = int(headers.get("content-length", "0"))
-            if size < 0 or size > MAX_BODY:
-                return error(413, "invalid JSON body size")
+            if path == FILE_ROUTE:
+                if headers.get("content-type", "").lower() != "application/octet-stream" or "content-encoding" in headers:
+                    return error(415, "send one uncompressed file as application/octet-stream")
+                if not 0 <= size <= MAX_FILE:
+                    return error(413, "file exceeds the import limit")
+            else:
+                if not netguard.is_json(headers):
+                    return error(415, "writes must be sent as application/json")
+                if size < 0 or size > MAX_BODY:
+                    return error(413, "invalid JSON body size")
         tiers = request.query_params.getlist("tier") or ["1"]
         if len(tiers) != 1 or tiers[0] not in ("0", "1", "2"):
             return error(400, "invalid request parameters")
@@ -115,7 +125,8 @@ class Guard:
 
             # Enforce the actual byte limit even for chunked requests. Pass the
             # bounded bytes to FastAPI so its typed body validation still runs.
-            if request.method == "POST":
+            # The file route bounds its own stream after acquiring the one upload slot.
+            if request.method == "POST" and path != FILE_ROUTE:
                 data = bytearray()
                 async for chunk in request.stream():
                     if len(data) + len(chunk) > MAX_BODY:

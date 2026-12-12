@@ -75,6 +75,18 @@ class TokenlessApiGuardTests(unittest.TestCase):
         self.assertEqual(r.status, 403)
         self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
 
+    def test_only_local_owner_can_send_an_export(self):
+        path = "/v1/imports/file?source=calendar"
+        headers = {"Content-Type": "application/octet-stream"}
+        for origin in ("https://untrusted.invalid", "null"):
+            res, _ = self.srv.request("POST", path, {**headers, "Origin": origin}, b"omit")
+            self.assertEqual(res.status, 403)
+            self.assertIsNone(res.getheader("Access-Control-Allow-Origin"))
+        res, _ = self.srv.request("OPTIONS", path, {"Origin": "http://localhost:5173"})
+        self.assertIn("X-Crumbs-Confirm", res.getheader("Access-Control-Allow-Headers"))
+        res, _ = self.srv.request("POST", path, {"Content-Type": "text/plain"}, b"omit")
+        self.assertEqual(res.status, 415)
+
     def test_local_page_reads_with_echoed_origin(self):
         r, body = self.srv.request("GET", "/v1/search", {"Origin": "http://127.0.0.1:5173"})
         self.assertEqual(r.status, 200)

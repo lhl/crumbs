@@ -71,6 +71,14 @@ Use `crumbs import-file SOURCE PATH` to check an export before saving it. The co
 
 For example, run `crumbs import-file foursquare-history data/earlier.json`. Review the counts and repeat the command with `--confirm CODE` using the returned `confirm` value. Crumbs checks the exact file, source, archive and import state again while holding the write lock. If any of those changed, preview again. The original `import-…` commands still save directly. After importing, run `crumbs run --no-inference` to refresh affected local stages.
 
+### Owner file API
+
+Send `POST /v1/imports/file?source=calendar`, substituting a source from the table, with `Content-Type: application/octet-stream` and the uncompressed bytes of one file. The limit is 16 MiB, including streamed requests. Use the CLI for larger exports. This is the only binary write route. It accepts no server path and needs owner access.
+
+The preview returns `state=preview`, reader `stats`, proposed `writes`, date range, `basis` and a `confirm` code if there are changes. To save, send the same request again with the code in `X-Crumbs-Confirm`. A successful save returns `state=saved`. A 409 means the preview is stale or another operation is in progress. Wait for other writes to finish and preview again.
+
+Both requests send the entire file to the configured Crumbs API. Use a trusted local server or a protected connection to your own server. The API does not cache the raw upload or call a provider during import. A preview rolls back database changes. Saving retains the normalized records, which can include personal locations or calendar titles.
+
 ## Inspect import batches
 
 Open **Status → Sources → Inspect import batches**. Choose a source or browse all batches, newest ID first. The same offline list is available as `crumbs imports` or `crumbs imports foursquare`. Use the source keys from `crumbs sources`.

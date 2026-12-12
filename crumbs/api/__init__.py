@@ -12,7 +12,7 @@ import sqlite3
 from typing import Annotated, Literal
 
 import anyio
-from fastapi import APIRouter, Depends, FastAPI, Path as PathParam, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, Path as PathParam, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from starlette.exceptions import HTTPException
@@ -22,6 +22,7 @@ from .. import config, current, db
 from ..embed import SimilarityIndex, similar_photos
 from ..places import Sector
 from ..photo_search import PhotoSearch
+from ..sources.files import Format
 from ..status import glimmer_status, owner_status, remote_roles
 from . import contract, guard, queries, sync
 from .guard import error
@@ -98,6 +99,7 @@ def create_app(conn) -> FastAPI:
     guard.install(app)
     agent_slots = anyio.CapacityLimiter(4)
     crop_slots = anyio.CapacityLimiter(2)
+    upload_slot = anyio.CapacityLimiter(1)
     map_data = queries.MapData()
     photo_index = PhotoSearch()
     similarity_index = SimilarityIndex()
@@ -235,6 +237,25 @@ def create_app(conn) -> FastAPI:
         from ..sources import ledger
 
         return ledger.read(conn, source, before)
+
+    @owner.post("/imports/file")
+    async def upload(request: Request, source: Format, x_crumbs_confirm: Annotated[
+            str | None, Header(pattern=r"^[0-9a-f]{64}$")] = None):
+        if len(request.query_params.getlist("source")) != 1:
+            return error(400, "select one file format")
+        try:
+            upload_slot.acquire_nowait()
+        except anyio.WouldBlock:
+            return error(409, "Another file import is in progress.")
+        try:
+            data = bytearray()
+            async for chunk in request.stream():
+                if len(data) + len(chunk) > guard.MAX_FILE:
+                    return error(413, "file exceeds the import limit")
+                data.extend(chunk)
+            return await anyio.to_thread.run_sync(updates.upload, conn, source, bytes(data), x_crumbs_confirm)
+        finally:
+            upload_slot.release()
 
     @owner.get("/sync/foursquare")
     def sync_progress():

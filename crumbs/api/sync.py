@@ -3,6 +3,7 @@
 from threading import Lock
 
 from .. import foursquare, home_review, pipeline, trip_boundaries
+from ..sources import files
 from .guard import error
 
 
@@ -20,18 +21,29 @@ class ArchiveUpdates:
         return self._editing or any(job["state"] == "running" for job in self._states.values())
 
     def review_home(self, conn, item):
-        return self._edit(conn, item, home_review.review, "home periods")
+        return self._edit(lambda: home_review.review(conn, **item.model_dump()), "home periods")
 
     def edit_trip(self, conn, item):
-        return self._edit(conn, item, trip_boundaries.change, "trip boundaries")
+        return self._edit(lambda: trip_boundaries.change(conn, **item.model_dump()), "trip boundaries")
 
-    def _edit(self, conn, item, action, label):
+    def upload(self, conn, source, data, confirm):
+        def read():
+            try:
+                return files.import_file(conn, source, data, confirm)
+            except files.StalePreview:
+                return error(409, "The file, source or archive changed. Preview the import again.")
+            except (ValueError, OverflowError, TypeError, RecursionError):
+                return error(400, "Could not read this export. Check the file format and source.")
+
+        return self._edit(read, "the selected source")
+
+    def _edit(self, action, label):
         with self._lock:
             if self._busy():
                 return error(409, "An archive update is already running.")
             self._editing = True
         try:
-            return action(conn, **item.model_dump())
+            return action()
         except home_review.StalePeriod:
             return error(409, "The period or its evidence changed. Refresh home periods and check for pending stages.")
         except trip_boundaries.StaleBoundary:

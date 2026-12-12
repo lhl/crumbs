@@ -22,6 +22,32 @@ A box is an inference. The geometry checks cannot establish what the pixels repr
 
 For the original 9,669-photo collection, three overlapping saved batches yielded 6,178 current boxes on 4,327 photos. Of the 3,478 photos with sign, menu or receipt evidence, 1,602 had an active extraction. These counts measure overlap, with no judgment of reading quality or the value of additional calls.
 
+## Estimate additional extraction reads
+
+`crumbs evaluate-regions` runs offline. It compares the existing extraction rule with adding saved boxes. It neither schedules reads nor changes the archive. Optional `NAME=FILE` inputs use the same [saved classification format](model-endpoints.md#score-visible-evidence) as `compare-models`.
+
+```sh
+crumbs evaluate-regions
+crumbs evaluate-regions candidate=data/compare/decisions.jsonl
+```
+
+Each prompt counts every scanned photo once. A positive detection without a usable mask is reported separately from a scan with no detection. The routing groups cover sign alone, text (sign, menu, receipt and storefront), and any of the five prompts including dish. Each group requires an active classification and scans for every prompt in that group. A single current box at or above the threshold can add a photo.
+
+- `active` counts photos eligible by the current extraction rule. `marked` counts photos with a food category label or a positive owner mark for one of the five prompts. Many photos have no judgment. Unmarked photos may still be useful.
+- In each threshold row, `added` counts photos outside the active rule and `marked` counts known targets among those additions. `unread` excludes those with an existing active extraction. `unread_marked` is the remaining known target count.
+- `common_sign` compares boxes alone with additionally requiring the sign cue from a classifier. It covers category-labeled photos shared by participating classifiers with a sign scan and an active classification. `sample_sign` restricts this to independent sample labels when available. The numbers exclude the cost of obtaining classifier and segmentation results.
+
+On 9,669 scanned photos, the current rule selected 3,169. Adding every usable sign box would add 1,795 eligible photos, of which 1,794 lacked an active extraction. On the 440 shared labeled photos, the current rule missed two of 71 marked targets and one of those already had an extraction.
+
+| Minimum SAM sign score | Additional photos on the 440 | Also require hosted Shisa DE sign | Also require local Shisa DE sign | Known unread targets retained by all three |
+|---|---:|---:|---:|---:|
+| Any usable box | 105 | 60 | 56 | 1 |
+| 0.7 | 79 | 53 | 52 | 1 |
+| 0.8 | 54 | 41 | 41 | 0 |
+| 0.9 | 18 | 17 | 17 | 0 |
+
+The saved labels have no recorded collection method. A single known unread target gives too little evidence to choose a threshold. These estimates do not measure extraction quality.
+
 ## Inspect a region
 
 Open a photo in the viewer. When saved boxes exist, select a prompt from **SAM 3.1** to outline the predicted area. The number is the segmentation score. Choose **Zoom to region** to view a padded crop and **Whole photo** to restore context.

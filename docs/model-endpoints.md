@@ -159,7 +159,7 @@ In the owner API, `GET /v1/cues?cue=evidence_types.dish&mode=sample` returns the
 
 ### Estimate extraction workload
 
-The `routing` part of `crumbs compare-models` simulates the same eligibility rule as `crumbs extract`. It counts photos eligible before checking the extraction cache. The comparison uses photos with an active decision and evidence decisions from every participating run. `sample_routing` restricts the comparison to independent sample labels when present.
+The `routing` part of `crumbs compare-models` simulates the same eligibility rule as `crumbs extract`. It counts photos eligible before checking the extraction cache. The comparison uses photos with an active decision and evidence decisions from every participating run. `sample_routing` restricts the comparison to independent sample labels when present. To measure the effect of adding saved SAM boxes, including how many added photos already have an active extraction, use [`crumbs evaluate-regions`](regions.md#estimate-additional-extraction-reads).
 
 - `active` and `candidate` count the photos each run would send to extraction. `added` and `lost` describe a switch. `union` shows the workload if either model can request extraction.
 - `marked` counts owner food labels and positive marks for dish, menu, receipt, sign or storefront. The production rule can also route documents. The historical runs lacked that question so a document mark alone is outside this reference set. Missing marks leave the usefulness of many reads unknown.

@@ -215,14 +215,20 @@ def score_all(conn) -> dict:
 SHARED_EVIDENCE = ("dish", "menu", "receipt", "sign", "storefront", "interior", "lodging", "landmark")
 
 
-def _routing(truth, active, categories, cues):
-    """Count incremental image reads on a common slice. Unmarked evidence stays unknown."""
-    from .extract import EVIDENCE_EVIDENCE, routes_to_extraction
+def marked_targets(truth):
+    from .extract import EVIDENCE_EVIDENCE
 
     shared_triggers = EVIDENCE_EVIDENCE.intersection(SHARED_EVIDENCE)
+    return {mid for mid, labels in truth.items() if "food" in labels.get("category", [])
+            or shared_triggers.intersection(labels.get("evidence", []))}
+
+
+def _routing(truth, active, categories, cues):
+    """Count incremental image reads on a common slice. Unmarked evidence stays unknown."""
+    from .extract import routes_to_extraction
+
     photos = truth.keys() & active.keys()
-    marked = {mid for mid in photos if "food" in truth[mid]["category"]
-              or shared_triggers.intersection(truth[mid].get("evidence", []))}
+    marked = photos & marked_targets(truth)
     current = {mid for mid in photos if routes_to_extraction(active[mid])}
     proposed = {mid for mid in photos if routes_to_extraction(
         {"category": categories[mid], "evidence_types": cues[mid]["evidence_types"]})}
@@ -306,15 +312,8 @@ def compare_models(conn, files=()):
         conn.execute("RELEASE compare_models")
 
 
-def _compare_models(conn, files):
-    from . import cues as cue_checks
-
-    annotations = latest_labels(conn)
-    truth = {m: v["category"][0] for m, v in annotations.items() if "category" in v}
-    groups = cue_checks.judgments(conn)
-    cue_ids = {m for cue, methods in groups.items() if cue.startswith("evidence_types.")
-               for group in methods.values() for m in group}
-    requested = json.dumps(sorted(set(truth) | cue_ids))
+def saved_decisions(conn, files, media_ids):
+    requested = json.dumps(sorted(media_ids))
     models = defaultdict(dict)
     scores = defaultdict(dict)
     evidence = defaultdict(dict)
@@ -352,6 +351,18 @@ def _compare_models(conn, files):
             models[key], scores[key], cues = _from_file(path, by_hash)
             if cues:
                 evidence[key] = cues
+    return models, scores, evidence
+
+
+def _compare_models(conn, files):
+    from . import cues as cue_checks
+
+    annotations = latest_labels(conn)
+    truth = {m: v["category"][0] for m, v in annotations.items() if "category" in v}
+    groups = cue_checks.judgments(conn)
+    cue_ids = {m for cue, methods in groups.items() if cue.startswith("evidence_types.")
+               for group in methods.values() for m in group}
+    models, scores, evidence = saved_decisions(conn, files, set(truth) | cue_ids)
     # A cue-only run cannot shrink the comparison set for category labels.
     cue_metrics = cue_checks.compare(conn, groups, evidence, SHARED_EVIDENCE)
     models = {k: rows for k, rows in models.items() if not truth.keys().isdisjoint(rows)}

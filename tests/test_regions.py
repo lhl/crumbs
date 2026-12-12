@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from crumbs import config, db, regions
+from crumbs import config, db, region_eval, regions
 
 
 KEY = "a" * 64
@@ -53,6 +53,50 @@ class RegionTests(TestCase):
         self.assertEqual(self.c.execute("SELECT count(*) FROM regions").fetchone()[0], 2)
         self.assertEqual([tuple(r)[:4] for r in self.c.execute(sql)], [(2, 4, 12, 12)])
 
+    def test_routing_uses_one_current_box_and_separates_cache_and_comparators(self):
+        c = self.c
+        self.assertEqual(region_eval.evaluate(c)["scanned"], 0)
+        regions.import_sam(c, self.root)
+        self.assertEqual(region_eval.evaluate(c)["without_classification"], 1)
+        self.record["prompts"]["sign"]["top"] = .7
+        self.pattern(2)
+        self.manifest(self.record)
+        regions.import_sam(c, self.root)
+        with c:
+            c.execute("""INSERT INTO classifications(media_id,model,checkpoint,labels_json)
+                         VALUES (1,'muse-glimmer-30b','synthetic','{"category":"other","evidence_types":[]}')""")
+            c.execute("""INSERT INTO extractions(media_id,model,checkpoint,role,data_json)
+                         VALUES (1,'muse-glimmer-30b','synthetic','comparator','{}')""")
+            c.execute("""INSERT INTO labels(media_id,field,value,method)
+                         VALUES (1,'category','other','sample'),(1,'evidence','sign','sample')""")
+        path = self.root / "test.jsonl"
+        path.write_text(json.dumps({"file": KEY + ".jpg", "category": "trip", "evidence_types": ["sign"]}))
+        changes = c.total_changes
+        report = region_eval.evaluate(c, [f"sign={path}"])
+        self.assertEqual(c.total_changes, changes)
+        self.assertEqual((report["scanned"], report["without_classification"]), (1, 0))
+        self.assertEqual(report["prompts"]["menu"]["no_detection"], 1)
+        self.assertEqual(report["prompts"]["sign"]["usable"], 1)
+        self.assertEqual(report["routes"]["any"]["photos"], 0)
+        self.assertNotIn(KEY, json.dumps(report))
+        self.assertEqual(report["common_sign"], report["sample_sign"])
+        section = report["sample_sign"]
+        self.assertEqual((section["missed_marks"], section["unread_missed_marks"]), (1, 1))
+        run, = section["with_sign_prediction"]
+        self.assertEqual(run["thresholds"], section["boxes_only"])
+        self.assertEqual(run["thresholds"][1], {"min_score": .7, "added": 1, "marked": 1,
+                                                "unread": 1, "unread_marked": 1})
+        self.assertEqual(run["thresholds"][2]["added"], 0)
+        with c:
+            c.execute("UPDATE extractions SET role='production'")
+        section = region_eval.evaluate(c)["routes"]["sign"]
+        self.assertEqual((section["missed_marks"], section["unread_missed_marks"]), (1, 0))
+        self.assertEqual(section["thresholds"][0]["unread"], 0)
+        with c:
+            c.execute("""UPDATE classifications SET labels_json='{"category":"food"}'""")
+        section = region_eval.evaluate(c)["routes"]["sign"]
+        self.assertEqual((section["active"], section["thresholds"][0]["added"]), (1, 0))
+
     def test_removing_one_batch_reveals_earlier_region_and_preserves_masks(self):
         from crumbs.sources import removal
 
@@ -69,6 +113,8 @@ class RegionTests(TestCase):
     def test_bad_masks_remain_diagnostics_only(self):
         self.mask.write_bytes(b"broken")
         self.assertEqual(regions.import_sam(self.c, self.root)["unreadable"], 1)
+        self.assertEqual(region_eval.evaluate(self.c)["prompts"]["sign"],
+                         {"scanned": 1, "no_detection": 0, "unusable": 1, "usable": 0})
         Image.new("L", (10, 8), 255).save(self.mask)
         self.assertEqual(regions.import_sam(self.c, self.root)["coverage"], 1)
         Image.new("L", (8, 10), 255).save(self.mask)

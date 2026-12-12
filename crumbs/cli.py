@@ -104,6 +104,8 @@ def main(argv=None) -> int:
     p_crops.add_argument("--synthetic", action="store_true", help="use only generated images without opening a store")
     p_compare = sub.add_parser("compare-models", help="compare stored decisions on shared owner labels, offline")
     p_compare.add_argument("files", nargs="*", metavar="NAME=FILE", help="optional saved classification JSONL")
+    p_regions = sub.add_parser("evaluate-regions", help="estimate additional extraction reads from saved boxes, offline")
+    p_regions.add_argument("files", nargs="*", metavar="NAME=FILE", help="optional saved classification JSONL")
     p_rec = sub.add_parser("reconcile", help="evidence-score visits and build the ranked review queue (REC-02)")
     p_rec.add_argument("--budget", type=int, default=50, help="open review questions to keep (highest priority first)")
     p_cal = sub.add_parser("calibrate", help="fit reconcile weights from owner answers (report only unless --apply)")
@@ -461,12 +463,14 @@ def main(argv=None) -> int:
         if token:
             print("token required: open that exact URL once per device (it sets a cookie)")
         serve(host=args.host, port=args.port, token=token)
-    elif args.cmd == "compare-models":
+    elif args.cmd in ("compare-models", "evaluate-regions"):
         import json
+        from .region_eval import evaluate
         from .score import compare_models
 
         try:
-            print(json.dumps(compare_models(conn, args.files), indent=2, ensure_ascii=False))
+            compare = compare_models if args.cmd == "compare-models" else evaluate
+            print(json.dumps(compare(conn, args.files), indent=2, ensure_ascii=False))
         except (OSError, ValueError) as e:
             ap.error(str(e))
     elif args.cmd == "score":

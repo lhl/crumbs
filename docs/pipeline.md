@@ -27,6 +27,8 @@ Open **Status → Processing** for the server’s pending photo counts. When the
 
 Individual commands can select thousands of photos even if `run` has nothing left to do. Comparison results never satisfy production work. Check again after a scan or classification pass, which can change the extraction count. These figures count photos. Retries and multiple prompts can increase requests. In `batch`, a positive `remote` count means a batch can send photos off the server.
 
+**Recovered classifications** in Status (`counts.recovered_classifications` in the CLI) counts active results explicitly marked as recovered from partial replies by an older reader. Some evidence labels may be missing, which can affect which photos get a text reading. These classifications remain active and don't trigger new model requests. See the individual photo under **History → See evidence**. When shown, classification confidence is the model's own estimate.
+
 While photos are processing, refresh **Status** or check `unfinished_runs` in `crumbs status`. The latest unfinished classification, extraction, caption or document batch for each stage shows how many photos were saved and how many failed, with the time of the last update in UTC. Cached results do not count toward the batch. An interrupted process can leave a run marked `running`. Check the original terminal before restarting. For a failed batch, `crumbs runs` lists the recorded error.
 
 ## Run incremental stages

@@ -91,9 +91,11 @@ def status(conn):
     from . import descriptions
     models = {role: model_endpoints.endpoint(role).storage_model for role in ("decision", "vision", "general")}
     counts = {name: conn.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in (
-        "media_items", "current_classification", "current_extraction", "visits", "trips", "stays", "places",
+        "media_items", "current_extraction", "visits", "trips", "stays", "places",
         "checkins", "visit_checkins", "current_place_links", "corrections", "itinerary_events", "flights",
         "current_trip_segments", "current_moments")}
+    counts["current_classification"], counts["recovered_classifications"] = conn.execute(
+        "SELECT count(*), count(*) FILTER (WHERE recovered_prefix) FROM current_classification").fetchone()
     counts["open_questions"] = conn.execute("SELECT count(*) FROM review_questions WHERE status='open'").fetchone()[0]
     pending = {"classify": counts["media_items"] - counts["current_classification"],
                "extract": len(extract.extraction_targets(conn, active=True)),

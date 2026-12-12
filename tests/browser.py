@@ -733,6 +733,7 @@ def main(root):
     with conn:
         read_run = conn.execute("INSERT INTO runs(stage,created_by,status) VALUES ('extract','test','ok')").lastrowid
         conn.execute("UPDATE extractions SET created_by='extract-v1-long',run_id=? WHERE media_id=1", (read_run,))
+        conn.execute("UPDATE classifications SET raw_json=? WHERE media_id=1", (json.dumps({"recovered": True}),))
         analysis = dict.fromkeys(descriptions.Description.model_fields)
         analysis.update(caption="Grilled fish on a blue plate.", subjects=["food"], serving="plated",
                         dishes_visible=["fish"], privacy_cues=["people"])
@@ -796,6 +797,7 @@ def main(root):
         expect(page.locator("#archive-content")).to_contain_text("Last update 2025-11-24 12:34:56 UTC")
         expect(page.locator("#archive-content")).to_contain_text("read-documents · running · check crumbs runs")
         expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 3 with classify")
+        expect(page.locator("#archive-content")).to_contain_text("Recovered classifications")
         # The lodging photo already has a reading but no longer routes to extraction.
         expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 2 with extract")
         expect(page.locator("#archive-content")).to_contain_text("can send photos again")
@@ -823,6 +825,7 @@ def main(root):
         expect(page.locator(".evidence-row")).to_contain_text("grilled fish")
         expect(page.locator(".evidence-row")).to_contain_text(f"extract-v1-long · run #{read_run}")
         expect(page.locator(".evidence-row")).to_contain_text("Classification · muse-glimmer-30b · synthetic")
+        expect(page.locator(".evidence-row")).to_contain_text("Recovered from a partial reply")
         expect(page.locator(".evidence-row")).to_contain_text("UTC+09:00 · Recorded camera offset")
         expect(page.locator(".meal-hint")).to_contain_text("Possible lunch · local time and visible dishes")
         clue = page.locator(".directory-clue")

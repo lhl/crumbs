@@ -4,7 +4,7 @@ import json
 from unittest import TestCase
 from unittest.mock import patch
 
-from crumbs import checkins, history, reconcile, review, signage
+from crumbs import checkins, history, pipeline, reconcile, review, signage
 from test_checkins import add, fixture
 
 
@@ -23,6 +23,32 @@ def uncertain_sign(c):
 
 
 class HistoryTests(TestCase):
+    def test_only_active_explicitly_recovered_classifications_are_flagged(self):
+        c = self.c
+
+        def photo():
+            return history.read(c, {"visit": ["1"]})["stops"][0]["evidence"]["photos"][0]
+
+        with c:
+            c.execute("UPDATE classifications SET raw_json=? WHERE media_id=1",
+                      (json.dumps({"recovered": True, "content_text": "omit private reply"}),))
+            c.execute("UPDATE classifications SET raw_json=? WHERE media_id=2", (json.dumps({"recovered": 1}),))
+            c.execute("UPDATE classifications SET raw_json='invalid' WHERE media_id=3")
+        self.assertEqual(pipeline.status(c)["counts"]["recovered_classifications"], 1)
+        self.assertTrue(photo()["classification_recovered"])
+        self.assertNotIn("classification_confidence", photo())
+        self.assertNotIn("omit private reply", json.dumps(photo()))
+        with c:
+            c.execute("INSERT INTO classifications(media_id,model,checkpoint,labels_json) "
+                      "SELECT media_id,model,'new',json_set(labels_json,'$.confidence','medium') "
+                      "FROM classifications WHERE media_id=1")
+            c.execute("INSERT INTO classifications(media_id,model,checkpoint,labels_json,raw_json,role) "
+                      "SELECT media_id,model,'alternative',labels_json,raw_json,'comparator' "
+                      "FROM classifications WHERE media_id=1 AND checkpoint='synthetic'")
+        self.assertEqual(pipeline.status(c)["counts"]["recovered_classifications"], 0)
+        self.assertNotIn("classification_recovered", photo())
+        self.assertEqual(photo()["classification_confidence"], "medium")
+
     def test_review_choices_expire_when_the_uncertainty_warning_changes(self):
         c = self.c
         with c:

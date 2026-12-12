@@ -147,6 +147,8 @@ def _inspect(conn, vid, ex):
                       m.captured_precision AS precision,m.captured_at_source AS time_source,
                       c.model AS classifier,c.checkpoint AS triage,
                       c.created_by AS classification_method,c.run_id AS classification_run,
+                      c.recovered_prefix,
+                      json_extract(c.labels_json,'$.confidence') AS classification_confidence,
                       json_extract(c.labels_json,'$.category') AS category,
                       e.model AS reader,e.checkpoint AS extraction,
                       e.created_by AS extraction_method,e.run_id AS extraction_run
@@ -157,6 +159,10 @@ def _inspect(conn, vid, ex):
                WHERE vm.visit_id=?1 ORDER BY coalesce(t.utc,t.local),m.id""", (vid,)):
         data = ex.get(r["id"]) or {}
         photo = dict(r)
+        if photo.pop("recovered_prefix"):
+            photo["classification_recovered"] = True
+        if photo["classification_confidence"] not in ("high", "medium", "low"):
+            del photo["classification_confidence"]
         if extract.uncertain_reading(data):
             photo["uncertain_reading"] = True
         readings = data.get("place_name_candidates") or []

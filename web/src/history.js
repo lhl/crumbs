@@ -303,7 +303,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         ${(p.directory || []).map(directoryClue).join('')}
         ${descriptionMarkup(p.description, esc)}
         ${p.text ? `<details><summary>Visible text</summary><p>${esc(p.text)}</p></details>` : ''}
-        <small>${esc(modelSource('Classification', p.classifier, p.triage, p.classification_method, p.classification_run))}</small>
+        <small>${esc(modelSource('Classification', p.classifier, p.triage, p.classification_method, p.classification_run))}${p.classification_confidence ? ` · model confidence ${esc(p.classification_confidence)}` : ''}</small>
+        ${p.classification_recovered ? '<small>Recovered from a partial reply. Some evidence labels may be missing.</small>' : ''}
         <small>${esc(modelSource('Extraction', p.reader, p.extraction, p.extraction_method, p.extraction_run))}</small></div>`;
       row.querySelector('button').onclick = () => showPhotos(stop, i);
       box.append(row);

@@ -286,7 +286,9 @@ def _current_views(decision_model: str, vision_model: str, *, role_aware=True) -
     return f"""
 DROP VIEW IF EXISTS temp.current_classification;
 CREATE TEMP VIEW current_classification AS
-SELECT c.* FROM classifications c
+SELECT c.*, CASE WHEN json_valid(c.raw_json)
+    THEN json_type(c.raw_json,'$.recovered') IS 'true' ELSE 0 END AS recovered_prefix
+FROM classifications c
 WHERE c.model = '{decision}' {production} AND c.id = (
     SELECT MAX(c2.id) FROM classifications c2 WHERE c2.media_id = c.media_id AND c2.model = '{decision}' {production});
 DROP VIEW IF EXISTS temp.current_extraction;

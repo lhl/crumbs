@@ -199,6 +199,10 @@ function report(body, data, reload, saved) {
     }
     body.append(row);
   }
+  if (counts.recovered_classifications) {
+    body.append(metric('Recovered classifications', amount(counts.recovered_classifications),
+      'Older results from partial replies. Some evidence labels may be missing.'));
+  }
   if (compare) {
     const note = element('p', '', 'archive-warning batch-scope');
     note.append(element('code', 'classify'), ' and ', element('code', 'extract'),

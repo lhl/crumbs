@@ -255,9 +255,9 @@ def _timeline(conn, params, first):
     if any(key not in filters or len(values) != 1 for key, values in params.items()):
         raise ValueError("Invalid check-in filter")
     view = params.get("view", ["timeline"])[0]
-    if view not in ("timeline", "venues", "returns"):
+    if view not in ("timeline", "venues", "returns", "stops"):
         raise ValueError("Invalid check-in view")
-    grouped = view != "timeline"
+    grouped = view in ("venues", "returns")
     preferred = venue_preferences.selected(conn, params["preference"][0]) if "preference" in params else None
     trip = _trip_window(conn, params["trip"][0]) if "trip" in params else None
     query = params.get("q", [""])[0].strip().casefold()
@@ -299,16 +299,19 @@ def _timeline(conn, params, first):
     earlier = _earlier_names(conn)
     years, venues, page = set(), Counter(), []
     groups = defaultdict(list)
+    stop_rows, selected = [], {}
     unidentified = 0
     total = 0
     for r in conn.execute(
-            """SELECT c.id,c.venue_id,c.venue_name,c.category,c.offset_min,c.checked_utc,l.visit_id,
+            """SELECT c.id,c.venue_id,c.venue_name,c.category,c.offset_min,c.checked_utc,c.lat,c.lon,l.visit_id,
                       datetime(c.checked_utc,printf('%+d minutes',coalesce(c.offset_min,0))) AS displayed
                FROM checkins c LEFT JOIN visit_checkins l ON l.checkin_id=c.id AND NOT EXISTS (
                   SELECT 1 FROM review_questions q WHERE q.visit_id=l.visit_id
                   AND json_extract(q.answer,'$.rejected_checkin')=c.id)
                WHERE c.provider='foursquare' ORDER BY """ +
-            ("c.checked_utc,c.id" if first and not grouped else "c.checked_utc DESC,c.id DESC")):
+            ("c.checked_utc,c.id" if first and view == "timeline" else "c.checked_utc DESC,c.id DESC")):
+        if view == "stops":
+            stop_rows.append(r)
         if r["venue_id"]:
             venues[r["venue_id"]] += 1
         stamp = r["displayed"] or r["checked_utc"]
@@ -336,7 +339,9 @@ def _timeline(conn, params, first):
             old = [v for v in old if query in v["name"].casefold()]
             if not old:
                 continue
-        if grouped:
+        if view == "stops":
+            selected[r["id"]] = old[:3]
+        elif grouped:
             if r["venue_id"]:
                 groups[r["venue_id"]].append((r, stamp))
             else:
@@ -345,6 +350,16 @@ def _timeline(conn, params, first):
             page.append((r, old[:3]))
         total += 1
 
+    extra = {}
+    evidence = {}
+    if view == "stops":
+        from . import checkin_stops
+
+        counts, spans = checkin_stops.page(conn, stop_rows, selected, offset, PAGE_SIZE, first=first)
+        total = counts["stops"]
+        page = [(row, selected[row["id"]]) for row, _ in spans]
+        evidence = {row["id"]: records for row, records in spans}
+        extra = {"view": view, "stop_counts": counts}
     results = []
     for r, old in page:
         results.append({"id": r["id"], "name": r["venue_name"], "category": r["category"],
@@ -352,7 +367,8 @@ def _timeline(conn, params, first):
                         "offset_min": r["offset_min"] if r["displayed"] else None,
                         "at_venue": venues.get(r["venue_id"]), "visit_id": r["visit_id"],
                         "directory": _directory(conn, r["venue_id"]), "earlier_names": old})
-    extra = {}
+        if evidence:
+            results[-1]["observations"] = evidence[r["id"]]
     if grouped:
         extra = {"view": view, "matching_checkins": total, "without_venue_id": unidentified}
         total, results = _venue_page(groups, view, offset)

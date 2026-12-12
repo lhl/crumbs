@@ -172,3 +172,15 @@ The owner view shows up to five venues, with matching photo names first, then ne
 ## Browse all observations
 
 Open [History → Check-ins](history.md#check-in-history) for a searchable timeline independent of photo coverage. You can browse immediately after a sync or import. Run `crumbs run --no-inference` to update the optional links to photo stops.
+
+## Check-in stops without a photo match
+
+Run `crumbs checkin-stops` for a count of possible stops supported by Foursquare check-ins. It reads the current versions and the stored photo stops and GPS dwells. Refresh photo links and dwells first with `crumbs run --no-inference` if those stages are pending.
+
+- Exclude observations linked to photo stops. Set aside any other check-in within 150 m and 30 minutes of a timed, located photo stop, including ambiguous or rejected links. This avoids counting those overlaps a second time. An incomplete venue ID, name or position also keeps the check-in out of the stop count. All records remain in the timeline.
+- Group consecutive observations at the same venue ID on one source date, with the same known offset, within 150 m and 60 minutes of the **first** observation. Any other check-in or the start of a timed photo stop in between breaks the group. An unknown offset leaves the check-in on its own, displayed in UTC.
+- Count supporting GPS dwells when the check-in instant falls inside the recorded dwell interval and its venue lies within 150 m of the center. This is evidence of being nearby. It does not establish the time spent at a venue or prove a purchase.
+
+The owner API returns `GET /v1/checkins?view=stops` in pages of 40 groups, newest first. `stop_counts` partitions matching check-ins into `linked`, `near_photo_stop`, `incomplete_venue` and `included`. Of the resulting `stops`, `repeated` counts groups containing multiple observations and `with_dwell` counts those with any supporting dwell. Each item lists the matching `observations` in time order. The visible times are check-in instants. Arrival and departure remain unknown.
+
+Grouping is computed before applying filters so a hidden intervening stop still counts as a break. Only matching members contribute to the filtered evidence and counts. The grouping is recomputed on read and kept separate from photo visits, meal estimates, trip boundaries, and the independent venue benchmark.

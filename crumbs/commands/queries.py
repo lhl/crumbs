@@ -13,6 +13,7 @@ def register(add):
     ask.add_argument("--lon", type=float, default=None)
     ask.add_argument("--agent", action="store_true", help="let the configured general model plan lookups")
     add("itinerary", itinerary, "show private plans and nearby Foursquare evidence offline")
+    add("checkin-stops", checkin_stops, "count candidate stops outside the photo matches")
     events = add("events", calendar, "summarize source history or inspect one calendar day")
     events.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     add("lodging", lodging, "summarize plans, overnight evidence and owner answers")
@@ -50,6 +51,13 @@ def itinerary(conn, args):
     from ..plan_checkins import read
 
     print(json.dumps(read(conn), indent=2, ensure_ascii=False))
+
+
+def checkin_stops(conn, args):
+    from ..checkins import timeline
+
+    report = timeline(conn, {"view": ["stops"]})
+    print(json.dumps(report["stop_counts"], indent=2))
 
 
 def lodging(conn, args):

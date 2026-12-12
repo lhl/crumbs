@@ -22,7 +22,7 @@ OWNERS = {
 
 MEDIA_IDS = "(SELECT id FROM media_items WHERE import_id=?)"
 PHOTO_OUTPUTS = ("photo_place_matches", "photo_match_state", "extractions", "classifications",
-                 "photo_descriptions", "photo_documents", "embeddings", "tz_estimates")
+                 "photo_descriptions", "photo_documents", "embeddings", "tz_estimates", "photo_asset_keys")
 
 
 def _count(conn, relation, batch_id):
@@ -34,6 +34,7 @@ def _photos(conn, batch, effects, blockers):
         return
     i = batch["id"]
     effects["files_deleted"] = 0
+    effects["live_photo_pairs"] = _count(conn, f"live_photo_pairs WHERE media_id IN {MEDIA_IDS}", i)
     effects["may_rebuild"] = pipeline.stale_stages(conn, ["media_items"])
     effects["photo_outputs"] = {
         table: _count(conn, f"{table} WHERE media_id IN {MEDIA_IDS}", i) for table in PHOTO_OUTPUTS}
@@ -141,6 +142,8 @@ def _plan(conn, batch_id):
         _photos(conn, batch, effects, blockers)
     elif kind == "videos":
         effects["keyframes"] = _count(conn, "video_frames JOIN videos v ON video_id=v.id WHERE v.import_id=?", batch_id)
+        effects["live_photo_pairs"] = _count(conn, "live_photo_pairs JOIN videos v ON video_id=v.id "
+                                             "WHERE v.import_id=?", batch_id)
     elif kind in ("osm-extract", "overture"):
         directory_removal.preview(conn, kind, batch, effects, blockers)
     elif kind in ("tripit", "calendar", "flighty", "sam"):

@@ -2,7 +2,6 @@
 
 from datetime import datetime, timezone
 import hashlib
-import hmac
 from io import BytesIO
 import json
 import math
@@ -99,16 +98,13 @@ def _clock(rel, tags):
 
 def _metadata(path, rel, secret):
     tags, = _json(["exiftool", "-json", "-n", "-CreationDate", "-DateTimeOriginal", "-CreateDate",
-                   "-GPSLatitude", "-GPSLongitude", "-ContentIdentifier", str(path)])
+                   "-GPSLatitude", "-GPSLongitude", "-Keys:ContentIdentifier", str(path)])
     header = _timestamp(tags.get("CreateDate"))
     gps = tags.get("GPSLatitude"), tags.get("GPSLongitude")
     if gps == (0, 0) or any(type(v) not in (float, int) or not -limit <= v <= limit
                             for v, limit in zip(gps, (90, 180))):
         gps = None, None
-    asset = tags.get("ContentIdentifier")
-    key = None
-    if isinstance(asset, str) and re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", asset):
-        key = hmac.digest(secret, b"asset:" + asset.lower().encode(), "sha256").hex()
+    key = originals.asset_key(secret, tags.get("ContentIdentifier"))
     return (*_clock(rel, tags), header.isoformat(" ") if header else None, *gps, key)
 
 
@@ -167,14 +163,29 @@ def import_videos(conn, path):
     return stats
 
 
-def summaries(conn, ids):
+def summaries(conn, ids) -> list[dict]:
     """Resolve private metadata for selected local IDs without loading any frames."""
     if not ids:
         return []
-    rows = {r["id"]: dict(r) | {"frames": []} for r in conn.execute("""
-        SELECT id,captured_local,captured_utc,precision,offset_min,time_source,duration_ms,width,height,
-               gps_lat IS NOT NULL AS geotagged
-        FROM videos WHERE id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))}
+    rows: dict[int, dict] = {r["id"]: dict(r) | {"frames": []} for r in conn.execute("""
+        SELECT v.id,captured_local,captured_utc,precision,offset_min,time_source,duration_ms,width,height,
+               gps_lat IS NOT NULL AS geotagged,
+               EXISTS (SELECT 1 FROM photo_asset_keys p WHERE p.asset_key=v.asset_key) AS has_still
+        FROM videos v WHERE v.id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))}
+    for video in rows.values():
+        if video.pop("has_still"):
+            video["ambiguous_pair"] = True
+    for row in conn.execute("""
+            SELECT p.video_id,p.media_id,m.captured_precision AS precision,
+                   CASE WHEN m.captured_precision='day' THEN substr(m.captured_local,1,10)
+                        ELSE m.captured_local END AS captured_local,m.captured_offset_min AS offset_min,
+                   (SELECT min(visit_id) FROM visit_media WHERE media_id=m.id) AS visit_id
+            FROM live_photo_pairs p JOIN media_items m ON p.media_id=m.id
+            WHERE p.video_id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),)):
+        photo = dict(row)
+        video = rows[photo.pop("video_id")]
+        video.pop("ambiguous_pair", None)
+        video["paired_photo"] = photo
     for vid, ms in conn.execute("""SELECT video_id,at_ms FROM video_frames
             WHERE video_id IN (SELECT value FROM json_each(?)) ORDER BY video_id,at_ms""", (json.dumps(ids),)):
         rows[vid]["frames"].append(ms)

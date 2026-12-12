@@ -74,6 +74,7 @@ def main(argv=None) -> int:
     sub.add_parser("tz", help="estimate camera UTC offsets for photos without a recorded one (GPS time/zone, track, neighbors)")
     sub.add_parser("backfill-time", help="re-read capture-time tags from the originals (recorded UTC offset, GPS time, file-name/folder dates)")
     sub.add_parser("verify-photos", help="decode analysis copies and cached previews, hash available originals")
+    sub.add_parser("index-live-photos", help="read Live Photo identifiers from verified originals already imported")
     p_runs = sub.add_parser("runs", help="recent stage runs (stage, algorithm, status, stats)")
     p_runs.add_argument("--limit", type=int, default=20)
     p_ext = sub.add_parser("extract", help="read selected evidence photos with the configured vision model")
@@ -371,6 +372,11 @@ def main(argv=None) -> int:
         from .importer import backfill_time
 
         print("backfill-time:", backfill_time(conn))
+    elif args.cmd == "index-live-photos":
+        import json
+        from .importer import index_live_photos
+
+        print(json.dumps(index_live_photos(conn), indent=2))
     elif args.cmd == "runs":
         from .runs import recent
 

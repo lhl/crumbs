@@ -3,7 +3,7 @@ import json
 import threading
 import unicodedata
 
-from . import bursts, descriptions, embed
+from . import bursts, descriptions, embed, videos
 
 PAGE = 24
 SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated"}
@@ -96,12 +96,19 @@ def _page(conn, key, terms, ids, groups):
             needed.update(groups[mid].media)
     rows = {r["media_id"]: r for r in conn.execute(
         SELECT + " WHERE m.id IN (SELECT value FROM json_each(?))", (*key, json.dumps(list(needed))))}
+    clips = [r[0] for r in conn.execute("""SELECT video_id FROM live_photo_pairs
+        WHERE media_id IN (SELECT value FROM json_each(?))""", (json.dumps(list(needed)),))]
+    paired = {v["paired_photo"]["media_id"]: v for v in videos.summaries(conn, clips)}
     for mid in ids:
         item = _preview(rows[mid], terms)
         if group := groups.get(mid):
             item["burst"] = {"minimum": group.minimum, "photos": [
                 {k: rows[i][k] for k in ("media_id", "captured_local", "precision", "visit_id")}
                 | {"category": item["category"]} for i in group.media]}
+        if paired:
+            members = group.media if group else (mid,)
+            if matches := [paired[i] for i in members if i in paired]:
+                item["paired_videos"] = matches
         yield item
 
 

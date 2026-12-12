@@ -876,6 +876,25 @@ def m48_video_frames(conn):
     _track_revisions(conn, "videos", "video_frames")
 
 
+def m49_live_photos(conn):
+    """Apple still and motion resources remain separate source records."""
+    _script(conn, """
+    CREATE TABLE photo_asset_keys (
+        media_id INTEGER PRIMARY KEY REFERENCES media_items(id) ON DELETE CASCADE,
+        asset_key TEXT NOT NULL
+    );
+    CREATE INDEX photo_by_asset ON photo_asset_keys(asset_key);
+    CREATE INDEX video_by_asset ON videos(asset_key) WHERE asset_key IS NOT NULL;
+    CREATE VIEW live_photo_pairs AS
+        SELECT p.media_id,v.id AS video_id
+        FROM photo_asset_keys p JOIN videos v ON v.asset_key=p.asset_key
+        WHERE NOT EXISTS (SELECT 1 FROM photo_asset_keys s
+                          WHERE s.asset_key=p.asset_key AND s.media_id!=p.media_id)
+          AND NOT EXISTS (SELECT 1 FROM videos m WHERE m.asset_key=v.asset_key AND m.id!=v.id)
+    """)
+    _track_revisions(conn, "photo_asset_keys")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -924,6 +943,7 @@ MIGRATIONS = [
     (46, "versioned document readings for selected photos", m46_photo_documents),
     (47, "photo-anchored trip boundaries", m47_trip_boundaries),
     (48, "local video records and keyframes", m48_video_frames),
+    (49, "unique Live Photo resource matches", m49_live_photos),
 ]
 
 

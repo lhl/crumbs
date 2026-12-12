@@ -48,6 +48,14 @@ Photo imports keep observations in small batches. Conversion writes a stripped J
 - `crumbs events 2025-03-01` includes videos on their source day. Undated clips remain in the inventory. Frames never enter automatic classification, grouping, ranking or Ask. `crumbs imports videos` lists batches. Withdrawal also removes their stored frame rows. Original files stay untouched.
 - A failure leaves no partial clip record. Other readable clips in that directory can still be saved. The command returns a nonzero exit status for failures. Fix the files or missing codecs and rescan. Already imported videos are skipped.
 
+### Match Live Photos
+
+Import the still images and clips separately in either order. For photos already in the archive, `crumbs index-live-photos` reads the missing [Apple maker notes](https://exiftool.sourceforge.net/TagNames/Apple.html) from originals that match their saved content hash, including relocated copies. It reports unavailable originals, new keys and the current number of pairs. It can run again after `crumbs relink-photos`.
+
+Crumbs compares the [shared content identifier](https://developer.apple.com/documentation/avfoundation/avcapturephotosettings/livephotomoviemetadata) on the still and the movie. It stores a keyed digest scoped to this archive. Only a nonzero UUID shared by exactly one still and one movie makes a pair. Edited variants sharing the same identifier can prevent pairing. Filenames, GPS and timestamps play no part in the match. Removing or adding a resource updates the link automatically.
+
+The two records retain their own source dates and import histories. `crumbs events DAY` includes a paired photo’s local ID on the video entry when available. Only the still participates in photo analysis.
+
 ## Inspect import batches
 
 Open **Status → Sources → Inspect import batches**. Choose a source or browse all batches, newest ID first. The same offline list is available as `crumbs imports` or `crumbs imports foursquare`. Use the source keys from `crumbs sources`.

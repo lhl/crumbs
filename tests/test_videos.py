@@ -6,6 +6,7 @@ import os
 from io import BytesIO
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
@@ -13,13 +14,30 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from crumbs import api, db, events, history, importer, pipeline, videos
+from crumbs import api, config, db, events, history, importer, originals, photo_search, pipeline, videos
 from crumbs.sources import ledger, removal
 from scripts.make_fixture import _video
 from test_netguard import _Server
 
 
+def still(path, color="red", tag="11111111-1111-1111-1111-111111111111"):
+    """Synthetic Apple maker note with one ASCII content identifier field."""
+    data = tag.encode() + b"\0"
+    record = struct.pack(">HHHII", 1, 0x11, 2, len(data), 32)
+    exif = Image.Exif()
+    exif[271] = "Apple"
+    exif[34665] = {37500: b"Apple iOS\0\0\1MM" + record + b"\0"*4 + data}
+    Image.new("RGB", (80, 120), color).save(path, exif=exif)
+
+
 class ClockTests(TestCase):
+    def test_archive_local_identifier_keys(self):
+        tag = "22223333-4444-5555-6666-77778888abcd"
+        for value in (None, 0, "", "0", "00000000-0000-0000-0000-000000000000", tag[:-1], tag + " "):
+            self.assertIsNone(originals.asset_key(b"a", value))
+        self.assertEqual(originals.asset_key(b"a", tag), originals.asset_key(b"a", tag.upper()))
+        self.assertNotEqual(originals.asset_key(b"a", tag), originals.asset_key(b"b", tag))
+
     def test_dedicated_time_only_and_precision_preserved(self):
         self.assertEqual(videos._clock("clip.mov", {"CreateDate": "2025:01:02 12:00:00"}),
                          (None, None, None, None, "none"))
@@ -42,6 +60,72 @@ class VideoTests(TestCase):
         db.init_schema(self.c)
         self.clip = self.root / "omit.MOV"
         _video(self.clip)
+        self.photos = self.root / "photos"
+        self.photos.mkdir()
+        self.enterContext(patch.object(config, "ANALYSIS_DIR", self.root / "analysis"))
+
+    def test_live_photo_requires_exact_unique_ids_on_both_sides(self):
+        c = self.c
+        search = photo_search.PhotoSearch()
+        still(self.photos / "omit.jpg", tag="22222222-2222-2222-2222-222222222222")
+        importer.import_photos(c, self.photos, "test")
+        videos.import_videos(c, self.clip)
+        self.assertNotIn("paired_photo", videos.summaries(c, [1])[0])
+        self.assertNotIn("paired_videos", search.read(c, {})["items"][0])
+        still(self.photos / "different.jpg")
+        importer.import_photos(c, self.photos, "test")
+        clip, = videos.summaries(c, [1])
+        self.assertEqual(clip["paired_photo"]["media_id"], 2)
+        self.assertIsNone(clip["paired_photo"]["captured_local"])
+        self.assertNotIn("11111111", json.dumps(clip))
+        self.assertFalse(any("11111111-1111-" in line for line in c.iterdump()))
+        self.assertEqual(search.read(c, {})["items"][0]["paired_videos"], [clip])
+        self.assertEqual(events.on_day(c, "2025-03-01")["videos"], [clip])
+        still(self.photos / "copy.jpg", "blue")
+        importer.import_photos(c, self.photos, "test")
+        self.assertTrue(videos.summaries(c, [1])[0]["ambiguous_pair"])
+        self.assertNotIn("paired_photo", videos.summaries(c, [1])[0])
+        for item in search.read(c, {})["items"]:
+            self.assertNotIn("paired_videos", item)
+        report = removal.remove(c, 4)
+        self.assertEqual(report["effects"]["photo_outputs"]["photo_asset_keys"], 1)
+        removal.remove(c, 4, report["confirmation"])
+        self.assertEqual(videos.summaries(c, [1])[0]["paired_photo"]["media_id"], 2)
+        other = self.root / "other.mov"
+        shutil.copyfile(self.clip, other)
+        subprocess.run(["exiftool", "-overwrite_original", "-Title=Other", str(other)], capture_output=True, check=True)
+        videos.import_videos(c, other)
+        self.assertTrue(all(item["ambiguous_pair"] for item in videos.summaries(c, [1, 2])))
+        report = removal.remove(c, 5)
+        removal.remove(c, 5, report["confirmation"])
+        self.assertEqual(removal.remove(c, 3)["effects"]["live_photo_pairs"], 1)
+        report = removal.remove(c, 2)
+        self.assertEqual(report["effects"]["live_photo_pairs"], 1)
+        removal.remove(c, 2, report["confirmation"])
+        self.assertNotIn("paired_videos", search.read(c, {})["items"][0])
+        self.assertFalse(c.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_index_existing_stills_only_from_verified_originals(self):
+        c = self.c
+        videos.import_videos(c, self.clip)
+        photo = self.photos / "still.jpg"
+        still(photo)
+        with patch.object(importer, "read_exif", return_value={}):
+            importer.import_photos(c, self.photos, "test")
+        self.assertNotIn("paired_photo", videos.summaries(c, [1])[0])
+        new = self.root / "new"
+        new.mkdir()
+        photo.rename(new / "moved.jpg")
+        still(photo, "blue")
+        result = importer.index_live_photos(c)
+        self.assertEqual(result["unavailable"], 1)
+        self.assertEqual(result["added"], 0)
+        self.assertEqual(originals.relink(c, new)["linked"], 1)
+        self.assertEqual(importer.index_live_photos(c), {
+            "checked": 1, "verified": 1, "unavailable": 0, "added": 1, "paired": 1})
+        self.assertEqual(importer.index_live_photos(c)["checked"], 0)
+        self.assertEqual(importer.import_photos(c, new, "test")["duplicate"], 1)
+        self.assertEqual(videos.summaries(c, [1])[0]["paired_photo"]["media_id"], 1)
 
     def test_keyframe_offsets_privacy_replay_and_withdrawal(self):
         c = self.c

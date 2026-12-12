@@ -2,7 +2,9 @@
 
 from collections import defaultdict
 import hashlib
+import hmac
 from pathlib import Path
+import re
 
 from . import config
 
@@ -10,6 +12,16 @@ IMAGE_CODERS = {
     ".heic": "heic", ".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp", ".dng": "dng",
 }
 IMAGE_EXTS = frozenset(IMAGE_CODERS)
+
+
+def asset_key(secret, identifier):
+    """Only match UUID-shaped content tags and keep the comparison archive-local."""
+    if not isinstance(identifier, str) or not re.fullmatch(
+            r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", identifier):
+        return None
+    if identifier == "00000000-0000-0000-0000-000000000000":
+        return None
+    return hmac.digest(secret, b"asset:" + identifier.lower().encode(), "sha256").hex()
 
 
 def content_hash(path: Path) -> str:

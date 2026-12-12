@@ -68,6 +68,17 @@ def _photo_row(f, root, row, digest, import_id):
             *gps, row.get("Model"), row.get("ImageWidth"), row.get("ImageHeight"), import_id, int(null_island))
 
 
+def _save_keys(conn, tagged):
+    if not tagged:
+        return 0
+    secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+    return conn.executemany("""INSERT INTO photo_asset_keys(media_id,asset_key)
+        SELECT id,? FROM media_items WHERE content_hash=?
+        ON CONFLICT(media_id) DO NOTHING""", (
+        (key, digest) for digest, tag in tagged if (key := originals.asset_key(secret, tag))
+    )).rowcount
+
+
 def import_photos(conn, root: Path, scope: str) -> dict:
     root = root.expanduser().absolute()
     if not root.is_dir():
@@ -99,8 +110,38 @@ def import_photos(conn, root: Path, scope: str) -> dict:
             ).rowcount
             if inserted < len(rows):
                 stats["linked"] += originals.remember(conn, ((r[0], r[1]) for r in rows), import_id)
+            _save_keys(conn, [(r[0], tag) for r in rows if (tag := exif.get(r[1], {}).get("ContentIdentifier"))])
         stats["inserted"] += inserted
         stats["duplicate"] += len(rows) - inserted
+    return stats
+
+
+def index_live_photos(conn):
+    """Fill missing maker-note keys from verified originals, including relinked files."""
+    stats = {"checked": 0, "unavailable": 0, "verified": 0, "added": 0}
+    extras = originals.locations(conn)
+    files = {}
+    for mid, source, digest in conn.execute("""
+            SELECT m.id,m.source_path,m.content_hash FROM media_items m
+            LEFT JOIN photo_asset_keys p ON m.id=p.media_id WHERE p.media_id IS NULL"""):
+        stats["checked"] += 1
+        path, _ = originals.verified(source, digest, extras.get(mid, ()))
+        if path:
+            files[path] = digest
+        else:
+            stats["unavailable"] += 1
+    metadata = read_exif(list(files), ["-Apple:ContentIdentifier"])
+    tagged = []
+    for path, digest in files.items():
+        if not originals.verified(str(path), digest)[0]:
+            stats["unavailable"] += 1
+            continue
+        stats["verified"] += 1
+        if tag := metadata.get(str(path), {}).get("ContentIdentifier"):
+            tagged.append((digest, tag))
+    with conn:
+        stats["added"] = _save_keys(conn, tagged)
+    stats["paired"] = conn.execute("SELECT count(*) FROM live_photo_pairs").fetchone()[0]
     return stats
 
 

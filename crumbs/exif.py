@@ -8,6 +8,7 @@ from pathlib import Path
 TAGS = [
     "-DateTimeOriginal", "-CreateDate", "-GPSLatitude", "-GPSLongitude",
     "-Model", "-ImageWidth", "-ImageHeight", "-OffsetTimeOriginal", "-OffsetTime", "-GPSDateTime",
+    "-Apple:ContentIdentifier",
 ]
 TIME_TAGS = ["-DateTimeOriginal", "-CreateDate", "-OffsetTimeOriginal", "-OffsetTime", "-GPSDateTime"]
 

@@ -47,7 +47,7 @@ def main(argv=None) -> int:
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
     sub.add_parser("evaluate-names", help="compare offline name variants against check-ins without changing scores")
-    sub.add_parser("evaluate-places", help="compare offline place guesses against independent check-ins")
+    sub.add_parser("evaluate-places", help="compare offline place guesses against check-in references")
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
     sub.add_parser("lodging", help="summarize overnight evidence away from home without naming a hotel")
     p_creds = sub.add_parser("import-foursquare-credentials", help="import the owner token from legacy credentials")

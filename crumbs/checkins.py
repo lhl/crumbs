@@ -1,4 +1,4 @@
-"""Compare camera stops to independent check-ins without training on the answers.
+"""Compare camera stops to check-ins without training on the answers.
 
 A time and distance overlap is evidence for a link. It is never an owner
 confirmation. Exclude both kinds of ambiguity from benchmark denominators.
@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 import re
 
-from . import areas
+from . import areas, place_links
 from .names import normalize, place_names
 from .places import haversine_m
 from .timeutil import utc_naive
@@ -73,15 +73,22 @@ def evaluation_cases(conn, unique):
 def evaluate(conn):
     unique, touched = matches(conn)
     metrics = {"all": Counter(), "food": Counter()}
+    overlap = {key: {"with_shared_id": Counter(), "without_shared_id": Counter()} for key in metrics}
+    credits = place_links.source_ids(conn)
     for vid, ref, candidates, r, food in evaluation_cases(conn, unique):
         hits = {p["id"] for p in candidates if agrees(p, ref)}
+        attributed = credits.get(ref["venue_id"], set()) if ref["provider"] == "foursquare" else set()
+        shared = [p for p in candidates if p["id"] in attributed]
+        group = "with_shared_id" if shared else "without_shared_id"
         accepted = bool(r and r["status"] in ("candidate-weak", "candidate-strong"))
         strong = bool(r and r["status"] == "candidate-strong")
         hit = bool(r and r["top_place_id"] in hits)
+        stats = dict(references=1, with_candidates=bool(candidates), candidate_hits=bool(hits),
+                     top_hits=hit, answered=accepted, answer_hits=accepted and hit,
+                     strong=strong, strong_hits=strong and hit)
         for key in (["all", "food"] if food else ["all"]):
-            metrics[key].update(references=1, with_candidates=bool(candidates), candidate_hits=bool(hits),
-                                top_hits=hit, answered=accepted, answer_hits=accepted and hit,
-                                strong=strong, strong_hits=strong and hit)
+            metrics[key].update(stats)
+            overlap[key][group].update(stats)
 
     def report(m):
         def ratio(a, b):
@@ -97,6 +104,8 @@ def evaluate(conn):
     return {"checkins": conn.execute("SELECT count(*) FROM checkins").fetchone()[0],
             "ambiguous_visits": len(touched) - len(unique), "window_min": WINDOW_MIN,
             "radius_m": RADIUS_M, "identity_m": IDENTITY_M,
+            "provider_overlap": {key: {group: report(m) for group, m in groups.items()}
+                                 for key, groups in overlap.items()},
             **{k: report(v) for k, v in metrics.items()}}
 
 

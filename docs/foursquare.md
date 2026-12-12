@@ -25,15 +25,19 @@ crumbs import-foursquare data/exports/checkins.json
 
 ## Compare place guesses
 
-Run `crumbs evaluate-places` after `crumbs candidates` and `crumbs reconcile`. The report uses check-ins as an independent proxy. A venue must be within 150 m of a stop and its check-in within 30 minutes of the stop's UTC window. Multiple venues at one stop or a check-in that could fit multiple stops exclude those visits from scoring. Repeat check-ins to the same venue count once per stop.
+Run `crumbs evaluate-places` after `crumbs candidates` and `crumbs reconcile`. The report uses check-ins as a reference for algorithmic guesses. A venue must be within 150 m of a stop and its check-in within 30 minutes of the stop's UTC window. Multiple venues at one stop or a check-in that could fit multiple stops exclude those visits from scoring. Repeat check-ins to the same venue count once per stop.
 
 A candidate agrees if a normalized primary or alternate name matches exactly and the two venue coordinates are within 100 m. Name changes, different writing systems, moved venues and noisy locations can lower agreement even for a correct resolution. A check-in can also refer to a different nearby business. These numbers measure agreement with the proxy, not verified accuracy.
 
 The report separates all linked stops from those with food photos. Candidate recall and top-1 agreement use every reference, including abstentions. Answered and strong agreement use only the corresponding algorithmic decisions. Missing denominators yield null. Owner answers and check-in suggestions are excluded from the score.
 
+Overture can use Foursquare as a source. The `provider_overlap` breakdown reports the same metrics separately when a candidate's [latest whole-feature attribution](https://docs.overturemaps.org/schema/reference/places/place/) includes the reference Foursquare venue ID. It checks every candidate, including those with a different name. A shared ID cannot earn credit by itself. A missing ID does not prove independence.
+
+In the local archive, 34 of 562 food references had a candidate with a shared ID. Top-1 agreement was 10/34 there and 82/528 elsewhere. Candidate recall was 18/34 and 150/528 respectively. The samples differ in directory coverage, so this split cannot isolate the effect of attribution.
+
 ### Compare name variants
 
-`crumbs evaluate-names` uses the same set of independent check-ins and the same 100 m limit for candidate venues. It compares each check-in name with primary and alternate place names, and separately with place names read in that stop's photos. Install the ICU command-line tool `uconv` for Japanese and Chinese script conversions. The comparison runs locally and prints only counts.
+`crumbs evaluate-names` uses the same set of reference check-ins and the same 100 m limit for candidate venues. It compares each check-in name with primary and alternate place names, and separately with place names read in that stop's photos. Install the ICU command-line tool `uconv` for Japanese and Chinese script conversions. The comparison runs locally and prints only counts.
 
 Each row includes all earlier rules. `strict` uses the normal benchmark. `compact` also ignores spacing. `core` drops generic words where enough of the name remains. `tokens` allows those words to change order. `script` adds equivalent kana and traditional or simplified characters. `romaji` compares kana-only cores to Latin spellings of at least five letters. Crumbs does not guess kanji pronunciations.
 

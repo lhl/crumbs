@@ -30,6 +30,7 @@ from .guard import error
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "crumbs-skill.md"
 Identifier = Annotated[int, PathParam(gt=0, lt=2**63)]
 Positive = Annotated[int, Query(gt=0, le=2**31 - 1)]
+ReviewKind = Literal["place", "checkin", "sign", "regroup", "unknown-food"]
 Latitude = Annotated[float | None, Query(ge=-90, le=90, include_in_schema=False)]
 Longitude = Annotated[float | None, Query(ge=-180, le=180, include_in_schema=False)]
 Start = Annotated[str | None, Query(alias="from")]
@@ -420,16 +421,16 @@ def create_app(conn) -> FastAPI:
         return _history(conn, request, timeline)
 
     @owner.get("/review/inbox")
-    def inbox():
+    def inbox(kind: ReviewKind | None = None):
         from ..review import inbox
 
-        return inbox(conn)
+        return inbox(conn, kind=kind)
 
     @owner.get("/review")
-    def review(limit: Positive = 20):
+    def review(limit: Positive = 20, kind: ReviewKind | None = None):
         from ..review import open_questions
 
-        return {"questions": open_questions(conn, limit=min(limit, 100))}
+        return {"questions": open_questions(conn, limit=min(limit, 100), kind=kind)}
 
     @owner.post("/current")
     def post_current(position: contract.Position):

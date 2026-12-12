@@ -48,7 +48,11 @@
           <button id="label-sample">Label photos</button>
           <button id="review-refresh">Refresh</button><button id="review-close">Back to map</button>
         </div>
-        <div id="inbox-status" role="status"></div>
+        <div class="inbox-bar inbox-controls">
+          <label>Show <select id="review-kind"><option value="">All questions</option></select></label>
+          <div id="inbox-status" role="status"></div>
+        </div>
+        <div id="review-calibration"></div>
         <div class="inbox-layout">
           <div id="inbox-focus"></div>
           <aside><h2>Recent answers</h2><ol id="inbox-history"></ol></aside>

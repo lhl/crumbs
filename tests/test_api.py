@@ -168,10 +168,17 @@ class ApiTests(unittest.TestCase):
         c.close()
         base = self.start_server()
         auth = {"Authorization": "Bearer synthetic-test-token", "Content-Type": "application/json"}
-        def inbox():
-            with urllib.request.urlopen(urllib.request.Request(base + "/v1/review/inbox", headers=auth), timeout=3) as r:
+        def inbox(path="/inbox"):
+            with urllib.request.urlopen(urllib.request.Request(base + "/v1/review" + path, headers=auth), timeout=3) as r:
                 return json.load(r)
         self.assertEqual(inbox()["counts"], {"open": 2})
+        self.assertEqual(inbox()["open_by_kind"], {"place": 1, "unknown-food": 1})
+        self.assertEqual(inbox("/inbox?kind=unknown-food")["question"]["question_id"], 11)
+        self.assertEqual(inbox("?kind=place&limit=1")["questions"][0]["question_id"], 10)
+        self.assertEqual(inbox("?kind=sign")["questions"], [])
+        with self.assertRaises(urllib.error.HTTPError) as bad_kind:
+            inbox("/inbox?kind=invalid")
+        self.assertEqual(bad_kind.exception.code, 400)
         req = urllib.request.Request(base + "/v1/review/10", headers=auth, data=b'{"answer":"confirm"}')
         with urllib.request.urlopen(req, timeout=3) as response:
             self.assertEqual(json.load(response)["visit"]["place"]["status"], "confirmed")
@@ -180,6 +187,12 @@ class ApiTests(unittest.TestCase):
         self.assertIn("already answered", json.load(err.exception)["error"])
         self.assertEqual(inbox()["counts"], {"open": 1, "answered": 1})
         self.assertEqual(inbox()["history"][0]["name"], "Synthetic Grill")
+        filtered = inbox("/inbox?kind=place")
+        self.assertIsNone(filtered["question"])
+        self.assertEqual(filtered["counts"]["open"], 1)
+        self.assertEqual(filtered["open_by_kind"], {"unknown-food": 1})
+        self.assertEqual(filtered["calibration"]["positives"], 1)
+        self.assertEqual(filtered["calibration"]["needed"], 29)
 
     def test_review_and_preview_routes_on_empty_store(self):
         base = self.start_server()

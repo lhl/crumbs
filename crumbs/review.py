@@ -15,18 +15,19 @@ and answered questions alone. Each question accepts one answer. A fresh question
 
 import json
 
-from . import checkins, corrections
+from . import calibrate, checkins, corrections
 from .ask import _latest_extractions, visit_card
 
 ANSWERS = ("confirm", "reject", "name", "skip")
 
 
-def open_questions(conn, limit=20):
+def open_questions(conn, limit=20, *, kind=None):
     rows = conn.execute(
         """SELECT q.id, q.visit_id, q.question, q.kind, q.subject, q.media_id FROM review_questions q
            JOIN visits v ON v.id = q.visit_id
-           WHERE q.status = 'open' ORDER BY COALESCE(q.priority, 0) DESC, v.started_at DESC, q.id LIMIT ?""",
-        (max(0, min(100, limit)),)).fetchall()
+           WHERE q.status = 'open' AND (? IS NULL OR q.kind = ?)
+           ORDER BY COALESCE(q.priority, 0) DESC, v.started_at DESC, q.id LIMIT ?""",
+        (kind, kind, max(0, min(100, limit)))).fetchall()
     ex = _latest_extractions(conn, [r["visit_id"] for r in rows])
     return [{"question_id": r["id"], "question": r["question"], "kind": r["kind"], "subject": r["subject"],
              "visit": visit_card(conn, r["visit_id"], ex, [r["media_id"]] if r["media_id"] else [])}
@@ -86,12 +87,15 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
     return {"ok": True, "question_id": question_id, "answer": record["answer"], "visit": card}
 
 
-def inbox(conn):
+def inbox(conn, *, kind=None):
     """The owner's next question, supporting candidates and recent answers."""
     with conn:
         conn.execute("BEGIN")
-        queue = open_questions(conn, 1)
+        queue = open_questions(conn, 1, kind=kind)
         counts = dict(conn.execute("SELECT status, count(*) FROM review_questions GROUP BY status"))
+        by_kind = dict(conn.execute("SELECT COALESCE(kind, 'other'), count(*) FROM review_questions "
+                                    "WHERE status = 'open' GROUP BY COALESCE(kind, 'other')"))
+        calibration = calibrate.progress(conn)
         question = queue[0] if queue else None
         if question:
             card = question["visit"]
@@ -115,4 +119,5 @@ def inbox(conn):
             history.append({"status": "rejected check-in" if answer.get("rejected_checkin") else status,
                             "name": answer.get("name") or answer.get("subject") or r["name"],
                             "question": r["question"], "created_at": r["created_at"]})
-    return {"question": question, "counts": counts, "history": history}
+    return {"question": question, "counts": counts, "history": history,
+            "open_by_kind": by_kind, "calibration": calibration}

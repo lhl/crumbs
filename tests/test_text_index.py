@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from crumbs import db, descriptions, pipeline, text_encoder, text_index as index
+from crumbs import db, descriptions, photo_search, pipeline, text_encoder, text_index as index
 from crumbs.sources import removal
 from test_checkins import fixture
 
@@ -127,6 +127,40 @@ class TextIndexTests(TestCase):
         self.assertNotIn("soup dumplings", str(index.related(c, "スープ")))
         self.assertFalse(c.execute("PRAGMA foreign_key_check").fetchall())
         db.init_schema(c)
+
+    @patch.object(text_encoder, "installed", return_value=True)
+    def test_owner_photo_search_loads_lazily_and_refreshes_stale_matches(self, _installed):
+        c = self.c
+        search = photo_search.PhotoSearch()
+        params = {"q": ["スープ"], "scope": ["related"]}
+        self.assertFalse(search.read(c, {})["related_available"])
+        with self.assertRaises(photo_search.RelatedUnavailable):
+            search.read(c, params)
+        self.assertIsNone(search.encoder)
+        index.build(c)
+        self.assertTrue(search.read(c, {})["related_available"])
+        self.assertIsNone(search.encoder)
+        response = search.read(c, params)
+        catalog = search.catalog
+        first = response["items"][0]
+        self.assertEqual(first["snippets"], [])
+        self.assertEqual(first["related"], {"field": "menu", "value": "miso soup", "source": "extraction",
+                                            "photos": 1, "cosine": 1.0})
+        self.assertEqual(response, search.read(c, params))
+        self.assertIs(catalog, search.catalog)
+        self.save(1, [("fictional cake", "seen")])
+        page = search.read(c, params)
+        self.assertNotIn("miso soup", str(page))
+        self.assertEqual(page["related"], {"terms": 2, "indexed": 2, "expected": 3})
+        self.assertIsNot(catalog, search.catalog)
+        with closing(fixture()) as other:
+            index.build(other)
+            self.assertEqual(response, search.read(other, params))
+        with c:
+            c.execute("UPDATE photo_text_vectors SET encoder='replaced'")
+        with self.assertRaises(photo_search.RelatedUnavailable):
+            search.read(c, params)
+        self.assertFalse(c.in_transaction)
 
     def test_fingerprint_is_sensitive_to_nested_weights_config_and_precision(self):
         root = Path(self.enterContext(TemporaryDirectory()))

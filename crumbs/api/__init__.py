@@ -21,7 +21,7 @@ import uvicorn
 from .. import config, current, db
 from ..embed import SimilarityIndex, similar_photos
 from ..places import Sector
-from ..photo_search import PhotoSearch
+from ..photo_search import PhotoSearch, RelatedUnavailable
 from ..sources.files import Format
 from ..status import glimmer_status, owner_status, remote_roles
 from . import contract, guard, queries, sync
@@ -468,7 +468,10 @@ def create_app(conn) -> FastAPI:
 
     @owner.get("/photos")
     def photos(request: Request):
-        return _history(conn, request, photo_index.read)
+        try:
+            return _history(conn, request, photo_index.read)
+        except RelatedUnavailable:
+            return error(409, "Check the local text model, run crumbs index-text and restart the API")
 
     @owner.get("/videos")
     def videos(request: Request):

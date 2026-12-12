@@ -1,9 +1,9 @@
-"""Local owner-only substring search across current photo evidence, including untimed photos."""
+"""Owner photo search over current evidence, including untimed photos."""
 import json
 import threading
 import unicodedata
 
-from . import bursts, descriptions, embed, videos
+from . import bursts, descriptions, embed, text_encoder, videos
 
 PAGE = 24
 SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated", "adjusted"}
@@ -178,6 +178,14 @@ def _page(conn, key, terms, ids, groups):
         yield item
 
 
+class RelatedUnavailable(Exception):
+    """An optional model or index is unavailable on this server."""
+
+
+def _related_available(conn):
+    return bool(conn.execute("SELECT 1 FROM photo_text_vectors LIMIT 1").fetchone()) and text_encoder.installed()
+
+
 class PhotoSearch:
     """One in-memory index per API instance. Release the previous version on any input change."""
 
@@ -187,6 +195,40 @@ class PhotoSearch:
         self.index = []
         self.burst_version = None
         self.bursts = []
+        self.related_lock = threading.Lock()
+        self.encoder = self.catalog = self.catalog_version = None
+
+    def _related(self, conn, q):
+        from . import text_index
+
+        # Serialize model initialization and queries separately from literal search.
+        with self.related_lock:
+            if not _related_available(conn):
+                raise RelatedUnavailable
+            try:
+                if self.encoder is None:
+                    self.encoder = text_encoder.Encoder()
+                conn.execute("SAVEPOINT related_photos")
+                try:
+                    version = (conn, text_index.revision(conn))
+                    if self.catalog is None or self.catalog_version != version:
+                        self.catalog = text_index.Catalog(conn, self.encoder)
+                        self.catalog_version = version
+                    report = self.catalog.rank(self.encoder, q)
+                    hits = report.pop("items")
+                    ids = [r["media_id"] for r in hits]
+                    items = list(_page(conn, descriptions.active_key(), [], ids, {}))
+                    for photo, hit in zip(items, hits, strict=True):
+                        photo["related"] = {k: v for k, v in hit.items() if k != "media_id"}
+                        # A generic preview could highlight an unrelated reading.
+                        photo["snippets"] = []
+                        photo["caption"] = None
+                    return {"items": items, "total": len(items), "matched": len(items), "offset": 0,
+                            "previous": None, "next": None, "related": report, "related_available": True}
+                finally:
+                    conn.execute("RELEASE related_photos")
+            except ValueError:
+                raise RelatedUnavailable from None
 
     def _bursts(self, conn, key, version):
         revisions = tuple(conn.execute("""SELECT dataset,revision FROM revisions WHERE dataset IN (
@@ -205,6 +247,10 @@ class PhotoSearch:
         scope = params.get("scope", ["all"])[0]
         grouped = params.get("grouped", ["0"])[0]
         offset = int(params.get("offset", [0])[0])
+        if scope == "related":
+            if not q.strip() or max(len(q), len(folded(q))) > 160 or grouped != "0" or offset != 0:
+                raise ValueError("Enter a short phrase without grouping or pagination")
+            return self._related(conn, q)
         if scope not in SCOPES or grouped not in ("0", "1") or not 0 <= offset < 2**63 or len(q) > 160:
             raise ValueError("Invalid photo filters")
         terms = list(dict.fromkeys(folded(q).split()))
@@ -231,6 +277,7 @@ class PhotoSearch:
                 found, groups = bursts.collapse(found, similar)
             ids = found[offset:offset + PAGE]
             return {"items": list(_page(conn, key, terms, ids, groups)), "total": len(found),
+                    "related_available": _related_available(conn),
                     "matched": matched, "offset": offset,
                     "previous": max(0, offset - PAGE) if offset else None,
                     "next": offset + PAGE if offset + PAGE < len(found) else None}

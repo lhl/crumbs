@@ -236,3 +236,9 @@ crumbs related-photos "grilled eel"
 - Run `index-text` again after changes. Unchanged phrases reuse their vectors. A query only uses indexed readings still active on the same photo. If `indexed` is smaller than `expected`, some current photo and phrase combinations are missing.
 - The database holds one private text index per store. Changing model weights, tokenizer, prompts or precision requires a rebuild. Reindexing replaces obsolete vectors after checking the input revision. Withdrawing a photo batch removes its vectors.
 - Vectors, term digests and backups of them are personal data. Protect them along with the rest of the store.
+
+### Related photos in the owner API
+
+`GET /v1/photos` reports `related_available` when vectors and local checkpoint files are present. `GET /v1/photos?scope=related&q=grilled+eel` loads the local encoder on demand and returns photo cards with the specific `related` reading, evidence type, source, cosine and number of photos. It accepts a phrase of up to 160 characters. It has no paging or burst grouping. Compare `related.indexed` with `related.expected` to check coverage. A 409 indicates the model or index needs attention. Restart the API after switching checkpoints.
+
+This search is owner-only. It is absent from the read-only agent contract. Ordinary photo searches do not load the encoder.

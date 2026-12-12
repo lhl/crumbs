@@ -69,6 +69,7 @@ Use `crumbs import-file SOURCE PATH` to check an export before saving it. The co
 | `foursquare` | Current check-in JSON | UTC |
 | `foursquare-history` | [Older check-in JSON](foursquare.md) that should preserve newer versions | UTC |
 | `wanderings` | GeoJSON point export | UTC |
+| `google-timeline` | [Timeline JSON](#google-timeline-visits) | Start date of the visit estimate |
 | `tripit` | TripIt calendar (.ics) | Calendar start date |
 | `calendar` | Other [single calendar events](itineraries.md) (.ics) | Calendar start date |
 | `flighty` | Flighty CSV | Departure date |
@@ -82,6 +83,25 @@ Send `POST /v1/imports/file?source=calendar`, substituting a source from the tab
 The preview returns `state=preview`, reader `stats`, proposed `writes`, date range, `basis` and a `confirm` code if there are changes. To save, send the same request again with the code in `X-Crumbs-Confirm`. A successful save returns `state=saved`. A 409 means the preview is stale or another operation is in progress. Wait for other writes to finish and preview again.
 
 Both requests send the entire file to the configured Crumbs API. Use a trusted local server or a protected connection to your own server. The API does not cache the raw upload or call a provider during import. A preview rolls back database changes. Saving retains the normalized records, which can include personal locations or calendar titles.
+
+## Google Timeline visits
+
+Use a local JSON file. Select **Google Timeline · JSON** in [Import a file](#preview-a-structured-file), or run the commands below. The first command previews proposed changes. The second saves directly. Inspect the new dates in **History → Calendar**.
+
+```sh
+crumbs import-file google-timeline exports/timeline.json
+crumbs import-timeline exports/timeline.json
+crumbs imports google-timeline
+```
+
+Crumbs reads these layouts, checked against published examples.
+
+- Older [semantic history](https://locationhistoryformat.com/reference/semantic/) files have `timelineObjects` with `placeVisit` intervals. Use one JSON file at a time. Coordinates use degrees multiplied by ten million. Timestamps can be ISO instants or epoch milliseconds.
+- [Device exports](https://github.com/Freika/dawarich/blob/master/spec/fixtures/files/google/timeline_new_format.json) use `semanticSegments` with a `visit` and its top candidate. A second [array layout](https://github.com/Freika/dawarich/blob/master/spec/fixtures/files/google/location-history.json) uses `geo:` coordinates. Device timestamps must contain a UTC offset or `Z`. Conflicting nonzero offsets or malformed visits stop the import.
+
+The private database keeps the interval, source format, available coordinates and an eligible place name. A keyed digest links repeated provider place IDs within an archive. Missing coordinates stay missing. The reader omits profile and home/work type labels, addresses, device identifiers, paths, raw signals, nested visits and alternative candidates. Some estimates have no place name. The owner calendar omits coordinates and place keys.
+
+Google's estimate can be wrong. It does not create a GPS reading or change home periods, trips, photo stops or venue scores. Identical normalized estimates in the same layout are stored once. Different reports about an interval can coexist. The reader does not choose a winner. A file containing only tracks or activity segments has no supported visits. Use [batch removal](#remove-an-import) to withdraw records.
 
 ## Inspect import batches
 
@@ -123,7 +143,7 @@ The database retains its original source paths. If the originals moved, [relink 
 
 ## Remove an import
 
-Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, [booking email](msgvault.md), saved SAM scans, video and photo imports, relocated paths, Wanderings, device locations and offline place files.
+Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, [booking email](msgvault.md), saved SAM scans, video and photo imports, relocated paths, Google Timeline, Wanderings, device locations and offline place files.
 
 **Applying a preview removes data from the selected database.** Check your [private backup](#back-up-the-archive) and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
 

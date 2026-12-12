@@ -15,6 +15,7 @@ OWNERS = {
     "sam": {"scans", "boxes"},
     "photo-locations": {"alternate_paths"},
     "wanderings": {"gps_points"},
+    "google-timeline": {"timeline_estimates"},
     "device": {"gps_points"},
     "photos": {"photos", "alternate_paths"},
     "osm-extract": {"place_credits"},

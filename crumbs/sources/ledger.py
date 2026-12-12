@@ -12,6 +12,7 @@ RELATIONS = {
     "videos": "videos",
     "alternate_paths": "media_locations",
     "gps_points": "location_records",
+    "timeline_estimates": "timeline_visits",
     "checkin_versions": "checkin_observations",
     "plan_versions": "itinerary_observations",
     "flight_versions": "flight_observations",

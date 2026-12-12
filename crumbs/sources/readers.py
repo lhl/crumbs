@@ -32,6 +32,12 @@ def track(conn, args):
     return import_wanderings(conn, args.path)
 
 
+def timeline(conn, args):
+    from ..google_timeline import import_bytes
+
+    return import_bytes(conn, args.path.expanduser().read_bytes())
+
+
 def tripit(conn, args):
     from ..itinerary import import_tripit
 

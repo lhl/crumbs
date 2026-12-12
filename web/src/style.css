@@ -185,6 +185,8 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .day-videos { background: #7652a6; }
 .day-checkins { background: #aa4770; }
 .day-gps { background: #3364ad; }
+.day-timeline { background: #842976; }
+.timeline-estimates { overflow-wrap: anywhere; }
 .day-travel { background: #b2600f; }
 .day-events article > div { margin: 10px 0; }
 .day-photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); gap: 8px; }

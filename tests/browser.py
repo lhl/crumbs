@@ -26,6 +26,7 @@ from test_checkins import add as add_checkin
 from test_flight_links import airport_stops
 from test_flighty import flight, write_csv
 from test_foursquare import checkin
+from test_google_timeline import example as timeline_export
 from test_history import add_trip
 from test_lodging import add_night
 from test_msgvault import booking, html, send, vault
@@ -805,8 +806,23 @@ def main(root):
             preview.click()
             expect(uploads).to_contain_text("Nothing new to save")
             expect(save_import).to_be_hidden()
+            choice.select_option("google-timeline")
+            chooser.set_input_files({**example, "buffer": timeline_export()})
+            preview.click()
+            expect(uploads).to_contain_text("1 non-visit segment skipped")
+            save_import.click()
+            expect(uploads).to_contain_text("Google Timeline · JSON · Saved 1 observation")
             route_page.keyboard.press("Escape")
             expect(uploads).to_have_count(0)
+            route_page.locator("#btn-history").click()
+            route_page.locator("[data-section=days]").click()
+            route_page.get_by_label("Month", exact=True).select_option("2025-06")
+            route_page.locator("[data-day='2025-06-01'] .day-timeline").click()
+            estimates = route_page.locator(".timeline-estimates")
+            expect(estimates).to_contain_text("Google Timeline · estimated visits")
+            expect(estimates).to_contain_text("Ink <paper> studio")
+            expect(estimates).not_to_contain_text("omit")
+            assert route_page.locator("#history").evaluate("el => el.scrollWidth <= el.clientWidth")
             route_page.close()
 
         quick = root / "quick.db"

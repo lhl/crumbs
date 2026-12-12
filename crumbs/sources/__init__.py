@@ -82,6 +82,10 @@ SOURCES = (
            "location_records WHERE source='wanderings'", ("wanderings",), (
         Reader("import-locations", "read a Wanderings GeoJSON export", readers.track),
     )),
+    Source("google-timeline", "Google Timeline", "Visit estimates from exported history",
+           "timeline_visits", ("google-timeline",), (
+        Reader("import-timeline", "read Google Timeline visit estimates from a local JSON export", readers.timeline),
+    )),
     Source("device", "Owner device", "Positions posted to the local API",
            "location_records WHERE source='owner-device'", ("device",)),
     Source("foursquare", "Foursquare", "Check-ins, latest version per ID", "checkins", ("foursquare",), (

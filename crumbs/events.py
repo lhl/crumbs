@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import date
 
-from . import itinerary, videos
+from . import google_timeline, itinerary, videos
 
 
 def calendar(conn):
@@ -18,7 +18,8 @@ def calendar(conn):
             if not day:
                 undated[source] += count
                 continue
-            group = {"photo": "photos", "gps_point": "gps", "checkin": "checkins", "video": "videos"}.get(kind, "travel")
+            group = {"photo": "photos", "gps_point": "gps", "checkin": "checkins", "video": "videos",
+                     "timeline_visit": "timeline"}.get(kind, "travel")
             item = days.setdefault(day, {"key": day})
             item[group] = item.get(group, 0) + count
         for day, count in conn.execute("""SELECT coalesce(local_date,substr(started_at,1,10)),count(*)
@@ -71,9 +72,9 @@ def _on_day(conn, day):
             track = tracks.setdefault(row["source"], {"source": row["source"], "count": 0, "first_utc": row["utc"]})
             track["count"] += 1
             track["last_utc"] = row["utc"]
-        else:
+        elif kind != "timeline_visit":
             travel.add((row["source"], row["record_id"]))
     plans = [e for e in itinerary.events(conn) if (e["provider"], e["id"]) in travel] if travel else []
     checkins.sort(key=lambda r: r["checked_utc"])
     return {"photos": photos, "videos": videos.summaries(conn, clips), "checkins": checkins,
-            "tracks": list(tracks.values()), "travel": plans}
+            "tracks": list(tracks.values()), "travel": plans, "timeline": google_timeline.on_day(conn, day)}

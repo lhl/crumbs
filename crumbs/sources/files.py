@@ -12,11 +12,12 @@ from typing import Literal, get_args
 from .. import runs
 
 
-Format = Literal["foursquare", "foursquare-history", "wanderings", "calendar", "tripit", "flighty"]
+Format = Literal["foursquare", "foursquare-history", "wanderings", "google-timeline", "calendar", "tripit", "flighty"]
 FORMATS = get_args(Format)
 _TABLES = {
     "foursquare": ("checkin_observations", "checked_utc", "UTC"),
     "wanderings": ("location_records", "recorded_at", "UTC"),
+    "google-timeline": ("timeline_visits", "starts_at", "source"),
     "calendar": ("itinerary_observations", "starts_at", "calendar"),
     "tripit": ("itinerary_observations", "starts_at", "calendar"),
     "flighty": ("flight_observations", "departure_day", "departure"),
@@ -35,6 +36,10 @@ def _read(conn, source: Format, data):
     if source == "wanderings":
         stats = locations.import_bytes(conn, data)
         return {"points": stats["points_in_file"], "new": stats["new_points"]}
+    if source == "google-timeline":
+        from .. import google_timeline
+
+        return google_timeline.import_bytes(conn, data)
     if source == "flighty":
         return flighty.import_bytes(conn, data)
     return itinerary.import_bytes(conn, data, tripit=source == "tripit")

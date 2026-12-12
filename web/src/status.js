@@ -114,6 +114,7 @@ function importHistory(sources) {
     photos: 'photos', alternate_paths: 'alternate paths', gps_points: 'GPS points',
     checkin_versions: 'check-in versions', plan_versions: 'plan versions', flight_versions: 'flight versions',
     place_credits: 'place credits', scans: 'SAM scans', boxes: 'region boxes',
+    timeline_estimates: 'Timeline estimates',
   };
   const count = (n, label) => `${amount(n)} ${n === 1 ? label.replace(/boxes$/, 'box').replace(/s$/, '') : label}`;
   const details = element('details', '', 'archive-imports');

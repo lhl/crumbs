@@ -45,6 +45,10 @@ class SafetyTests(TestCase):
             "a" * 1100000 + "\nCRUMBS_API_TOKEN=" + dummy,
             json.dumps({"response": {"checkins": {"items": [{"id": dummy, "createdAt": 1, "venue": {}}]}}}),
             json.dumps([{"type": "Feature", "properties": {"ts": 1}, "geometry": {}}]),
+            json.dumps({"semanticSegments": [], "userLocationProfile": {}}),
+            json.dumps({"timelineObjects": [{"placeVisit": {}}]}),
+            json.dumps([{"startTime": "", "endTime": "", "visit": {}}]),
+            json.dumps({"locations": [{"latitudeE7": 1, "longitudeE7": 2}]}),
         ):
             with patch.object(guard, "index_blob", return_value=raw.encode()):
                 errors = guard.check(["other.txt"], True)

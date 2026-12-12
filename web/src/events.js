@@ -4,7 +4,8 @@ import { drawPlans } from './itinerary.js';
 import { setImg } from './api.js';
 import { drawVideos } from './videos.js';
 
-const label = { photos: 'Photos', videos: 'Videos', checkins: 'Check-ins', travel: 'Plans and flights', gps: 'GPS (UTC)' };
+const label = { photos: 'Photos', videos: 'Videos', checkins: 'Check-ins', travel: 'Plans and flights',
+  timeline: 'Google estimates', gps: 'GPS (UTC)' };
 const keys = Object.keys(label);
 const dot = key => `<i class="day-${key}" aria-hidden="true"></i>`;
 
@@ -32,6 +33,17 @@ export function drawEvents(content, data, { esc, showPhotos, showPhoto }) {
     for (const item of checkins) {
       const el = document.createElement('div');
       el.innerHTML = `${esc(item.name || 'Unknown venue')}<small>${esc(localTime(item))}${item.category ? ' · ' + esc(item.category) : ''}</small>`;
+      row.append(el);
+    }
+    section.append(row);
+  }
+  if (data.timeline?.length) {
+    const row = document.createElement('article');
+    row.className = 'timeline-estimates';
+    row.innerHTML = `<b>Google Timeline · estimated visits</b><small>These are provider estimates. Presence is unverified.</small>`;
+    for (const item of data.timeline) {
+      const el = document.createElement('div');
+      el.innerHTML = `${esc(item.name || 'Place name unknown')}<small>${esc(item.starts_at)} → ${esc(item.ends_at)}</small>`;
       row.append(el);
     }
     section.append(row);

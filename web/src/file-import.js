@@ -4,6 +4,7 @@ const formats = {
   'foursquare-history': ['Foursquare · older JSON', '.json', 'Keep current check-ins. Add missing ones and older versions.'],
   foursquare: ['Foursquare · current JSON', '.json', 'New versions can replace current details. For an older export, use older JSON.'],
   wanderings: ['Wanderings · GeoJSON', '.geojson,.json', 'Save recorded times, locations and accuracy.'],
+  'google-timeline': ['Google Timeline · JSON', '.json', 'Save Google visit estimates only. Skip raw signals, paths and profile labels.'],
   tripit: ['TripIt · iCalendar', '.ics', 'Save travel plans, including times and available locations.'],
   calendar: ['Calendar · iCalendar', '.ics', 'Save events and eligible titles. Recurring series are skipped.'],
   flighty: ['Flighty · CSV', '.csv', 'Save flight times, airports and cancellation history.'],
@@ -12,6 +13,7 @@ const labels = {
   read: 'read', added: 'new', new: 'new', changed: 'updated', historical: 'earlier versions',
   revised: 'revised', older: 'older versions ignored', skipped_recurring: 'recurring entries skipped',
   events: 'events', date_only: 'date only', flights: 'flights', cancelled: 'canceled', points: 'points',
+  non_visits: 'non-visit segments skipped', without_coordinates: 'without coordinates',
 };
 const limit = 16 * 1024 * 1024;
 const count = r => `${r.writes.toLocaleString()} observation${r.writes === 1 ? '' : 's'}`;
@@ -22,10 +24,13 @@ function describe(box, result) {
   head.textContent = `${formats[result.source][0]} · ${saved ? 'Saved ' : ''}${count(result)}${saved ? '' : ' to save'}`;
   const stats = document.createElement('p');
   stats.textContent = Object.entries(result.stats).filter(([key, n]) => labels[key] && n)
-    .map(([key, n]) => `${n.toLocaleString()} ${labels[key]}`).join(' · ');
+    .map(([key, n]) => {
+      const unit = n === 1 ? labels[key].replace(/entries/, 'entry').replace(/(segment|version|event|flight|point)s\b/, '$1') : labels[key];
+      return `${n.toLocaleString()} ${unit}`;
+    }).join(' · ');
   const span = document.createElement('small');
   const days = [result.first_day, result.first_day !== result.last_day && result.last_day].filter(Boolean);
-  const basis = { UTC: 'UTC', calendar: 'calendar dates', departure: 'departure dates' };
+  const basis = { UTC: 'UTC', calendar: 'calendar dates', departure: 'departure dates', source: 'source dates' };
   span.textContent = [days.join(' to '), days.length && basis[result.basis],
     result.undated && `${result.undated.toLocaleString()} undated`].filter(Boolean).join(' · ');
   box.replaceChildren(head, stats, span);

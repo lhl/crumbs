@@ -873,12 +873,12 @@ def m48_video_frames(conn):
     _track_revisions(conn, "videos", "video_frames")
 
 
-def _events_with_videos(conn):
+def _events_with_videos(conn, extra_sources=""):
     m30_source_events(conn, """
         UNION ALL
         SELECT 'videos',id,import_id,'video',substr(captured_local,1,10),
                CASE WHEN precision='second' THEN captured_local END,captured_utc,precision,time_source,
-               CASE WHEN offset_min IS NOT NULL THEN 'recorded-offset' END,'observation' FROM videos""")
+               CASE WHEN offset_min IS NOT NULL THEN 'recorded-offset' END,'observation' FROM videos""" + extra_sources)
 
 
 def m49_live_photos(conn):
@@ -918,6 +918,31 @@ def m51_train_fields(conn):
     """Typed station names and service for owner comparisons to printed rail tickets."""
     for field in ("departure_station", "arrival_station", "train_number"):
         conn.execute(f"ALTER TABLE mail_references ADD COLUMN {field} TEXT")
+
+
+def m52_google_visits(conn):
+    """Provider-estimated visits have intervals, independent of GPS points and photo stops."""
+    _script(conn, """
+    CREATE TABLE timeline_visits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        observation_key TEXT NOT NULL UNIQUE, format TEXT NOT NULL,
+        starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, starts_utc TEXT NOT NULL, ends_utc TEXT NOT NULL,
+        zone_source TEXT NOT NULL, place_key TEXT, name TEXT, lat REAL, lon REAL,
+        provenance TEXT NOT NULL DEFAULT 'provider-estimate',
+        CHECK(ends_utc > starts_utc),
+        CHECK((lat IS NULL)=(lon IS NULL) AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180)
+    );
+    CREATE INDEX timeline_by_batch ON timeline_visits(import_id);
+    CREATE INDEX timeline_by_start ON timeline_visits(starts_utc, ends_utc);
+    CREATE INDEX timeline_by_place ON timeline_visits(place_key) WHERE place_key IS NOT NULL;
+    DROP VIEW source_events
+    """)
+    _events_with_videos(conn, """
+        UNION ALL
+        SELECT 'google-timeline',id,import_id,'timeline_visit',substr(starts_at,1,10),
+               CASE WHEN zone_source!='UTC' THEN starts_at END,starts_utc,
+               'instant','provider',zone_source,'provider-estimate' FROM timeline_visits""")
+    _track_revisions(conn, "timeline_visits")
 
 
 MIGRATIONS = [
@@ -971,6 +996,7 @@ MIGRATIONS = [
     (49, "unique Live Photo resource matches", m49_live_photos),
     (50, "private msgvault plan references", m50_mail_references),
     (51, "rail reservation route and service", m51_train_fields),
+    (52, "Google Timeline visit estimates", m52_google_visits),
 ]
 
 

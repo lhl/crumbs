@@ -48,7 +48,7 @@ The API requires the owner token when authentication is configured. It returns l
 
 ## Source dates
 
-In Calendar, dots mark photos, videos, check-ins, travel records and GPS history. Choose a date for details. Stops appear by the local date of the first photo in each visit. Photos taken after midnight also appear on their own dates, with the visit date shown. Photos outside visits have their own viewer, including ones dated only by folder. Completely undated photos and videos are counted separately.
+In Calendar, dots mark photos, videos, check-ins, travel records, estimated visits and GPS history. Choose a date for details. Stops appear by the local date of the first photo in each visit. Photos taken after midnight also appear on their own dates, with the visit date shown. Photos outside visits have their own viewer, including ones dated only by folder. Completely undated photos and videos are counted separately.
 
 The calendar preserves the clock each source provides. Dates can differ across sources for the same instant.
 
@@ -57,6 +57,7 @@ The calendar preserves the clock each source provides. Dates can differ across s
 | Photos | Camera, filename or folder date. A folder date has no time of day. |
 | Videos | Capture metadata, filename or folder date. A container creation header alone leaves the clip undated. |
 | Foursquare | Provider offset applied to UTC when known. Otherwise UTC, labeled accordingly. |
+| [Google Timeline](pipeline.md#google-timeline-visits) | Start of the estimated visit at the source offset, or UTC for epoch clocks. The interval can cross midnight. |
 | Wanderings and owner device | UTC. Separate counts and time spans for each source. No coordinates in the day response. |
 | TripIt and [other iCalendar events](itineraries.md#other-icalendar-events) | Start date as recorded in the active plan. Floating clocks stay unresolved. |
 | [Booking email](msgvault.md#import-booking-plans-into-crumbs) | Start date in the active structured reservation. The message date only orders revisions. |

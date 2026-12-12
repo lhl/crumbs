@@ -12,6 +12,7 @@ from crumbs.sources import files
 from test_calendars import meeting
 from test_flighty import flight, write_csv
 from test_foursquare import checkin
+from test_google_timeline import example as google_export
 from test_itinerary import calendar, event
 
 
@@ -20,7 +21,7 @@ def example_files(root):
     write_csv(path, flight())
     point = {"type": "Feature", "properties": {"ts": 1735689600000},
              "geometry": {"type": "Point", "coordinates": [135, 35]}}
-    return {"calendar": calendar(meeting("a", "omit title")).encode(),
+    return {"calendar": calendar(meeting("a", "omit title")).encode(), "google-timeline": google_export(),
             "tripit": calendar(event("a", "Check-in: omit hotel")).encode(),
             "flighty": path.read_bytes(),
             "wanderings": json.dumps({"type": "FeatureCollection", "features": [point, point]}).encode(),

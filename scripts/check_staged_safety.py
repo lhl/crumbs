@@ -184,6 +184,11 @@ def export_violation(text: str) -> str | None:
                 return "JSON credential file"
             if "createdAt" in node and "id" in node and ("venue" in node or "timeZoneOffset" in node):
                 return "Foursquare check-in export"
+            if (any(key in node for key in ("semanticSegments", "userLocationProfile", "timelineObjects"))
+                    or ("startTime" in node and "endTime" in node
+                        and any(k in node for k in ("visit", "activity", "timelinePath")))
+                    or ("latitudeE7" in node and "longitudeE7" in node)):
+                return "Google location export"
             if (node.get("type") == "Feature" and isinstance(node.get("properties"), dict)
                     and "ts" in node["properties"] and "geometry" in node):
                 return "timestamped location export"

@@ -3,11 +3,12 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.error
 
 from crumbs import db
 from synth import finish_photos
-from crumbs.agent import run_agent
+from crumbs.agent import MAX_CALLS, Tools, run_agent
 from test_ask_review import build_store
 
 
@@ -128,6 +129,44 @@ class AgentTests(unittest.TestCase):
         self.assertIn("deterministic parser", r["agent"]["error"])
         self.assertEqual([c["visit_id"] for c in r["results"]], [1])
 
+    def test_no_extra_retry_after_provider_or_auth_failures(self):
+        for status in (400, 401, 403, 429, 500, 502, 503, 504):
+            with self.subTest(status=status), patch("crumbs.agent.model_endpoints.endpoint") as endpoint:
+                endpoint.return_value.local = status != 500
+                fake = FakeGlimmer(urllib.error.HTTPError("http://synthetic", status, "private", {}, None))
+                result = run_agent(self.conn, "grilled fish?", chat=fake)
+                self.assertEqual(len(fake.sent), 1)
+                self.assertFalse(result["agent"]["used"])
+                self.assertNotIn("private", result["agent"]["error"])
+
+    def test_malformed_batches_do_not_default_to_location_lookups(self):
+        near = call("visits_near_me")
+        bad = {"function": {"name": "visits_near_me", "arguments": "{bad json"}}
+        for msg in (None, {"content": [{}]}, {"tool_calls": {}}, {"tool_calls": [None]},
+                    {"tool_calls": [near, bad]}, {"tool_calls": [near] * (MAX_CALLS + 1)}):
+            with self.subTest(msg=msg), patch.object(Tools, "visits_near_me") as lookup:
+                result = run_agent(self.conn, "grilled fish?", 0, 0, chat=FakeGlimmer(msg))
+                self.assertFalse(result["agent"]["used"])
+                lookup.assert_not_called()
+
+    def test_call_budget_spans_rounds_and_accepts_object_arguments(self):
+        details = {"function": {"name": "visit_details", "arguments": {"visit_id": 1}}}
+        fake = FakeGlimmer({"tool_calls": [details] * (MAX_CALLS - 1)}, {"tool_calls": [details]},
+                           {"content": "Grilled fish [v1]"})
+        result = run_agent(self.conn, "grilled fish?", chat=fake)
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(fake.sent[-1]["tools"], [])
+        self.assertEqual(sum(t["step"] == "tool" for t in result["agent"]["trace"]), MAX_CALLS)
+        self.assertEqual(fake.sent[1]["messages"][2]["tool_calls"][0]["function"]["arguments"], '{"visit_id": 1}')
+
+    def test_wrong_argument_types_and_out_of_range_ids_do_not_query(self):
+        tools = Tools(self.conn)
+        for name, args in (("visit_details", {"visit_id": 2**63}), ("visit_details", {"visit_id": True}),
+                           ("search_dishes", {"terms": ["anything"]}), ("find_photos", {"text": 42}),
+                           ("visits_at_place", {"name": {}}), ("visits_near_me", {}),
+                           ("visits_at_place", {"name": "a" * 513}), ("visit_details", [])):
+            self.assertIn("error", tools.call(name, args))
+
     def test_tools_found_cards_survive_a_mid_loop_failure(self):
         err = urllib.error.URLError("synthetic drop")
         fake = FakeGlimmer({"content": "", "tool_calls": [call("search_dishes", terms="matcha")]}, err)
@@ -193,8 +232,6 @@ class AnchoredRecallTests(unittest.TestCase):
         self.assertIn("recall a meal", fake.sent[0]["messages"][0]["content"])  # the skill is in the prompt
 
     def test_day_results_authorize_only_the_photo_ids_in_the_visible_moments(self):
-        from unittest.mock import patch
-
         fake = FakeGlimmer({"tool_calls": [call("day_timeline", date="2025-11-26")]},
                            {"content": "Invented visit [v4] [p44]"})
         with patch("crumbs.agent.MAX_MOMENTS", 1):
@@ -241,6 +278,27 @@ class AnchoredRecallTests(unittest.TestCase):
         self.assertEqual(looked, [42])  # the text photo, not the moment's food photo
         self.assertEqual(fake.sent[-1]["tools"], [])  # after a look, the next turn only answers
         self.assertEqual(r["results"][0]["moment"], "12:46–13:02")
+
+    def test_parallel_calls_can_only_read_earlier_replies_and_share_a_budget(self):
+        looked = []
+
+        def vision(conn, media_id, question):
+            looked.append((media_id, question))
+            if media_id == 41:
+                raise TimeoutError
+            return "photo"
+
+        def look(ids, question="read"):
+            return call("look_at_photos", photo_ids=ids, question=question)
+
+        fake = FakeGlimmer({"tool_calls": [call("day_timeline", date="2025-11-26"), look([41], "guessed")]},
+                           {"tool_calls": [look([41.0]), look([41, 42, 43, 99]), look([41, 41, 42]), look([41]),
+                                           look([43]), look([44])]},
+                           {"content": "Grilled eel [p43]"})
+        result = run_agent(self.conn, "what happened?", chat=fake, vision=vision)
+        self.assertEqual(looked, [(41, "read"), (42, "read"), (43, "read")])
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(fake.sent[-1]["tools"], [])
 
 
 if __name__ == "__main__":

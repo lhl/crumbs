@@ -37,6 +37,7 @@ from .moments import day_visits, find_photos, moment_card, moment_line, visit_mo
 from .geo import visits_within
 
 MAX_ROUNDS = 5
+MAX_CALLS = 10
 MAX_CARDS = 6
 MAX_MOMENTS = 18
 MAX_LOOKS = 3
@@ -95,7 +96,8 @@ def _tool_specs(has_location: bool):
          {"photo_id": {"type": "integer"}}, ["photo_id"]),
         ("look_at_photos", "Have the vision model look at photos already returned by a tool and answer a short "
          "question about what is visible. Only for visual details the text does not cover.",
-         {"photo_ids": {"type": "array", "items": {"type": "integer"}, "description": "1-2 photo_id values"},
+         {"photo_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": MAX_LOOKS,
+                        "description": "Choose distinct IDs from earlier replies. At most three reads per question."},
           "question": {"type": "string"}}, ["photo_ids", "question"]),
     ]
     if has_location:
@@ -127,6 +129,9 @@ class Tools:
         self.vision = vision or _vision
         self.cards = {}  # visit_id -> full card, everything any tool returned
         self.photos = {}  # citable photo IDs in the order offered to the model
+        self.looked = set()
+        self.schemas = {s["function"]["name"]: s["function"]["parameters"]
+                        for s in _tool_specs(lat is not None and lon is not None)}
 
     @cached_property
     def ex(self):
@@ -204,7 +209,7 @@ class Tools:
                 vids.append(media_visit[mid])
         if not vids:
             return {"visits": [], "total_found": 0, "note": f"no visit or photo text matches '{name}'"}
-        out = self._keep([visit_card(self.conn, v, self.ex) for v in vids])
+        out = self._keep([visit_card(self.conn, v, self.ex) for v in vids[:MAX_CARDS]]) | {"total_found": len(vids)}
         out["note"] = "matched by text read in the user's photos (unverified)"
         return out
 
@@ -266,16 +271,16 @@ class Tools:
         return {"photos": hits, "returned": len(hits), "note": "Visual similarity only. Verify with other evidence."}
 
     def look_at_photos(self, photo_ids=(), question=""):
-        if isinstance(photo_ids, (int, str)):
-            photo_ids = [photo_ids]
-        try:
-            ids = [int(p) for p in photo_ids][:MAX_LOOKS]
-        except (TypeError, ValueError):
-            return {"error": "photo_ids must be integers"}
+        if not isinstance(photo_ids, list) or not all(_identifier(p) for p in photo_ids):
+            return {"error": "photo_ids must be an array of positive integers"}
+        ids = list(dict.fromkeys(photo_ids))
         unknown = [p for p in ids if p not in self.photos]
         if not ids or unknown:
             return {"error": "only photo_id or text_photo_ids values returned by earlier lookups "
                              "can be looked at"}
+        if self.looked.intersection(ids) or len(ids) + len(self.looked) > MAX_LOOKS:
+            return {"error": f"At most {MAX_LOOKS} images per question. Do not request a photo twice."}
+        self.looked.update(ids)  # failed reads count against the same budget
         out = []
         for pid in ids:
             try:
@@ -296,21 +301,59 @@ class Tools:
         ex = _latest_extractions(self.conn, vids)
         return self._keep([visit_card(self.conn, v, ex) for v in vids]) | {"total_found": len(nearby)}
 
-    def call(self, name, args) -> dict:
-        fn = getattr(self, name, None) if name in {"search_dishes", "food_visits_in_city", "visits_at_place",
-                                                  "visit_details", "visits_near_me", "find_photos",
-                                                  "day_timeline", "similar_photos", "look_at_photos"} else None
-        if fn is None:
-            return {"error": f"unknown tool {name}"}
-        if name in ("search_dishes", "food_visits_in_city", "find_photos") and isinstance(args, dict):
+    def call(self, name, args, *, visible=None) -> dict:
+        schema = self.schemas.get(name) if isinstance(name, str) else None
+        if schema is None:
+            return {"error": "unknown tool"}
+        if not isinstance(args, dict) or not set(schema["required"]) <= args.keys() <= schema["properties"].keys():
+            return {"error": "Use the named arguments in the tool definition."}
+        for key, value in args.items():
+            kind = schema["properties"][key]["type"]
+            if kind == "string" and (not isinstance(value, str) or len(value) > 512):
+                return {"error": f"{key} must be short text."}
+            if kind == "integer" and not _identifier(value):
+                return {"error": f"{key} must be a positive integer."}
+            if kind == "array" and (not isinstance(value, list) or not all(_identifier(p) for p in value)):
+                return {"error": f"{key} must be an array of positive integers."}
+        if visible is not None and (name == "look_at_photos" or name == "similar_photos"):
+            if any(p not in visible for p in args.get("photo_ids", [args.get("photo_id")])):
+                return {"error": "only photo_id or text_photo_ids values from earlier replies are available"}
+        if "month" in args:
             try:
-                _window(args.get("month"))
+                _window(args["month"])
             except ValueError:
                 return {"error": "Use a valid YYYY-MM-DD, YYYY-MM or YYYY."}
-        try:
-            return fn(**(args or {}))
-        except TypeError as e:
-            return {"error": f"bad arguments: {e}"}
+        return getattr(self, name)(**args)
+
+
+def _identifier(value):
+    return type(value) is int and 0 < value < 2**63
+
+
+def _plan(raw, remaining):
+    """Check the whole parallel batch before running any call."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > remaining:
+        raise ValueError("Invalid tool batch")
+    calls = []
+    for call in raw:
+        fn = call.get("function") if isinstance(call, dict) else None
+        if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
+            raise ValueError("Invalid tool call")
+        name, raw_args = fn["name"], fn.get("arguments")
+        identifier = call.get("id", name)
+        if not isinstance(identifier, str) or len(identifier) > 256 or len(name) > 64:
+            raise ValueError("Invalid tool identifier")
+        (identifier + name).encode("utf-8")
+        args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        if not isinstance(args, dict):
+            raise ValueError("Invalid tool arguments")
+        encoded = json.dumps(args, ensure_ascii=False, allow_nan=False)
+        if len(encoded.encode("utf-8")) > 4096:
+            raise ValueError("Oversized tool arguments")
+        calls.append(({"id": identifier, "type": "function", "function": {"name": name, "arguments": encoded}}, args))
+    return calls
 
 
 def _chat(messages, tools, tool_choice="auto", timeout=180, *, role="general"):
@@ -355,6 +398,10 @@ def _read_image(path, question, timeout=120):
 
 
 def _clean(text):
+    if text is not None and not isinstance(text, str):
+        raise ValueError("Invalid model content")
+    if text:
+        text.encode("utf-8")
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     return text.strip()
 
@@ -406,7 +453,7 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, 
         return {**result, "agent": {"used": False, "trace": [], "reason": reason}}
     t0 = time.time()
     tools = Tools(conn, lat, lon, vision=vision, approximate=approximate, similarity_index=similarity_index)
-    specs = _tool_specs(lat is not None)
+    specs = _tool_specs(lat is not None and lon is not None)
     messages: list[dict] = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
     trace, text, error = [], "", None
 
@@ -421,32 +468,38 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, 
         else:
             prompt, available = messages, specs
         try:
-            return chat(prompt, available, tool_choice=choice)
-        except urllib.error.HTTPError:
-            # Retry once. The local model server occasionally fails a turn.
-            return chat(prompt, available, tool_choice=choice)
+            message = chat(prompt, available, tool_choice=choice)
+        except urllib.error.HTTPError as exc:
+            # The HTTP client already handles transient gateway/rate-limit errors.
+            if exc.code != 500 or not model_endpoints.endpoint("general").local:
+                raise
+            exc.close()
+            message = chat(prompt, available, tool_choice=choice)
+        if not isinstance(message, dict):
+            raise ValueError("Invalid model message")
+        return message
 
+    remaining = MAX_CALLS
     try:
         for rnd in range(MAX_ROUNDS + 1):
-            last = rnd == MAX_ROUNDS or looked  # a closer look is the final evidence step
+            last = rnd == MAX_ROUNDS or looked or not remaining
             t = time.time()
             msg = ask_model("none" if last else "auto")
-            calls = [] if last else (msg.get("tool_calls") or [])
+            calls = [] if last else _plan(msg.get("tool_calls"), remaining)
+            content = _clean(msg.get("content"))
             if not calls:
-                text = _clean(msg.get("content"))
+                text = content
                 if not text and not last:  # empty answer: ask once more for the text only
                     text = _clean(ask_model("none").get("content"))
                 trace.append({"step": "answer", "ms": round((time.time() - t) * 1000)})
                 break
-            messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            remaining -= len(calls)
+            visible = set(tools.photos)  # concurrent calls cannot guess IDs from a sibling result
+            messages.append({"role": "assistant", "content": content, "tool_calls": [c for c, _ in calls]})
             trace.append({"step": "plan", "ms": round((time.time() - t) * 1000)})
-            for c in calls:
+            for c, args in calls:
                 name = c["function"]["name"]
-                try:
-                    args = json.loads(c["function"].get("arguments") or "{}")
-                except ValueError:
-                    args = {}
-                result = tools.call(name, args)
+                result = tools.call(name, args, visible=visible)
                 found = result.get("total_found", 1 if name == "visit_details" and "error" not in result else None)
                 if name == "look_at_photos":
                     looked = looked or bool(result.get("observations"))
@@ -454,7 +507,7 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, 
                 trace.append({"step": "tool", "tool": name, "args": args, "found": found, "error": result.get("error")})
                 messages.append({"role": "tool", "tool_call_id": c.get("id", name), "name": name,
                                  "content": json.dumps(result, ensure_ascii=False)})
-    except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError) as e:
+    except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError, RecursionError) as e:
         error = f"Ask model unavailable ({type(e).__name__})"
         if not tools.cards and not tools.photos:
             fallback = parse_ask(conn, question, lat=lat, lon=lon, approximate=approximate)

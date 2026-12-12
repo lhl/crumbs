@@ -32,6 +32,8 @@ Changing the decision or vision model selects its stored results rather than reu
 
 ## Check Ask evidence
 
+One question can trigger up to ten tool calls over five planning rounds. The vision model can read up to three distinct images, using only IDs already returned to the planner in an earlier round. Failed image reads count toward that limit. These limits count logical requests. A transient HTTP failure may still cause a retry.
+
 The Ask agent must cite visits or photos returned by its lookups. Crumbs can show up to six cited records. When a reply has no citations, includes an unavailable reference or exceeds the card limit, Crumbs reports an unknown answer and withholds the model's prose. You can still open the related records. The reference check cannot verify that every claim follows from the cited evidence.
 
 The local parser remains available without `--agent`. If the configured model fails before finding any records, Ask falls back to that parser. An explicit owner check-in or lodging query uses the [local lookup](foursquare.md#use-check-ins-in-ask) even with `--agent`.

@@ -8,6 +8,7 @@ import { createInbox } from './review.js';
 import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
+import { localTime } from './checkins.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
@@ -584,9 +585,11 @@ async function answerReview(box, answer) {
   }
 }
 
+let askRequest = 0;
 async function runAsk() {
   const q = $('ask-q').value.trim();
   if (!q) return;
+  const request = ++askRequest;
   const box = $('ask-answer');
   box.className = '';
   const agent = $('ask-agent').checked;
@@ -594,7 +597,20 @@ async function runAsk() {
   try {
     const r = await apiFetch(`/v1/ask?q=${encodeURIComponent(q)}${agent ? '&agent=1' : ''}`);
     const d = await r.json();
+    if (request !== askRequest) return;
     if (!r.ok) throw new Error(d.error || r.status);
+    if (d.checkins) {
+      box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
+        <div class="muted">Local check-in history</div>
+        ${d.checkins.map(item => `<div class="ask-checkin"><b>${esc(item.name || 'Unknown venue')}</b>
+          <div class="muted">${esc(localTime(item))}</div></div>`).join('')}`;
+      if (d.checkin_filters) {
+        const more = Object.assign(document.createElement('button'), { textContent: 'Open matching check-ins' });
+        more.onclick = () => archive.openCheckins(d.checkin_filters);
+        box.append(more);
+      }
+      return;
+    }
     // The agent writes a short cited answer; the parser's first line is a header.
     const a = d.agent;
     const text = a?.used ? d.answer.replace(/\s*\[[vp]\d+\]/g, '') : (d.results?.length ? (d.answer || '').split('\n')[0] : d.answer);
@@ -606,6 +622,7 @@ async function runAsk() {
     box.innerHTML = `<div class="ask-summary ${d.status === 'unknown' ? 'unknown' : ''} ${a?.used ? 'agent' : ''}">${esc(text)}</div>${traceHtml}<div class="ask-cards"></div>`;
     renderCards(box.querySelector('.ask-cards'), d.results || []);
   } catch (e) {
+    if (request !== askRequest) return;
     box.className = 'muted';
     box.textContent = e instanceof TypeError
       ? 'Local API offline — start it with: python3 -m crumbs.cli serve'

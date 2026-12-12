@@ -30,7 +30,7 @@ from pathlib import Path
 import urllib.error
 
 from .images import model_image
-from . import areas, config, model_endpoints
+from . import areas, checkins, config, model_endpoints
 from .ask import (_dish_search, _latest_extractions, _terms, ask as parse_ask,
                   food_visit_cards, venue_cards, visit_card)
 from .moments import day_visits, find_photos, moment_card, moment_line, visit_moments
@@ -336,6 +336,8 @@ def _clean(text):
 
 
 def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None) -> dict:
+    if result := checkins.answer(conn, question):
+        return {**result, "agent": {"used": False, "trace": [], "reason": "Local Foursquare lookup"}}
     t0 = time.time()
     tools = Tools(conn, lat, lon, vision=vision)
     specs = _tool_specs(lat is not None)

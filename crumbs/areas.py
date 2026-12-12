@@ -102,19 +102,21 @@ def _index(centers):
 _lock = threading.Lock()
 
 
-def catalog(conn):
-    centers = tuple(tuple(r) for r in conn.execute(
-        "SELECT id,center_lat,center_lon FROM visits WHERE center_lat IS NOT NULL AND center_lon IS NOT NULL ORDER BY id"))
+def catalog(conn, *, checkins=False):
+    sql = ("SELECT id,lat,lon FROM checkins WHERE provider='foursquare' AND lat IS NOT NULL AND lon IS NOT NULL ORDER BY id"
+           if checkins else "SELECT id,center_lat,center_lon FROM visits "
+           "WHERE center_lat IS NOT NULL AND center_lon IS NOT NULL ORDER BY id")
+    centers = tuple(tuple(r) for r in conn.execute(sql))
     with _lock:
         return _index(centers)
 
 
-def resolve(conn, query: str):
+def resolve(conn, query: str, *, checkins=False):
     """Exact, normalized local name, optionally qualified by region or country."""
     parts = [_key(part) for part in query.split(",")]
     if not parts or not parts[0] or len(parts) > 3:
         return None
-    index = catalog(conn)
+    index = catalog(conn, checkins=checkins)
     hits = index.get(parts[0], {})
     name, _, level = parts[0].rpartition(" ")
     if not hits and level in ("region", "country", "city"):
@@ -131,4 +133,5 @@ def resolve(conn, query: str):
     if len({(k[2], _key(k[3])) for k in hits}) != 1:
         raise AmbiguousArea("Several areas match. Add a region or country after a comma.")
     key = next(iter(hits))
-    return {"name": query.strip(), "kind": key[0], "visit_ids": frozenset().union(*hits.values())}
+    field = "checkin_ids" if checkins else "visit_ids"
+    return {"name": query.strip(), "kind": key[0], field: frozenset().union(*hits.values())}

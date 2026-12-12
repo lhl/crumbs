@@ -6,7 +6,9 @@ confirmation. Exclude both kinds of ambiguity from benchmark denominators.
 
 from collections import Counter, defaultdict
 from datetime import timedelta
+import re
 
+from . import areas
 from .names import normalize, place_names
 from .places import haversine_m
 from .timeutil import utc_naive
@@ -128,15 +130,15 @@ def evidence(conn, visit_id):
 PAGE_SIZE = 40
 
 
-def timeline(conn, params):
+def timeline(conn, params, *, first=False):
     conn.execute("SAVEPOINT checkin_read")
     try:
-        return _timeline(conn, params)
+        return _timeline(conn, params, first)
     finally:
         conn.execute("RELEASE checkin_read")
 
 
-def _timeline(conn, params):
+def _timeline(conn, params, first):
     """Bounded owner-only pages, including observations outside the photo timeline.
 
     Search casefolded text in one pass over the latest observations. Only local
@@ -145,13 +147,21 @@ def _timeline(conn, params):
     """
     from .foursquare import coverage
 
-    if any(key not in ("offset", "year", "q", "venue_at") or len(values) != 1
+    if any(key not in ("offset", "year", "q", "venue_at", "area", "month") or len(values) != 1
            for key, values in params.items()):
-        raise ValueError("Expected offset, year, q or venue_at")
+        raise ValueError("Invalid check-in filter")
     query = params.get("q", [""])[0].strip().casefold()
     year = params.get("year", [""])[0]
     if len(query) > 200 or (year and (not year.isascii() or not year.isdigit() or len(year) != 4)):
         raise ValueError("Expected a four-digit year and at most 200 search characters")
+    month = params.get("month", [""])[0]
+    if month and not re.fullmatch(r"0[1-9]|1[0-2]", month):
+        raise ValueError("Invalid month")
+    area = params.get("area", [""])[0].strip()
+    if len(area) > 120:
+        raise ValueError("Invalid area")
+    scope = areas.resolve(conn, area, checkins=True) if area else None
+    allowed = scope["checkin_ids"] if scope else set()
     offset = int(params.get("offset", ["0"])[0])
     if not 0 <= offset < 2**63:
         raise ValueError("Invalid offset")
@@ -171,12 +181,15 @@ def _timeline(conn, params):
             """SELECT c.id,c.venue_id,c.venue_name,c.category,c.offset_min,c.checked_utc,l.visit_id,
                       datetime(c.checked_utc,printf('%+d minutes',coalesce(c.offset_min,0))) AS displayed
                FROM checkins c LEFT JOIN visit_checkins l ON l.checkin_id=c.id
-               WHERE c.provider='foursquare' ORDER BY c.checked_utc DESC,c.id DESC"""):
+               WHERE c.provider='foursquare' ORDER BY """ +
+            ("c.checked_utc,c.id" if first else "c.checked_utc DESC,c.id DESC")):
         if r["venue_id"]:
             venues[r["venue_id"]] += 1
         stamp = r["displayed"] or r["checked_utc"]
         years.add(stamp[:4])
-        if (venue and r["venue_id"] != venue) or (year and stamp[:4] != year):
+        if (venue and r["venue_id"] != venue) or (year and stamp[:4] != year) or (month and stamp[5:7] != month):
+            continue
+        if area and r["id"] not in allowed:
             continue
         if query and not any(query in (field or "").casefold() for field in (r["venue_name"], r["category"], stamp)):
             continue
@@ -198,3 +211,69 @@ def _timeline(conn, params):
     return {"sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
             "next": offset + PAGE_SIZE if offset + PAGE_SIZE < total else None,
             "previous": max(0, offset - PAGE_SIZE) if offset else None}
+
+
+# Route explicit check-in questions to the owner's local history, including
+# observations with no photos. These records stay out of model context.
+INTENT = re.compile(r"\bcheck(?:ed|ing)?[ -]?ins?\b", re.I)
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july",
+           "august", "september", "october", "november", "december")
+
+
+def _filters(tail):
+    params = {}
+    text = tail.strip(" \t?.!")
+    date = re.search(r"(?:^|\s+)(?:(?:in|during|from|for)\s+)?(?:(" + "|".join(_MONTHS) +
+                     r")\s+)?((?:19|20)\d\d)$", text, re.I)
+    if date:
+        params["year"] = date[2]
+        if date[1]:
+            params["month"] = f"{_MONTHS.index(date[1].lower()) + 1:02d}"
+        text = text[:date.start()].strip()
+    text = re.sub(r"^(?:at|for|to)\s+", "", text, flags=re.I)
+    if match := re.search(r"(?:^|\s+)(?:in|near|around)\s+(.+)$", text, re.I):
+        params["area"] = match[1].strip()
+        text = text[:match.start()].strip()
+    if text:
+        params["q"] = text.strip("\u201c\u201d\"")
+    return params
+
+
+def _stamp(row):
+    offset = row["offset_min"]
+    if offset is None:
+        return row["time"][:16] + " UTC (local offset unknown)"
+    sign = "-" if offset < 0 else "+"
+    return f"{row['time'][:16]} UTC{sign}{abs(offset) // 60:02d}:{abs(offset) % 60:02d}"
+
+
+def answer(conn, question):
+    """Answer explicit check-in questions from observations with local citations."""
+    match = INTENT.search(question)
+    if not match:
+        return None
+    evidence = {"visits": [], "places": [], "media": [], "checkins": []}
+    out = {"status": "unknown", "evidence": evidence, "results": [], "checkins": []}
+    params = _filters(question[match.end():])
+    prefix = question[:match.start()]
+    first = bool(re.search(r"\b(first|earliest|oldest)\b", prefix, re.I))
+    last = bool(re.search(r"\b(last|latest|most recent)\b", prefix, re.I))
+    try:
+        page = timeline(conn, {k: [v] for k, v in params.items()}, first=first)
+    except areas.AmbiguousArea as err:
+        return {**out, "answer": str(err)}
+    except ValueError:
+        return {**out, "answer": "Try a shorter venue or area name and an optional year."}
+    count = page["total"]
+    if not count:
+        return {**out, "answer": "No matching Foursquare check-ins in the imported history."}
+    items = page["items"][:1 if first or last else 6]
+    evidence["checkins"] = [item["id"] for item in items]
+    header = f"{count:,} matching Foursquare check-in" + ("s" if count != 1 else "")
+    if params.get("area"):
+        header += " · approximate area"
+    if first or last or count > len(items):
+        header += " · " + ("earliest" if first else "latest" if last else "newest six")
+    lines = [f"- {_stamp(item)} · {item['name'] or 'Unknown venue'}" for item in items]
+    return {**out, "status": "answered", "answer": "\n".join([header, *lines]),
+            "checkins": items, "checkin_filters": params}

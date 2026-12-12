@@ -246,10 +246,13 @@ def make_handler(conn):
                     if self._role() != "owner":
                         return self._json({"error": "owner only"}, 403)
                     from .history import read
+                    from .areas import AmbiguousArea
                     from .checkins import timeline
 
                     try:
                         return self._json(timeline(conn, q) if path == "/v1/checkins" else read(conn, q))
+                    except AmbiguousArea as e:
+                        return self._json({"error": str(e)}, 400)
                     except (ValueError, OverflowError):
                         return self._json({"error": "invalid history parameters"}, 400)
                     except LookupError as e:
@@ -268,6 +271,10 @@ def make_handler(conn):
                     return self._json({"questions": open_questions(conn, limit=min(_positive(q, "limit", 20), 100))})
                 if path == "/v1/ask":
                     from .ask import ask as ask_engine
+                    from .checkins import INTENT
+
+                    if self._role() != "owner" and INTENT.search(q.get("q", [""])[0]):
+                        return self._json({"error": "owner only"}, 403)
 
                     supplied = "lat" in q or "lon" in q
                     near_current = q.get("near", [""])[0] == "current" and not supplied

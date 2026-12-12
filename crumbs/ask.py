@@ -396,6 +396,8 @@ def food_visit_cards(conn, scope, window, ex):
 
 
 def ask(conn, question: str, lat=None, lon=None) -> dict:
+    if result := checkins.answer(conn, question):
+        return result
     q = " " + question.lower().strip() + " "
     # Family C: last time I was here (needs the owner's current location)
     if ("last time" in q or "was here" in q or "near me" in q) and lat is not None:

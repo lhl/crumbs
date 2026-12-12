@@ -237,24 +237,29 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     timeline();
   }
 
-  async function refresh() {
+  async function refresh(restore) {
     if (panel.hidden) return;
     const data = await read();
     if (!data) return;
     index = data;
     if (stack.at(-1)?.kind === 'place' && !index.places.some((p) => p.key === stack.at(-1).key)) stack.pop();
     if (stack.length) timeline();
-    else browse();
+    else browse(restore);
   }
 
-  function open(visitId) {
+  function open(visitId, restore) {
     onOpen();
     panel.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
     index = null;
     stack = visitId == null ? [] : [{ kind: 'visit', key: visitId, heading: 'Visit evidence' }];
     reset('History');
-    refresh();
+    refresh(restore);
+  }
+
+  function openCheckins(filters) {
+    section = 'checkins';
+    open(null, { filters });
   }
 
   for (const tab of tabs) tab.onclick = () => {
@@ -269,5 +274,5 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   };
   toggle.onclick = () => panel.hidden ? open() : close();
   get('history-close').onclick = close;
-  return { open, close, refresh };
+  return { open, close, refresh, openCheckins };
 }

@@ -1,6 +1,6 @@
 // The provider supplies a wall-clock offset for some observations. Never
 // substitute the viewer's current time zone when an offset is absent.
-function localTime(item) {
+export function localTime(item) {
   const m = item.offset_min;
   if (m == null) return `${item.time.slice(0, 16)} UTC · local offset unknown`;
   const pad = (n) => String(n).padStart(2, '0');
@@ -11,38 +11,48 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
   let filter = {}, offset = 0;
 
   async function load(restore) {
-    tools.replaceChildren();
     content.replaceChildren();
     const page = await read({ ...filter, offset }, '/v1/checkins');
     if (!page) return;
     tools.innerHTML = `<form class="checkin-search">
       <input type="search" aria-label="Search check-ins" placeholder="Place, category or date" maxlength="200">
+      <input type="search" aria-label="Check-in area" placeholder="City, region or country" maxlength="120">
       <select aria-label="Check-in year"><option value="">All years</option>
         ${page.years.map((y) => `<option>${esc(y)}</option>`).join('')}
-      </select><button>Search</button>
+      </select>
+      <select aria-label="Check-in month"><option value="">All months</option>
+        ${Array.from({ length: 12 }, (_, i) => `<option value="${String(i + 1).padStart(2, '0')}">${new Date(2020, i, 1).toLocaleString('en', { month: 'short' })}</option>`).join('')}
+      </select>
+      <button>Search</button>
       <button type="button" class="clear-filters">All check-ins</button>
     </form>`;
     const form = tools.querySelector('form');
-    const input = form.querySelector('input');
-    const year = form.querySelector('select');
+    const [input, area] = form.querySelectorAll('input');
+    const [year, month] = form.querySelectorAll('select');
     input.value = filter.q || '';
+    area.value = filter.area || '';
     year.value = filter.year || '';
+    month.value = filter.month || '';
     form.querySelector('.clear-filters').hidden = !Object.keys(filter).length;
     form.querySelector('.clear-filters').onclick = () => start();
     function apply() {
       const next = filter.venue_at ? { venue_at: filter.venue_at } : {};
       if (input.value.trim()) next.q = input.value.trim();
+      if (area.value.trim()) next.area = area.value.trim();
       if (year.value) next.year = year.value;
+      if (month.value) next.month = month.value;
       return start(next);
     }
     form.onsubmit = (e) => { e.preventDefault(); apply(); };
     year.onchange = apply;
+    month.onchange = apply;
     input.onsearch = () => { if (!input.value && filter.q) apply(); };
+    area.onsearch = () => { if (!area.value && filter.area) apply(); };
     const full = page.sync?.last_full;
     const sync = page.sync ? ` · Last synced ${page.sync.completed_at.slice(0, 16)} UTC` : '';
     const gap = full?.reported_but_unavailable
       ? ` · Last full sync returned ${full.readable.toLocaleString()} of ${full.reported.toLocaleString()} reported` : '';
-    const where = filter.venue_at ? ' at this venue' : '';
+    const where = (filter.venue_at ? ' at this venue' : '') + (filter.area ? ' · approximate area' : '');
     status.textContent = page.total
       ? `Foursquare · ${offset + 1}–${offset + page.items.length} of ${page.total.toLocaleString()}${where}${sync}${gap}`
       : Object.keys(filter).length ? 'No check-ins matched these filters.'
@@ -86,5 +96,5 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
     return load();
   }
 
-  return (restore) => restore ? load(restore) : start();
+  return (restore) => restore && !restore.filters ? load(restore) : start(restore?.filters);
 }

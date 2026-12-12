@@ -139,3 +139,46 @@ class CheckinTimelineTests(TestCase):
                     {"venue_at": ["0"]}, {"provider": ["other"]}):
             with self.assertRaises(ValueError):
                 checkins.timeline(self.c, bad)
+
+
+class OwnerQuestions(TestCase):
+    def setUp(self):
+        self.c = fixture()
+        self.addCleanup(self.c.close)
+        add(self.c, key="omit-source", venue="omit-identity", name="Straße", when="2010-12-31 22:30:00")
+        add(self.c, key="two", name="Straße", when="2015-04-29 12:00:00")
+        with self.c:
+            foursquare._store(self.c, [foursquare._record({"id": "missing", "createdAt": 0})], 1)
+
+    def test_non_photo_year_uses_local_date_and_never_calls_a_model(self):
+        from crumbs import ask, agent
+        from unittest.mock import Mock
+
+        question = "When did I check in at STRASSE in 京都 in January 2011?"
+        result = ask.ask(self.c, question)
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["evidence"]["visits"], [])
+        self.assertEqual(result["evidence"]["checkins"], [1])
+        self.assertIn("2011-01-01 07:30 UTC+09:00", result["answer"])
+        self.assertNotIn("omit-", str(result))
+        chat = Mock(side_effect=AssertionError("must not call"))
+        response = agent.run_agent(self.c, question, chat=chat)
+        self.assertFalse(response["agent"]["used"])
+        self.assertEqual(result["checkins"], response["checkins"])
+        chat.assert_not_called()
+        self.assertIsNone(checkins.answer(self.c, "What did I eat at a restaurant?"))
+
+    def test_first_latest_unknown_area_and_missing_offset(self):
+        earliest = checkins.answer(self.c, "Where was my first check-in?")
+        self.assertIn("UTC (local offset unknown)", earliest["answer"])
+        self.assertIn("Unknown venue", earliest["answer"])
+        last = checkins.answer(self.c, "When was my most recent Foursquare check-in at Straße?")
+        self.assertIn("2015-04-29", last["answer"])
+        self.assertIn("2 matching", last["answer"])
+        self.assertEqual(len(last["checkins"]), 1)
+        self.assertEqual(checkins.answer(self.c, "My check-ins in Taiwan")["status"], "unknown")
+        self.assertEqual(checkins.answer(self.c, "Show checkins in 2010")["status"], "unknown")
+        self.assertEqual(len(checkins.answer(self.c, "How many times have I checked in in Japan?")["checkins"]), 2)
+        for value in ("1", "00", "13"):
+            with self.assertRaises(ValueError):
+                checkins.timeline(self.c, {"month": [value]})

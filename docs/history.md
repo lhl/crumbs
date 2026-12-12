@@ -42,7 +42,7 @@ Run `crumbs lodging` for aggregate counts. The owner's `GET /v1/lodging` shows t
 
 Times use the check-in's recorded offset. When it is missing, the page explicitly marks UTC and filters on that date. **Related photo stop** opens the evidence from a match in time and distance. Rejecting a link leaves the original check-in in this view. The header shows the last successful sync and any difference between the reported total and the last full scan.
 
-The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `year`, `offset` and optionally `venue_at` (a local observation ID) to filter. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response.
+The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `area`, `year`, `month` (01 through 12), `offset` and optionally `venue_at` (a local observation ID) to filter. An area filter requires a known venue position. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response. [Check-in questions](foursquare.md#use-check-ins-in-ask) in Ask can open the same filters.
 
 ## Ask about an area
 

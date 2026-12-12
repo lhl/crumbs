@@ -481,7 +481,14 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .removal-warning label { display: block; margin-top: 12px; }
 .removal-warning input { width: 100%; border: 1px solid #b0978f; border-radius: 8px; padding: 8px; font-size: 16px; margin: 6px 0 12px; }
 .removal-warning button { color: #fff; background: #952e20; border-color: #952e20; padding: 9px 13px; }
+.removal-warning .check-storage { background: white; color: #14523f; border-color: #95bdae; margin-top: 8px; }
 .removal-warning button:disabled { background: #735d59; border-color: #735d59; opacity: .65; cursor: default; }
+.backup-controls { margin: 8px 0 12px; padding: 12px; background: white; border-radius: 10px; }
+.backup-controls button { padding: 8px 12px; margin: 3px 5px 3px 0; }
+.backup-controls .primary { color: white; background: #14523f; border-color: #14523f; }
+#archive .backup-controls p:empty { display: none; }
+.backup-receipt { margin: 6px 0 10px; background: #e8f4ed; color: #14523f; padding: 10px; border-radius: 8px; }
+.backup-receipt code { user-select: all; }
 .archive-imports b { display: block; margin-bottom: 3px; }
 #archive code { display: block; margin-top: 4px; }
 #archive p.archive-warning { padding: 10px; border-radius: 8px; background: #fff4e7; }

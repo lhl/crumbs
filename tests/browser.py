@@ -219,16 +219,17 @@ def serve(handler):
 
 
 def withdraw_import(browser, root, web, errors):
-    from crumbs import checkins, foursquare, venue_preferences
+    from crumbs import backup, checkins, foursquare, venue_preferences
 
     store = root / "withdraw.db"
+    destination = root / "withdraw-store"
     with closing(db.connect(store)) as c:
         db.init_schema(c)
         foursquare.import_bytes(c, json.dumps([venue_record(1)]).encode())
         row, = checkins.owner_timeline(c, {})["items"]
         venue_preferences.change(c, row["id"], row["preference"]["key"], True, False)
         foursquare.import_bytes(c, json.dumps([venue_record(2, "other")]).encode())
-    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+    with patch.object(config, "DATA_DIR", destination), live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
         page = browser.new_page(viewport={"width": 390, "height": 844})
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.add_init_script(f"localStorage.crumbsApi = '{base}'")
@@ -245,6 +246,32 @@ def withdraw_import(browser, root, web, errors):
         expect(dialog).to_contain_text("Clear saved or liked venues")
         expect(dialog.locator("input")).to_have_count(0)
         page.keyboard.press("Escape")
+        preview.click()
+        dialog.get_by_text("Check storage and backups").click()
+        storage = page.locator(".archive-storage")
+        review = storage.get_by_text("Review database backup")
+        create = storage.get_by_text("Create database backup")
+        review.click()
+        expect(storage.get_by_text("Cancel")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(review).to_be_focused()
+        assert not destination.exists()
+        review.click()
+        page.route("**/v1/backups", lambda r: r.fulfill(
+            status=507, headers={"Access-Control-Allow-Origin": "*"}), times=1)
+        create.click()
+        expect(storage).to_contain_text("Insufficient space")
+        assert not destination.exists()
+        storage.get_by_role("button", name="Refresh storage").click()
+        review.click()
+        assert page.locator("#archive").evaluate("el => el.scrollWidth <= el.clientWidth")
+        create.click()
+        expect(storage).to_contain_text("Backup complete")
+        snap, = (destination / "backups").iterdir()
+        expect(storage.locator("code")).to_have_text("backups/" + snap.name)
+        storage.get_by_role("button", name="Refresh storage").click()
+        expect(storage).to_contain_text("Last web backup this server session")
+        expect(storage.locator("code")).to_have_text("backups/" + snap.name)
         preview.click()
         number = dialog.get_by_label("Type 2 to confirm the batch number")
         number.fill("02")
@@ -277,6 +304,11 @@ def withdraw_import(browser, root, web, errors):
     with closing(db.connect(store)) as c:
         assert [r[0] for r in c.execute("SELECT import_id FROM checkins")] == [1]
         assert c.execute("SELECT saved FROM current_venue_preferences").fetchone()[0] == 1
+    assert backup.verify(snap)["verified"]
+    recovered = root / "recovered"
+    backup.restore(snap, recovered)
+    with closing(db.connect(recovered / "crumbs.db")) as c:
+        assert [r[0] for r in c.execute("SELECT import_id FROM checkins ORDER BY import_id")] == [1, 2]
 
 
 def venue_choices(browser, root, web, errors):

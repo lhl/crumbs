@@ -120,6 +120,8 @@ The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` an
 
 Open **Status → Storage and backups** to estimate space for the database and the referenced analysis JPEGs on the server. The owner-only `GET /v1/storage` checks the default destination on demand and reports where the store is configured without returning paths. It identifies whether the database and backup destination share a volume.
 
+Choose **Review database backup** to see the server and space requirement. **Cancel** returns to the estimate. **Create database backup** writes a database-only snapshot and verifies it. Keep the displayed folder name for recovery. Closing the app does not stop a backup already underway. Select **Refresh storage** or reopen the section to update the space report and check the last web result from this server session.
+
 Use `crumbs storage` for the space report in the terminal, or `crumbs storage DIRECTORY` to check space on another device. These commands read the existing archive without migrating it and leave the destination untouched. A new directory uses the filesystem of its closest existing parent. Check that the intended drive is mounted first.
 
 The owner API adds `database_backup` to the space report. Check `state` and `required_free_bytes` first. To create one database snapshot, send `POST /v1/backups` with `{"scope":"database","confirmation":"CODE"}` using the single-use code from `database_backup.confirmation`. The server only writes to its configured backup directory. It checks again for twice the live database size plus 64 MiB of available space to leave room for other writes. The code is absent or null during a backup or when space is low.

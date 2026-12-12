@@ -111,7 +111,16 @@ export async function previewRemoval(id, stages) {
     if (result.blocked.length || !result.confirmation) return;
     const warning = add(body, 'section', '', 'removal-warning');
     add(warning, 'strong', 'This cannot be undone. Check your backup first.');
-    add(warning, 'p', `Archive server · ${API}`);
+    add(warning, 'p', `Archive server · ${new URL(API, location.href).origin}`);
+    const storage = add(warning, 'button', 'Check storage and backups', 'check-storage');
+    storage.onclick = () => {
+      dialog.close();
+      const section = document.querySelector('.archive-storage');
+      if (!section) return;
+      section.open = true;
+      section.querySelector('summary').focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'center' });
+    };
     const label = add(warning, 'label', `Type ${id} to confirm the batch number`);
     const input = Object.assign(add(label, 'input', ''), { inputMode: 'numeric', autocomplete: 'off' });
     const remove = add(warning, 'button', `Remove import #${id}`);

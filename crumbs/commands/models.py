@@ -1,0 +1,129 @@
+"""Model execution, evaluation and generated capability checks."""
+import json
+
+from .. import config, db, labels
+
+
+def register(add):
+    add("check-models", check_models, "exercise configured endpoints on generated images and synthetic Ask", store=False)
+    add("check-documents", check_documents, "test vision on generated travel and receipt cards", store=False)
+    add("embed", embed, "compute DINOv3 embeddings for imported photos")
+    cls = add("classify", classify, "classify photos with the configured decision model")
+    cls.add_argument("--workers", type=int, default=4)
+    labeled = add("classify-labeled", classify, "evaluate the decision model on owner-labeled photos only")
+    labeled.add_argument("--workers", type=int, default=4)
+    labeled.add_argument("--cue", choices=labels.EVIDENCE,
+                         help="send only photos with a yes or no answer to this cue instead of category labels")
+    ext = add("extract", extract, "read selected evidence photos with the configured vision model")
+    ext.add_argument("--workers", type=int, default=4)
+    desc = add("describe", describe, "caption selected photos and infer subject cues using the vision endpoint")
+    desc.add_argument("photos", metavar="ID", nargs="+", help="one or more photo IDs or 'all' for the entire store")
+    desc.add_argument("--workers", type=int, default=2)
+    docs = add("read-documents", read_documents, "send selected photos to the vision model for private document readings")
+    docs.add_argument("photos", metavar="ID", nargs="+", help="individual photo IDs only")
+    docs.add_argument("--workers", type=int, default=2)
+    add("score", score, "score model output against user labels")
+    crops = add("compare-crops", compare_crops, "call vision on labeled photos, center crops and region crops", store=False)
+    crops.add_argument("--synthetic", action="store_true", help="use only generated images without opening a store")
+    models = add("compare-models", compare_models, "compare stored decisions on shared owner labels, offline")
+    regions = add("evaluate-regions", evaluate_regions, "estimate extra extraction reads from saved boxes, offline")
+    for report in (models, regions):
+        report.add_argument("files", nargs="*", metavar="NAME=FILE", help="optional saved classification JSONL")
+
+
+def classify(conn, args):
+    from ..classify import classify_all
+
+    stats = classify_all(conn, workers=args.workers, labeled_only=args.cmd == "classify-labeled",
+                         cue=getattr(args, "cue", None))
+    print(args.cmd, stats)
+    return int(stats["failed"] > 0)
+
+
+def extract(conn, args):
+    from ..extract import extract_all
+
+    stats = extract_all(conn, workers=args.workers)
+    print("extract:", stats)
+    return int(bool(stats["failed"] or stats["unattempted"]))
+
+
+def describe(conn, args):
+    from ..descriptions import describe as caption
+
+    result = caption(conn, args.photos, args.workers)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def read_documents(conn, args):
+    from ..documents import read
+
+    try:
+        result = read(conn, args.photos, args.workers)
+    except LookupError as exc:
+        raise ValueError(str(exc)) from None
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def compare_models(conn, args):
+    from ..score import compare_models as compare
+
+    print(json.dumps(compare(conn, args.files), indent=2, ensure_ascii=False))
+
+
+def evaluate_regions(conn, args):
+    from ..region_eval import evaluate
+
+    print(json.dumps(evaluate(conn, args.files), indent=2, ensure_ascii=False))
+
+
+def score(conn, args):
+    from ..score import score_all
+
+    print(json.dumps(score_all(conn), indent=2, ensure_ascii=False))
+
+
+def embed(conn, args):
+    from ..embed import embed_all
+
+    print("embed:", embed_all(conn))
+
+
+def check_models(_conn, args):
+    from ..model_check import check
+
+    try:
+        report = check()
+    except Exception as e:
+        # A provider exception can include a URL, request or response body.
+        raise ValueError(f"Model check failed ({type(e).__name__}). Check endpoint settings and image tools.") from None
+    print(json.dumps(report, indent=2))
+    return int(not report["ready"])
+
+
+def check_documents(_conn, args):
+    from ..document_check import check as check_documents
+
+    try:
+        report = check_documents()
+    except Exception as e:
+        raise ValueError(f"Document check failed ({type(e).__name__}). Check vision settings and image tools.") from None
+    print(json.dumps(report, indent=2))
+    return int(not report["ready"])
+
+
+def compare_crops(_conn, args):
+    from contextlib import closing
+    from ..crop_eval import compare, synthetic
+
+    try:
+        if args.synthetic:
+            result = synthetic()
+        else:
+            with closing(db.connect(config.DB_PATH)) as conn:
+                db.init_schema(conn)
+                result = compare(conn)
+    except Exception as e:
+        raise ValueError(f"Crop comparison failed ({type(e).__name__}). Check vision settings and image tools.") from None
+    print(json.dumps(result, indent=2))
+    return int(result["failed"] > 0 or result["unavailable"] > 0)

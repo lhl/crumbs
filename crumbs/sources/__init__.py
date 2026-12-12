@@ -114,26 +114,6 @@ SOURCES = (
 )
 
 
-def register(sub):
-    from .files import FORMATS
-
-    sub.add_parser("sources", help="show source counts, latest imports and available readers offline")
-    preview = sub.add_parser("import-file", help="preview a structured file, or save a reviewed preview")
-    preview.add_argument("source", choices=FORMATS)
-    _file(preview)
-    preview.add_argument("--confirm", metavar="CODE", help="save this file if it still matches the preview")
-    batches = sub.add_parser("imports", help="list retained evidence and event dates by import batch")
-    batches.add_argument("source", nargs="?", choices=[s.key for s in SOURCES])
-    removal = sub.add_parser("remove-import", help="preview removal of a source batch, or apply a reviewed preview")
-    removal.add_argument("id", type=int)
-    removal.add_argument("--confirm", metavar="CODE", help="apply the matching preview for this archive and revision")
-    for source in SOURCES:
-        for cmd in source.commands:
-            parser = sub.add_parser(cmd.name, help=("ONLINE: " if cmd.online else "") + cmd.help)
-            cmd.configure(parser)
-            parser.set_defaults(reader=cmd)
-
-
 def inventory(conn):
     latest = dict(conn.execute("SELECT kind,max(imported_at) FROM source_imports GROUP BY kind"))
     return [

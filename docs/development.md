@@ -17,6 +17,12 @@ The core package includes offline geocoding, time zones, calendar support and Pi
 
 After changing dependencies, run `uv lock` and review the lockfile before committing it. Use public registry URLs only. The frontend has its own npm lockfile in `web/`.
 
+## CLI commands
+
+`crumbs/cli.py` asks each module in `crumbs/commands/` to register its subcommands together with their handlers. A handler accepts `(conn, args)`. Return an exit code for partial results or raise a `ValueError` with a safe message for a usage error. The dispatcher opens and closes the selected archive by default. A command that should leave it untouched or manage its own connections uses `store=False`.
+
+Add a source reader to `SOURCES` in `crumbs/sources/__init__.py` so its command and inventory agree. A reconstruction stage in `crumbs/pipeline.py` also gets an individual command. Add its description to `STAGE_HELP` in `crumbs/commands/stages.py`. Run `python -m pytest -q tests/test_cli.py tests/test_sources.py tests/test_pipeline.py` to check registration and dispatch.
+
 ## API contract
 
 `crumbs serve` starts FastAPI on Uvicorn with access logging, forwarded headers and the external documentation UI disabled. SQLite queries run on workers. At most four agent requests use the separate model concurrency allowance at once. The web app uses the private owner routes. Only the read routes intended for Muse appear in the generated specification. The packaged [skill](../crumbs/skills/crumbs-skill.md) is served at `/v1/skill`.

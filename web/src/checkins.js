@@ -17,6 +17,14 @@ export function earlierNames(item) {
     `Earlier record · ${p.name}${p.different_id ? ' · venue ID differs' : ''}`).join(' / ');
 }
 
+export function venueSummary(item) {
+  const n = (count, unit) => `${count.toLocaleString()} ${unit}${count === 1 ? '' : 's'}`;
+  const span = item.dates === 1 ? item.first_day : `${item.first_day} to ${item.last_day}`;
+  return [`${n(item.count, 'check-in')} on ${n(item.dates, 'date')}`, span,
+    item.utc_fallbacks ? n(item.utc_fallbacks, 'UTC fallback') : '',
+    item.linked ? `${item.linked.toLocaleString()} linked to photo stops` : 'No photo stop links'].filter(Boolean).join(' · ');
+}
+
 function directory(row, entries) {
   if (!entries?.length) return;
   for (const e of entries) {
@@ -37,7 +45,7 @@ function directory(row, entries) {
 }
 
 export function checkinBrowser({ tools, content, panel, status, read, push, esc, openTrip }) {
-  let filter = {}, offset = 0;
+  let filter = {}, offset = 0, ranking = null;
 
   async function load(restore) {
     content.replaceChildren();
@@ -61,6 +69,10 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
         <option value="same-day">Photos on date, no link</option>
         <option value="no-photos">No photos on date</option>
       </select>
+      <select aria-label="Check-in view"><option value="">Newest check-ins</option>
+        <option value="venues">Venues · most check-ins</option>
+        <option value="returns">Venues · multiple dates</option>
+      </select>
       <button>Search</button>
       <button type="button" class="clear-filters">All check-ins</button>
     </form>`;
@@ -74,15 +86,28 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       tools.prepend(trip);
     }
     const [input, area] = form.querySelectorAll('input');
-    const [year, month, evidence, photos] = form.querySelectorAll('select');
+    const [year, month, evidence, photos, view] = form.querySelectorAll('select');
     input.value = filter.q || '';
     area.value = filter.area || '';
     year.value = filter.year || '';
     month.value = filter.month || '';
     evidence.value = filter.directory || '';
     photos.value = filter.photos || '';
+    view.value = filter.view || '';
     form.querySelector('.clear-filters').hidden = !Object.keys(filter).length;
     form.querySelector('.clear-filters').onclick = () => start();
+    if (ranking) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.textContent = 'Back to venues';
+      back.onclick = () => {
+        const previous = ranking;
+        ({ filter, offset } = previous);
+        ranking = null;
+        load(previous);
+      };
+      form.append(back);
+    }
     function apply() {
       const next = filter.venue_at ? { venue_at: filter.venue_at } : {};
       if (filter.trip) next.trip = filter.trip;
@@ -92,13 +117,15 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       if (month.value) next.month = month.value;
       if (evidence.value) next.directory = evidence.value;
       if (photos.value) next.photos = photos.value;
-      return start(next);
+      if (view.value) next.view = view.value;
+      return start(next, !view.value && next.venue_at ? ranking : null);
     }
     form.onsubmit = (e) => { e.preventDefault(); apply(); };
     year.onchange = apply;
     month.onchange = apply;
     evidence.onchange = apply;
     photos.onchange = apply;
+    view.onchange = apply;
     input.onsearch = () => { if (!input.value && filter.q) apply(); };
     area.onsearch = () => { if (!area.value && filter.area) apply(); };
     const full = page.sync?.last_full;
@@ -106,8 +133,12 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     const gap = full?.reported_but_unavailable
       ? ` · Last full sync returned ${full.readable.toLocaleString()} of ${full.reported.toLocaleString()} reported` : '';
     const where = (filter.venue_at ? ' at this venue' : '') + (filter.area ? ' · approximate area' : '');
+    const groups = page.view ? ` venues · ${page.matching_checkins.toLocaleString()} matching check-ins`
+      + (page.without_venue_id ? ` · ${page.without_venue_id.toLocaleString()} omitted without venue ID` : '') : '';
     status.textContent = page.total
-      ? `Foursquare · ${offset + 1}–${offset + page.items.length} of ${page.total.toLocaleString()}${where}${sync}${gap}`
+      ? `Foursquare · ${offset + 1}–${offset + page.items.length} of ${page.total.toLocaleString()}${groups}${where}${sync}${gap}`
+      : page.view === 'returns' ? 'No matching venues on multiple dates.'
+      : page.view ? 'No matching check-ins with a venue ID.'
       : Object.keys(filter).length ? 'No check-ins matched these filters.'
         : 'No check-ins yet. Use crumbs sync-foursquare or crumbs import-foursquare.';
     const list = document.createElement('div');
@@ -116,6 +147,17 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     for (const item of page.items) {
       const row = document.createElement('div');
       row.className = 'checkin-row';
+      if (page.view) {
+        row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong>
+          <small>${esc([item.category, venueSummary(item)].filter(Boolean).join(' · '))}</small></div>
+          <button>See check-ins</button>`;
+        row.querySelector('button').onclick = () => {
+          const { view, ...matches } = filter;
+          start({ ...matches, venue_at: item.id }, { filter, offset, top: panel.scrollTop });
+        };
+        list.append(row);
+        continue;
+      }
       row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong>
         <small>${esc([item.category, localTime(item)].filter(Boolean).join(' · '))}</small>
         ${item.earlier_names?.length ? `<small>${esc(earlierNames(item))}</small>` : ''}</div>`;
@@ -142,7 +184,8 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       row.append(open);
       list.append(row);
     }
-    for (const [label, position] of [['Newer', page.previous], ['Older', page.next]]) {
+    const labels = page.view ? ['Previous venues', 'More venues'] : ['Newer', 'Older'];
+    for (const [label, position] of [[labels[0], page.previous], [labels[1], page.next]]) {
       if (position == null) continue;
       const button = document.createElement('button');
       button.textContent = label;
@@ -152,7 +195,8 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     panel.scrollTop = restore?.top || 0;
   }
 
-  function start(params = {}) {
+  function start(params = {}, previous = null) {
+    ranking = previous;
     filter = params;
     offset = 0;
     return load();

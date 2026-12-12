@@ -229,6 +229,10 @@ Ask shows up to six nights with confirmations first. Choose **See night** to rev
 
 Search also checks earlier recorded names for the same check-in. A result shows the current name and up to three earlier entries. The interface flags a differing venue ID. This documents a difference in the source records, which can happen for reasons other than a rename. Earlier names do not transfer to other visits. Repeat counts, dates, area and venue filters always use current observations.
 
+Change **Newest check-ins** to **Venues · most check-ins** to group the filtered results by Foursquare venue ID. **Venues · multiple dates** keeps only venues with matches on two or more dates and ranks by distinct dates. Counts, date ranges and photo stop links cover just the matches. The latest matching check-in supplies the name and category. Unknown offsets use UTC, marked in the row. Observations without a venue ID are omitted from both rankings. **See check-ins** opens the underlying records with the same filters. **Back to venues** restores the previous page.
+
+The owner endpoint `GET /v1/checkins` accepts `view=venues` and `view=returns` for the two rankings. `total` counts venues. `matching_checkins` includes all observations that passed the search filters, including those counted in `without_venue_id` and ones that appear on a single date. Use a row’s `id` as `venue_at` with the original search filters and omit `view` to see those observations.
+
 Use **All directory evidence** to filter on shared IDs, possible or ambiguous matches, conflicts and missing coordinates. Each row shows up to three local map entries and the distance between the venue positions. A match explains why the same place may appear under another name. It cannot establish that a photo was taken there.
 
 Times use the check-in's recorded offset. When it is missing, the page explicitly marks UTC and filters on that date. **Related photo stop** opens the evidence from a match in time and distance. Rejecting a link leaves the original check-in in this view. The header shows the last successful sync and any difference between the reported total and the last full scan.

@@ -202,6 +202,28 @@ def _trip_window(conn, key):
     return title, start, end
 
 
+def _venue_page(groups, view, offset):
+    """Group only matching observations by exact provider identity.
+
+    Input is newest first. The representative ID opens the same observations
+    without putting the provider's venue ID on the wire.
+    """
+    ranked = []
+    for records in groups.values():
+        row = records[0][0]
+        days = {stamp[:10] for _, stamp in records}
+        if view == "returns" and len(days) < 2:
+            continue
+        ranked.append({"id": row["id"], "name": row["venue_name"], "category": row["category"],
+                       "count": len(records), "dates": len(days), "first_day": min(days), "last_day": max(days),
+                       "utc_fallbacks": sum(r["offset_min"] is None or not r["displayed"] for r, _ in records),
+                       "linked": sum(r["visit_id"] is not None for r, _ in records)})
+    # Stable ties follow the most recent matching check-in (UTC, then local ID).
+    priority = ("dates", "count") if view == "returns" else ("count", "dates")
+    ranked.sort(key=lambda r: (-r[priority[0]], -r[priority[1]]))
+    return len(ranked), ranked[offset:offset + PAGE_SIZE]
+
+
 def _timeline(conn, params, first):
     """Bounded owner-only pages, including observations outside the photo timeline.
 
@@ -211,9 +233,13 @@ def _timeline(conn, params, first):
     """
     from .foursquare import coverage
 
-    if any(key not in ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip", "photos") or len(values) != 1
-           for key, values in params.items()):
+    filters = ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip", "photos", "view")
+    if any(key not in filters or len(values) != 1 for key, values in params.items()):
         raise ValueError("Invalid check-in filter")
+    view = params.get("view", ["timeline"])[0]
+    if view not in ("timeline", "venues", "returns"):
+        raise ValueError("Invalid check-in view")
+    grouped = view != "timeline"
     trip = _trip_window(conn, params["trip"][0]) if "trip" in params else None
     query = params.get("q", [""])[0].strip().casefold()
     year = params.get("year", [""])[0]
@@ -253,6 +279,8 @@ def _timeline(conn, params, first):
 
     earlier = _earlier_names(conn)
     years, venues, page = set(), Counter(), []
+    groups = defaultdict(list)
+    unidentified = 0
     total = 0
     for r in conn.execute(
             """SELECT c.id,c.venue_id,c.venue_name,c.category,c.offset_min,c.checked_utc,l.visit_id,
@@ -261,7 +289,7 @@ def _timeline(conn, params, first):
                   SELECT 1 FROM review_questions q WHERE q.visit_id=l.visit_id
                   AND json_extract(q.answer,'$.rejected_checkin')=c.id)
                WHERE c.provider='foursquare' ORDER BY """ +
-            ("c.checked_utc,c.id" if first else "c.checked_utc DESC,c.id DESC")):
+            ("c.checked_utc,c.id" if first and not grouped else "c.checked_utc DESC,c.id DESC")):
         if r["venue_id"]:
             venues[r["venue_id"]] += 1
         stamp = r["displayed"] or r["checked_utc"]
@@ -287,7 +315,12 @@ def _timeline(conn, params, first):
             old = [v for v in old if query in v["name"].casefold()]
             if not old:
                 continue
-        if offset <= total < offset + PAGE_SIZE:
+        if grouped:
+            if r["venue_id"]:
+                groups[r["venue_id"]].append((r, stamp))
+            else:
+                unidentified += 1
+        elif offset <= total < offset + PAGE_SIZE:
             page.append((r, old[:3]))
         total += 1
 
@@ -298,7 +331,11 @@ def _timeline(conn, params, first):
                         "offset_min": r["offset_min"] if r["displayed"] else None,
                         "at_venue": venues.get(r["venue_id"]), "visit_id": r["visit_id"],
                         "directory": _directory(conn, r["venue_id"]), "earlier_names": old})
-    return {"sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
+    extra = {}
+    if grouped:
+        extra = {"view": view, "matching_checkins": total, "without_venue_id": unidentified}
+        total, results = _venue_page(groups, view, offset)
+    return {**extra, "sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
             **({"trip": {"id": trip[0]["trip_id"], "key": trip[0]["key"], "name": trip[0]["name"] or "Unnamed trip"}}
                if trip else {}),
             "next": offset + PAGE_SIZE if offset + PAGE_SIZE < total else None,
@@ -354,9 +391,41 @@ def answer(conn, question):
     return lookup(conn, question[:match.start()], question[match.end():])
 
 
+def _venue_answer(out, params, page):
+    rows = page["items"][:6]
+    count = page["total"]
+    returns = page["view"] == "returns"
+    out["evidence"]["checkins"] = [row["id"] for row in rows]
+    if not count:
+        message = ("No matching venue appears on multiple dates." if returns else
+                   "No matching check-ins with a Foursquare venue ID.")
+        return {**out, "answer": message}
+    header = f"{count:,} matching Foursquare venue" + ("s" if count != 1 else "")
+    header += " · ranked by distinct dates" if returns else " · ranked by check-ins"
+    if params.get("area"):
+        header += " · approximate area"
+    if params.get("photos"):
+        header += " · " + PHOTO_FILTERS[params["photos"]]
+    if count > len(rows):
+        header += " · first six"
+    lines = []
+    for row in rows:
+        dates = (row["first_day"] if row["dates"] == 1 else f"{row['first_day']} to {row['last_day']}")
+        utc = " · includes UTC fallback" if row["utc_fallbacks"] else ""
+        lines.append(f"- {row['name'] or 'Unknown venue'} · {row['count']} check-in{'s' if row['count'] != 1 else ''}"
+                     f" on {row['dates']} date{'s' if row['dates'] != 1 else ''} · {dates}{utc}")
+    return {**out, "status": "answered", "answer": "\n".join([header, *lines]),
+            "checkin_venues": rows, "checkin_filters": params}
+
+
 def lookup(conn, prefix, tail, *, trip_key=None):
     evidence = {"visits": [], "places": [], "media": [], "checkins": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "checkins": []}
+    view = None
+    if match := re.match(r"^\s*(?:by venue|(?:at )?(?:the most(?: often)?|most often))\b", tail, re.I):
+        view, tail = "venues", tail[match.end():]
+    elif match := re.match(r"^\s*(?:at )?on (?:multiple|more than one|different) (?:days?|dates?)\b", tail, re.I):
+        view, tail = "returns", tail[match.end():]
     photo_filter = None
     for key, pattern in (
         ("same-day", r"on days with photos but (?:without|no) (?:a )?(?:stop )?links?"),
@@ -369,6 +438,8 @@ def lookup(conn, prefix, tail, *, trip_key=None):
             tail = tail[clause.end():]
             break
     params = history_filters(tail)
+    if view:
+        params["view"] = view
     if photo_filter:
         params["photos"] = photo_filter
     if trip_key is not None:
@@ -381,6 +452,8 @@ def lookup(conn, prefix, tail, *, trip_key=None):
         return {**out, "answer": str(err)}
     except ValueError:
         return {**out, "answer": "Try a shorter venue or area name and an optional year."}
+    if view:
+        return _venue_answer(out, params, page)
     count = page["total"]
     if not count:
         scope = "during the recorded trip interval" if trip_key else "in the imported history"

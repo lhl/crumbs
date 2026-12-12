@@ -125,11 +125,16 @@ crumbs ask "Check-ins on days without photos in January 2012"
 crumbs ask "Check-ins with linked photos"
 crumbs ask "Check-ins without photo links on my last trip"
 crumbs ask "Check-ins on days with photos but no link"
+crumbs ask "Where did I check in most often in Kyoto in 2025?"
+crumbs ask "Where did I check in on multiple dates on my last trip?"
+crumbs ask "Check-ins by venue on days without photos"
 ```
 
 Use a venue or category after “at”, a city, region or country after “in”, and an optional year or month and year. Text matching includes partial names, so a count can span multiple branches. The answer shows up to six recent observations or the earliest or latest match when requested. The web app can open the matching History page. Dates use the recorded offset when present, with UTC explicitly marked otherwise. Area filters use the venue coordinates and [approximate offline boundaries](history.md#ask-about-an-area).
 
 These [photo filters](history.md#check-in-history) compare the imported dates or the current stop links. A missing link can reflect uncertainty or an outstanding rebuild.
+
+“Most often” and “by venue” rank the matches by check-in count. “On multiple dates” requires at least two different dates and ranks by date count. Results use the latest matching observation per venue ID as the label and show up to six venues. **Open matching venues** opens the same filters in History. Check-in frequency alone says nothing about whether you liked a place.
 
 ### Browse check-ins during a trip
 

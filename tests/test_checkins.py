@@ -154,11 +154,13 @@ class CheckinTimelineTests(TestCase):
         reconcile.reconcile_all(self.c)
         self.assertEqual(checkins.timeline(self.c, {})["items"][0]["visit_id"], 1)
         self.assertEqual(checkins.timeline(self.c, {"photos": ["linked"]})["total"], 1)
+        self.assertEqual(checkins.timeline(self.c, {"view": ["venues"]})["items"][0]["linked"], 1)
         self.assertEqual(checkins.timeline(self.c, {"photos": ["unlinked"]})["total"], 0)
         q = self.c.execute("SELECT id FROM review_questions WHERE kind='checkin'").fetchone()[0]
         review.answer_question(self.c, q, "reject")
         self.assertIsNone(checkins.timeline(self.c, {})["items"][0]["visit_id"])
         self.assertEqual(checkins.timeline(self.c, {"photos": ["linked"]})["total"], 0)
+        self.assertEqual(checkins.timeline(self.c, {"view": ["venues"]})["items"][0]["linked"], 0)
         self.assertEqual(checkins.timeline(self.c, {"photos": ["unlinked"]})["total"], 1)
         self.assertEqual(checkins.timeline(self.c, {"photos": ["same-day"]})["total"], 1)
 
@@ -207,10 +209,60 @@ class CheckinTimelineTests(TestCase):
                 self.assertIn(checkins.PHOTO_FILTERS[value], out["answer"])
         chat.assert_not_called()
 
+    def test_venue_ranking_counts_current_records_and_distinct_dates_after_filtering(self):
+        from unittest.mock import patch
+
+        c = self.c
+        add(c, "one", venue="private-a", name="Old", when="2024-12-31 18:30:00")
+        add(c, "one", venue="private-a", name="First", when="2024-12-31 18:30:00")
+        add(c, "two", venue="private-a", name="Common", when="2025-01-01 18:00:00")
+        for i in range(3):
+            add(c, f"other{i}", venue="private-b", name="Common", when=f"2025-01-02 01:00:0{i}")
+        with c:
+            foursquare._store(c, [foursquare._record({"id": "missing", "createdAt": 0}),
+                                   foursquare._record({"id": "utc", "createdAt": 0,
+                                                       "venue": {"id": "private-c"}})], 1)
+        q = {"view": ["venues"]}
+        page = checkins.timeline(c, q)
+        self.assertNotIn("private-", str(page))
+        self.assertEqual((page["matching_checkins"], page["without_venue_id"], page["total"]), (7, 1, 3))
+        most, repeat, utc = page["items"]
+        self.assertEqual((most["count"], most["dates"], most["name"]), (3, 1, "Common"))
+        self.assertEqual((repeat["count"], repeat["dates"], repeat["name"]), (2, 2, "Common"))
+        self.assertEqual((repeat["first_day"], repeat["last_day"]), ("2025-01-01", "2025-01-02"))
+        self.assertEqual((utc["utc_fallbacks"], utc["first_day"]), (1, "1970-01-01"))
+        self.assertEqual(checkins.timeline(c, {"view": ["returns"]})["items"], [repeat])
+        self.assertEqual(checkins.timeline(c, {"view": ["returns"], "q": ["Common"]})["total"], 0)
+        self.assertEqual(checkins.timeline(c, {**q, "q": ["Old"]})["items"][0]["name"], "First")
+        self.assertEqual(checkins.timeline(c, {"venue_at": [str(repeat["id"])]})["total"], 2)
+        with patch.object(checkins, "PAGE_SIZE", 1):
+            page = checkins.timeline(c, {**q, "offset": ["1"]})
+            self.assertEqual((page["previous"], page["next"], page["items"]), (0, 2, [repeat]))
+
+    def test_local_most_visited_question_ranks_within_scope_and_keeps_unknown(self):
+        from unittest.mock import Mock
+        from crumbs import agent
+
+        add(self.c, "old", when="2012-01-01 09:00:00")
+        add(self.c, "later", when="2012-01-03 09:00:00")
+        add(self.c, "another", venue="b", when="2012-01-04 09:00:00")
+        chat = Mock(side_effect=AssertionError("must stay local"))
+        out = agent.run_agent(self.c, "Where did I check in most often in Kyoto in 2012?", chat=chat)
+        self.assertEqual(out["checkin_filters"], {"view": "venues", "area": "Kyoto", "year": "2012"})
+        self.assertEqual(out["evidence"]["checkins"], [2, 3])
+        self.assertIn("2 check-ins on 2 dates", out["answer"])
+        out = agent.run_agent(self.c, "Check-ins by venue on days without photos", chat=chat)
+        self.assertEqual(out["checkin_filters"], {"view": "venues", "photos": "no-photos"})
+        out = agent.run_agent(self.c, "Where did I check in on multiple dates?", chat=chat)
+        self.assertEqual(out["checkin_filters"], {"view": "returns"})
+        self.assertEqual(out["evidence"]["checkins"], [2])
+        self.assertEqual(checkins.answer(self.c, "Check-ins on multiple days in 2020")["status"], "unknown")
+        chat.assert_not_called()
+
     def test_validates_filters(self):
         for bad in ({"year": ["20"]}, {"q": ["x" * 201]}, {"offset": ["-2"]}, {"year": ["2019", "2021"]},
                     {"venue_at": ["0"]}, {"provider": ["other"]}, {"photos": ["unknown"]},
-                    {"photos": ["linked", "unlinked"]}):
+                    {"photos": ["linked", "unlinked"]}, {"view": ["bad"]}, {"view": ["venues", "returns"]}):
             with self.assertRaises(ValueError):
                 checkins.timeline(self.c, bad)
 

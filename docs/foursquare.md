@@ -177,6 +177,8 @@ Open [History → Check-ins](history.md#check-in-history) for a searchable timel
 
 Open **History → Check-ins** and switch **Newest check-ins** to **Check-in stops** to browse possible stops and their individual source times. **How stops are counted** shows exclusions for your current filters.
 
+Ask “My earliest check-in stop”, “Check-in stops with GPS support in 2025”, “Check-in stops with multiple check-ins” or “Check-ins by stop during my latest trip”. Use **Open check-in stops** to inspect all matches in History, newest first. The owner lookup stays local even with the Shisa profile and `--agent`. It returns the matching count and up to six groups, or one group for first or latest. The evidence includes each displayed check-in ID.
+
 Run `crumbs checkin-stops` for a count of possible stops supported by Foursquare check-ins. It reads the current versions and the stored photo stops and GPS dwells. Refresh photo links and dwells first with `crumbs run --no-inference` if those stages are pending.
 
 - Exclude observations linked to photo stops. Set aside any other check-in within 150 m and 30 minutes of a timed, located photo stop, including ambiguous or rejected links. This avoids counting those overlaps a second time. An incomplete venue ID, name or position also keeps the check-in out of the stop count. All records remain in the timeline.

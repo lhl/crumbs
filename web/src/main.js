@@ -9,7 +9,7 @@ import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
 import { createCueReview } from './cues.js';
-import { earlierNames, localTime, venueSummary } from './checkins.js';
+import { earlierNames, localTime, stopObservations, venueSummary } from './checkins.js';
 import { drawPlans } from './itinerary.js';
 import { drawStayPlan } from './stay-plans.js';
 import { clockEvidence, utcOffset } from './photo-clock.js';
@@ -614,9 +614,22 @@ async function runAsk() {
         ${items.map(item => `<div class="ask-checkin"><b>${esc(item.name || 'Unknown venue')}</b>
           ${item.earlier_names?.length ? `<div class="muted">${esc(earlierNames(item))}</div>` : ''}
           <div class="muted">${esc(d.checkin_venues ? venueSummary(item) : localTime(item))}</div></div>`).join('')}`;
+      if (d.checkin_stops) {
+        box.append(Object.assign(document.createElement('small'), {
+          textContent: 'Recorded check-in times only. Visit duration is unknown.',
+        }));
+        for (const item of d.checkin_stops) {
+          const row = document.createElement('div');
+          row.className = 'ask-checkin';
+          row.append(Object.assign(document.createElement('strong'), { textContent: item.name }));
+          stopObservations(row, item);
+          box.append(row);
+        }
+      }
       if (d.checkin_filters) {
         const more = document.createElement('button');
-        more.textContent = d.checkin_venues ? 'Open matching venues' : 'Open matching check-ins';
+        more.textContent = d.checkin_stops ? 'Open check-in stops'
+          : d.checkin_venues ? 'Open matching venues' : 'Open matching check-ins';
         more.onclick = () => archive.openCheckins(d.checkin_filters);
         box.append(more);
       }

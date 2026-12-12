@@ -1,9 +1,9 @@
 """Evidence groups must never create more source records or circular matches."""
 import json
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from crumbs import checkins, foursquare, reconcile, review
+from crumbs import agent, ask, checkins, foursquare, reconcile, review
 from test_checkins import add, fixture
 from test_foursquare import checkin
 
@@ -122,3 +122,28 @@ class StandaloneTests(TestCase):
                        {"support": ["unknown"], "view": ["stops"]}):
             with self.assertRaises(ValueError):
                 checkins.timeline(self.c, params)
+
+    def test_private_questions_cite_each_observation_and_keep_filters(self):
+        self.put(record(1, 0, name="New Cafe"), record(2, 1), record(3, 3601, offset=None))
+        chat = Mock(side_effect=AssertionError("unexpected model request"))
+        text = "My check-in stops with multiple check-ins on days without photos in January 2025"
+        result = agent.run_agent(self.c, text, chat=chat)
+        self.assertFalse(result["agent"]["used"])
+        self.assertEqual(result["checkin_filters"], {"view": "stops", "support": "repeated",
+                                                    "photos": "no-photos", "month": "01", "year": "2025"})
+        self.assertEqual(result["evidence"]["checkins"], [1, 2])
+        self.assertNotIn("omit-", str(result))
+        self.assertNotIn("preference", str(result))
+        self.assertIn("New Cafe", result["answer"])
+        self.assertIn("05:45:01 UTC+05:45", result["answer"])
+        self.assertIn("duration is unknown", result["answer"])
+        item, = result["checkin_stops"]
+        self.assertEqual([r["id"] for r in item["observations"]], result["evidence"]["checkins"])
+        self.assertEqual(ask.ask(self.c, "My earliest check-in stop")["evidence"]["checkins"], [1, 2])
+        last = ask.ask(self.c, "My latest check-in stop")
+        self.assertEqual(last["evidence"]["checkins"], [3])
+        self.assertIn("local offset unknown", last["answer"])
+        self.assertEqual(ask.ask(self.c, "Check-ins by stop at Tea")["evidence"]["checkins"], [3, 2])
+        self.assertEqual(ask.ask(self.c, "Check-in stops with GPS support")["status"], "unknown")
+        self.assertEqual(agent.run_agent(self.c, text, chat=chat, owner=False)["answer"], "Owner access required.")
+        chat.assert_not_called()

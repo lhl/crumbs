@@ -109,3 +109,37 @@ def page(conn, rows, selected, offset, limit, *, first=False, support=""):
                                  "nearest_dwell_m": min(distances, default=None)})
         items.append((members[-1], observations))
     return counts, len(groups), items
+
+
+def answer(out, params, report, first, last):
+    """Cite all observations in the shown groups, including the supporting instants."""
+    count = report["total"]
+    if not count:
+        return {**out, "answer": "No matching check-in stops outside the photo matches."}
+    groups = report["items"][:1 if first or last else 6]
+    title = f"{count:,} possible check-in stop{'s' if count != 1 else ''} without a photo match"
+    if params.get("support") == "gps":
+        title += " · nearby GPS dwell"
+    elif params.get("support") == "repeated":
+        title += " · multiple check-ins"
+    if params.get("area"):
+        title += " · approximate area"
+    if params.get("photos"):
+        title += " · " + checkins.PHOTO_FILTERS[params["photos"]]
+    if first or last or count > len(groups):
+        title += " · " + ("earliest" if first else "latest" if last else "newest six")
+    lines = [title, "Recorded check-in times only. Visit duration is unknown."]
+    for group in groups:
+        lines.append("- " + group["name"])
+        for item in group["observations"]:
+            out["evidence"]["checkins"].append(item["id"])
+            text = checkins.display_time(item, seconds=True)
+            if item["name"] != group["name"]:
+                text += " · " + item["name"]
+            if names := item["earlier_names"]:
+                text += " · earlier record " + ", ".join(row["name"] for row in names)
+            if item["dwells"]:
+                text += f" · nearest GPS dwell center {item['nearest_dwell_m']:g} m away"
+            lines.append("  " + text)
+    return {**out, "status": "answered", "answer": "\n".join(lines),
+            "checkin_stops": groups, "checkin_filters": params}

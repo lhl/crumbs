@@ -61,7 +61,7 @@ function stopSummary(list, counts, filter, start) {
   list.append(box);
 }
 
-function observations(box, item) {
+export function stopObservations(box, item) {
   const rows = item.observations;
   const caption = document.createElement('small');
   caption.textContent = [item.category, `${rows.length.toLocaleString()} check-in${rows.length === 1 ? '' : 's'}`]
@@ -331,7 +331,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
         continue;
       }
       row.innerHTML = `<div><strong>${esc(item.name || 'Unknown venue')}</strong></div>`;
-      if (stops) observations(row.firstElementChild, item);
+      if (stops) stopObservations(row.firstElementChild, item);
       else {
         for (const text of [[item.category, localTime(item)].filter(Boolean).join(' · '), earlierNames(item)]) {
           if (text) row.firstElementChild.append(Object.assign(document.createElement('small'), { textContent: text }));

@@ -416,12 +416,13 @@ def history_filters(tail):
     return params
 
 
-def _stamp(row):
+def display_time(row, *, seconds=False):
+    when = row["time"][:19 if seconds else 16]
     offset = row["offset_min"]
     if offset is None:
-        return row["time"][:16] + " UTC (local offset unknown)"
+        return when + " UTC (local offset unknown)"
     sign = "-" if offset < 0 else "+"
-    return f"{row['time'][:16]} UTC{sign}{abs(offset) // 60:02d}:{abs(offset) % 60:02d}"
+    return f"{when} UTC{sign}{abs(offset) // 60:02d}:{abs(offset) % 60:02d}"
 
 
 def answer(conn, question):
@@ -469,10 +470,18 @@ def lookup(conn, prefix, tail, *, trip_key=None, preference=None):
     evidence = {"visits": [], "places": [], "media": [], "checkins": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "checkins": []}
     view = "venues" if preference else None
+    support = None
     if match := re.match(r"^\s*(?:by venue|(?:at )?(?:the most(?: often)?|most often))\b", tail, re.I):
         view, tail = "venues", tail[match.end():]
     elif match := re.match(r"^\s*(?:at )?on (?:multiple|more than one|different) (?:days?|dates?)\b", tail, re.I):
         view, tail = "returns", tail[match.end():]
+    elif not preference:
+        if match := re.match(r"^\s*(?:by stop|stops?)\b", tail, re.I):
+            view, tail = "stops", tail[match.end():]
+        if match := re.match(r"^\s*with GPS (?:support|dwells?)\b", tail, re.I):
+            view, support, tail = "stops", "gps", tail[match.end():]
+        elif match := re.match(r"^\s*with (?:multiple|repeated) check[ -]?ins\b", tail, re.I):
+            view, support, tail = "stops", "repeated", tail[match.end():]
     photo_filter = None
     for key, pattern in (
         ("same-day", r"on days with photos but (?:without|no) (?:a )?(?:stop )?links?"),
@@ -487,6 +496,8 @@ def lookup(conn, prefix, tail, *, trip_key=None, preference=None):
     params = history_filters(tail)
     if view:
         params["view"] = view
+    if support:
+        params["support"] = support
     if preference:
         params["preference"] = preference
     if photo_filter:
@@ -501,6 +512,10 @@ def lookup(conn, prefix, tail, *, trip_key=None, preference=None):
         return {**out, "answer": str(err)}
     except ValueError:
         return {**out, "answer": "Try a shorter venue or area name and an optional year."}
+    if view == "stops":
+        from . import checkin_stops
+
+        return checkin_stops.answer(out, params, page, first, last)
     if view:
         return _venue_answer(out, params, page)
     count = page["total"]
@@ -521,6 +536,6 @@ def lookup(conn, prefix, tail, *, trip_key=None, preference=None):
         name = item["name"] or "Unknown venue"
         if earlier := item["earlier_names"]:
             name += " · earlier record " + ", ".join(v["name"] for v in earlier)
-        lines.append(f"- {_stamp(item)} · {name}")
+        lines.append(f"- {display_time(item)} · {name}")
     return {**out, "status": "answered", "answer": "\n".join([header, *lines]),
             "checkins": items, "checkin_filters": params}

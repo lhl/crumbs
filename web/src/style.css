@@ -357,6 +357,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   #history .checkin-search select, #history .checkin-search button { padding: 8px 11px; }
 }
 .ask-checkin, .ask-night { margin: 8px 0; overflow-wrap: anywhere; }
+.ask-checkin small { display: block; color: #52665d; line-height: 1.5; }
 #ask-answer :is(.plan,.stay-plan), .ask-trip { margin-top: 8px; padding: 9px; border: 1px solid #ddd; border-radius: 8px; overflow-wrap: anywhere; }
 .ask-trip button { margin-top: 6px; display: block; }
 #ask-answer .plan small { display: block; color: #556; font-size: 12px; }

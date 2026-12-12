@@ -11,6 +11,18 @@ from test_lodging import add_night
 
 
 class TripQuestions(TestCase):
+    def test_checkin_stops_are_limited_to_trip_evidence(self):
+        with self.c:
+            self.c.execute("UPDATE trips SET started_utc='2025-11-24 02:00:00',ended_utc='2025-11-25 04:00:00'")
+        add(self.c, key="outsider", when="2025-11-24 01:59:59", name="Tea", lat=36)
+        add(self.c, key="first", when="2025-11-24 02:00:00", name="Tea", lat=36)
+        add(self.c, key="second", when="2025-11-24 02:01:05", name="Tea", lat=36)
+        result = ask.ask(self.c, "Check-in stops with multiple check-ins at Tea during my latest trip")
+        self.assertEqual(result["evidence"]["trips"], [5])
+        self.assertEqual(result["checkin_filters"]["trip"], trip_names.titles(self.c)[5]["key"])
+        self.assertEqual(len(result["evidence"]["checkins"]), 2)
+        self.assertNotIn("10:59:59", result["answer"])
+
     def test_shortlist_uses_current_venue_choices_within_one_trip(self):
         from crumbs import venue_preferences
 

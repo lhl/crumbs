@@ -76,6 +76,7 @@ class Label(BaseModel):
     revision: int = Field(ge=0)
     category: str
     evidence: list[str] = Field(default_factory=list, max_length=64)
+    evidence_complete: bool = False
     dishes: list[str] = Field(default_factory=list, max_length=64)
     place: str = ""
     visible_name: str | None = None

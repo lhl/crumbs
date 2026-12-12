@@ -48,6 +48,8 @@ export function createLabeler() {
         <form>
           <fieldset class="label-choices"><legend>Category</legend></fieldset>
           <fieldset class="label-choices"><legend>Visible evidence</legend></fieldset>
+          <label><input type="checkbox" name="evidence_complete"> I checked all visible evidence options
+            <span class="muted">Only check this if every unselected option is absent.</span></label>
           <label>Other evidence <span class="muted">One per line</span><textarea rows="1" name="extra"></textarea></label>
           <label>Dishes <span class="muted">One per line</span><textarea rows="2" name="dishes"></textarea></label>
           <label>Place, if known<input name="place" maxlength="250"></label>
@@ -65,6 +67,7 @@ export function createLabeler() {
       setImg(img, item.media_id, 'large');
       choices(form.querySelectorAll('fieldset')[0], 'category', data.categories, [item.category], 'radio');
       choices(form.querySelectorAll('fieldset')[1], 'evidence', data.evidence, item.evidence, 'checkbox');
+      form.elements.evidence_complete.checked = item.evidence_complete;
       form.elements.extra.value = item.evidence.filter(x => !data.evidence.includes(x)).join('\n');
       form.elements.dishes.value = item.dishes.join('\n');
       form.elements.place.value = item.place;
@@ -82,6 +85,7 @@ export function createLabeler() {
         const fields = new FormData(form);
         const lines = (key) => fields.get(key).split('\n').map(s => s.trim()).filter(Boolean);
         const body = { category: fields.get('category'), revision: item.revision, sample,
+          evidence_complete: fields.has('evidence_complete'),
           evidence: [...fields.getAll('evidence'), ...lines('extra')], dishes: lines('dishes'), place: fields.get('place'),
           visible_name: absent.checked ? '' : visible.value.trim() || null };
         try {

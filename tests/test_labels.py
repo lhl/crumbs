@@ -18,7 +18,7 @@ class LabelTests(TestCase):
             c.execute("UPDATE classifications SET labels_json='{}' WHERE media_id=3")
         item = labels.form(c, None)["item"]
         self.assertEqual(item, {"media_id": 3, "revision": 0, "category": None, "dishes": [],
-                                "evidence": [], "place": "", "visible_name": None})
+                                "evidence": [], "place": "", "visible_name": None, "evidence_complete": False})
         self.assertEqual(labels.form(c, None, 3)["item"]["media_id"], 1)
         self.assertIsNone(labels.form(c, None, 2)["item"])
         with self.assertRaises(LookupError):
@@ -66,6 +66,48 @@ class LabelTests(TestCase):
         for invalid in ("?", "  ", 1, ["name"]):
             with self.assertRaises(ValueError):
                 labels.save(self.c, 1, {**labels.read(self.c, 1), "visible_name": invalid})
+
+    def test_partial_evidence_never_supplies_unmarked_negatives(self):
+        c = self.c
+        with c:
+            c.execute("""UPDATE classifications SET labels_json='{"category":"food","evidence_types":["dish","menu"],
+                         "evidence_probs":{"dish":0.9,"menu":0.7}}'""")
+        labels.save(c, 1, {"revision": 0, "category": "food", "evidence": ["dish"]}, method="sample")
+        first = score.score_all(c)["evidence"]
+        self.assertEqual((first["positives"], first["found"], first["complete_media"]), (1, 1, 0))
+        self.assertIsNone(first["precision"])
+        self.assertNotIn("probability", first["per_label"]["dish"])
+        self.assertNotIn("menu", first["per_label"])
+        saved = labels.save(c, 2, {"revision": 0, "category": "food", "evidence": ["dish", "sign"],
+                                   "evidence_complete": True}, method="viewer")
+        empty = labels.save(c, 3, {"revision": 0, "category": "other", "evidence_complete": True}, method="sample")
+        self.assertTrue(empty["evidence_complete"])
+        measured = score.score_all(c)
+        report = measured["evidence"]
+        self.assertEqual((report["labeled_media"], report["complete_media"]), (3, 2))
+        self.assertEqual((report["found"], report["positives"]), (2, 3))
+        self.assertEqual((report["precision"], report["recall"]), (.25, .667))
+        self.assertEqual(report["per_label"]["dish"]["probability"]["brier"], .41)
+        self.assertEqual(report["per_label"]["menu"]["probability"]["brier"], .49)
+        self.assertEqual(measured["by_method"]["viewer"]["evidence"]["precision"], .5)
+        self.assertEqual(measured["by_method"]["sample"]["evidence"]["precision"], 0)
+        labels.save(c, 2, {**saved, "evidence_complete": False}, method="viewer")
+        self.assertFalse(labels.read(c, 2)["evidence_complete"])
+        self.assertEqual(score.score_all(c)["evidence"]["complete_media"], 1)
+        self.assertNotIn("evidence_reviewed", score.latest_labels(c)[2])
+        with self.assertRaises(ValueError):
+            labels.save(c, 3, {**empty, "evidence_complete": 1})
+
+    def test_missing_evidence_is_counted_separately(self):
+        c = self.c
+        with c:
+            c.execute("DELETE FROM classifications WHERE media_id=1")
+        labels.save(c, 1, {"revision": 0, "category": "other", "evidence": ["menu"], "evidence_complete": True})
+        result = score.score_all(c)["evidence"]
+        self.assertIsNone(result["precision"])
+        self.assertEqual(result["recall"], 0)
+        self.assertEqual(result["missing_on_positive"], 1)
+        self.assertFalse(any(result["reviewed_confusion"].values()))
 
     def test_missing_reads_get_no_abstention_credit(self):
         readings = score.name_readings({1: "", 2: "", 3: "ＮＡＭＥ"}, {1: {}, 3: {"visible_text": "name"}})

@@ -82,6 +82,8 @@ PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="wi
     <div><h3>Category · keys 1-5</h3><div class="stack" id="cats"></div></div>
     <div><h3>Evidence · letter keys</h3><div class="stack" id="evs"></div></div>
    </div>
+   <label><input type="checkbox" id="ev-complete" style="width:auto"> I checked all standard evidence options.
+     Every unselected option is absent.</label>
    <label>New evidence labels (comma-separated)<input id="evnew" placeholder="e.g. pet, screenshot, ticket"></label>
    <label>Dishes (comma-separated, if any)<input id="dishes" placeholder="e.g. grilled fish set, tonkotsu ramen"></label>
    <label>Place name (if you know it)<input id="place" placeholder="e.g. Yudofu Sagana"></label>
@@ -118,6 +120,7 @@ function show(d) {
     document.getElementById('suggest').textContent = ''; document.getElementById('meta').textContent = 'Queue empty. Done!'; document.getElementById('photo').removeAttribute('src'); return; }
   chosen = cur.user_category ? modelCategory(cur.user_category) : modelCategory(cur.category);
   evSel = new Set(cur.user_category ? (cur.user_evidence || []) : (cur.evidence_types || []));
+  document.getElementById('ev-complete').checked = !!cur.evidence_complete;
   document.getElementById('photo').src = '/img/' + cur.media_id + '.jpg';
   document.getElementById('meta').textContent = `#${cur.media_id} · ${cur.captured_at || 'no time'}` + (cur.user_category ? ` · your label: ${cur.user_category} (saving adds a revision)` : '');
   document.getElementById('suggest').textContent =
@@ -188,6 +191,7 @@ function save() {
     const extra = document.getElementById('evnew').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
     const body = { media_id: cur.media_id, revision: cur.revision, category: chosen,
       evidence: [...new Set([...evSel, ...extra])],
+      evidence_complete: document.getElementById('ev-complete').checked,
       dishes: document.getElementById('dishes').value.split(',').map(s=>s.trim()).filter(Boolean),
       place: document.getElementById('place').value.trim(),
       visible_name: document.getElementById('no-name').checked ? '' : document.getElementById('visible-name').value.trim() || null };
@@ -267,6 +271,7 @@ def _build_item(conn, row):
     r["location"] = geolocate(conn, r["gps_lat"], r["gps_lon"]) if r["gps_lat"] is not None else None
     user = labels.read(conn, r["media_id"])
     r.update(revision=user["revision"], user_category=user["category"], user_evidence=user["evidence"],
+             evidence_complete=user["evidence_complete"],
              user_dishes=user["dishes"], user_place=user["place"], user_visible_name=user["visible_name"])
     del r["gps_lat"], r["gps_lon"]
     return r

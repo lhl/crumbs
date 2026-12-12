@@ -126,6 +126,16 @@ The [web app](../web/README.md) offers **Review places → Label photos**. This 
 
 `crumbs score` breaks down category results by the latest pass on each image, including decided-only accuracy and counts for each reported confidence level. A missing confidence is unspecified. The buckets measure agreement and do not assign probabilities. `crumbs compare-models` includes a separate sample score per model when available. Skips, earlier viewing and excluding previously labeled photos can still bias the sample. A later viewer edit moves that example to the viewer group.
 
+### Score visible evidence
+
+Select the visible evidence you can verify. Leave **I checked all visible evidence options** unchecked for a partial review. To mark the unselected standard options absent, review the entire list and check the box. You can do this with no options selected. Both labelers store a new revision. The API field `evidence_complete` defaults to false. Each complete revision records the vocabulary reviewed at that time.
+
+`crumbs score` measures evidence overall and by collection method. Custom labels stay in the archive. The score covers the standard options.
+
+- Recall counts hits among all explicitly marked positives, including partial reviews. A missing read cannot earn a hit.
+- Precision and the confusion counts use only reviewed options with a model decision. An unmarked option in a partial review is unknown. Historical reviews lack an explicit completeness marker, so they contribute no negatives.
+- Where numeric evidence probabilities exist, the report gives a per-option Brier score and reliability bins on reviewed options. A hard decision alone supplies no probability. `reviewed` counts individual option judgments, while `complete_media` counts photos.
+
 ### Run a decision comparison
 
 `crumbs classify-labeled` **calls the configured decision model** for every photo with an owner category label and no comparison read for that checkpoint. This includes assisted and historical labels. With a hosted endpoint, the corresponding image pixels leave the machine. Run it only on a store whose labeled photos you want to send. For example, in a separate Shisa store containing approved test images and labels, use `crumbs-shisa classify-labeled` and then `crumbs-shisa compare-models`.

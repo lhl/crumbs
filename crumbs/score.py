@@ -18,7 +18,7 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import probabilities
+from . import labels as owner_labels, probabilities
 
 
 def latest_labels(conn) -> dict:
@@ -32,6 +32,7 @@ def latest_labels(conn) -> dict:
             entry["category"] = [value]
             entry.pop("dish", None)  # a re-label starts a fresh pass:
             entry.pop("evidence", None)  # earlier sets do not leak into it
+            entry.pop("evidence_reviewed", None)
             entry.pop("place", None)
             entry.pop("visible_name", None)
         else:
@@ -103,6 +104,47 @@ def _category(truth, predictions):
     }
 
 
+def evidence_scores(by_media, predictions):
+    """Recall uses all marked positives. Precision requires an explicit review of absences."""
+    counts = defaultdict(Counter)
+    raw = defaultdict(list)
+    labeled = complete = 0
+    for mid, labels in by_media.items():
+        positive = set(labels.get("evidence", [])) & set(owner_labels.EVIDENCE)
+        reviewed = set(json.loads(labels["evidence_reviewed"][-1])) if labels.get("evidence_reviewed") else set()
+        if not (positive or reviewed):
+            continue
+        labeled += 1
+        complete += int(set(owner_labels.EVIDENCE) <= reviewed)
+        prediction = predictions.get(mid, {})
+        selected = prediction.get("evidence_types")
+        scores = prediction.get("evidence_probs") or {}
+        for key in owner_labels.EVIDENCE:
+            actual = key in positive
+            matched = isinstance(selected, list) and key in selected
+            if actual:
+                counts[key]["positive"] += 1
+                counts[key]["hit"] += int(matched)
+                counts[key]["missing"] += int(selected is None)
+            if key in reviewed:
+                counts[key]["reviewed"] += 1
+                if isinstance(selected, list):
+                    counts[key][("tp" if actual else "fp") if matched else ("fn" if actual else "tn")] += 1
+                if key in scores and type(scores[key]) in (int, float) and 0 <= scores[key] <= 1:
+                    raw[key].append((scores[key], int(actual)))
+
+    def summarize(c):
+        return {"positives": c["positive"], "found": c["hit"], "missing_on_positive": c["missing"],
+                "recall": _ratio(c["hit"], c["positive"]),
+                "reviewed": c["reviewed"], "precision": _ratio(c["tp"], c["tp"] + c["fp"]),
+                "reviewed_confusion": {k: c[k] for k in ("tp", "fn", "fp", "tn")}}
+
+    total = sum(counts.values(), Counter())
+    per_label = {key: summarize(c) | ({"probability": probabilities.binary(raw[key], c["reviewed"])}
+                                   if raw[key] else {}) for key, c in sorted(counts.items())}
+    return {"labeled_media": labeled, "complete_media": complete, **summarize(total), "per_label": per_label}
+
+
 def score_all(conn) -> dict:
     by_media = latest_labels(conn)
     cat_labels = {m: v["category"][0] for m, v in by_media.items() if "category" in v}
@@ -115,12 +157,14 @@ def score_all(conn) -> dict:
         return report
 
     methods = _methods(conn)
-    predicted, confidence = {}, {}
-    for mid, category, level in conn.execute(
-        "SELECT media_id,json_extract(labels_json,'$.category'),json_extract(labels_json,'$.confidence') "
-        "FROM current_classification WHERE media_id IN (SELECT media_id FROM labels WHERE source='user')"
+    predicted, confidence, decisions = {}, {}, {}
+    for mid, raw in conn.execute(
+        "SELECT media_id,labels_json FROM current_classification "
+        "WHERE media_id IN (SELECT media_id FROM labels WHERE source='user')"
     ):
-        predicted[mid] = category
+        decisions[mid] = data = json.loads(raw)
+        predicted[mid] = data.get("category")
+        level = data.get("confidence")
         confidence[mid] = level if level in ("high", "medium", "low") else "unspecified"
     report["category"] = _category(cat_labels, predicted)
     visible = {m: v["visible_name"][-1] for m, v in by_media.items() if "visible_name" in v}
@@ -141,32 +185,8 @@ def score_all(conn) -> dict:
         report["by_method"][method]["visible_names"] = name_readings(
             {mid: name for mid, name in visible.items() if mid in truth}, readings)
 
-    ev_truth = {m: {x.lower() for x in v["evidence"]} for m, v in by_media.items() if "evidence" in v}
-    if ev_truth:
-        per_label: dict[str, Counter] = {}
-        for media_id, truths in ev_truth.items():
-            row = conn.execute(
-                "SELECT labels_json FROM current_classification WHERE media_id = ?",
-                (media_id,),
-            ).fetchone()
-            got = set(json.loads(row[0]).get("evidence_types", [])) if row else set()
-            for lab in truths | got:
-                c = per_label.setdefault(lab, Counter())
-                if lab in truths and lab in got:
-                    c["tp"] += 1
-                elif lab in truths:
-                    c["fn"] += 1
-                else:
-                    c["fp"] += 1
-        tp = sum(c["tp"] for c in per_label.values())
-        fp = sum(c["fp"] for c in per_label.values())
-        fn = sum(c["fn"] for c in per_label.values())
-        report["evidence"] = {
-            "labeled_media": len(ev_truth),
-            "precision": round(tp / (tp + fp), 3) if tp + fp else None,
-            "recall": round(tp / (tp + fn), 3) if tp + fn else None,
-            "per_label": {k: dict(v) for k, v in sorted(per_label.items())},
-        }
+        report["by_method"][method]["evidence"] = evidence_scores({m: by_media[m] for m in truth}, decisions)
+    report["evidence"] = evidence_scores(by_media, decisions)
 
     dish_truth = {m: [x.lower() for x in v["dish"]] for m, v in by_media.items() if "dish" in v}
     if dish_truth:

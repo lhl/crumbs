@@ -1,4 +1,5 @@
 """Owner photo annotations. Each append-only pass begins with a category."""
+import json
 
 CATEGORIES = ("sightseeing", "trip", "personal", "food", "other")
 EVIDENCE = ("dish", "menu", "receipt", "sign", "storefront", "interior", "lodging",
@@ -13,14 +14,16 @@ def read(conn, mid: int) -> dict:
     if not conn.execute("SELECT 1 FROM media_items WHERE id=?", (mid,)).fetchone():
         raise LookupError("no such photo")
     result = {"media_id": mid, "revision": 0, "category": None, "evidence": [], "dishes": [], "place": "",
-              "visible_name": None}
+              "visible_name": None, "evidence_complete": False}
     for row_id, field, value in conn.execute(
         """SELECT id, field, value FROM labels WHERE media_id=? AND source='user'
-           AND field IN ('category','evidence','dish','place','visible_name') ORDER BY id""", (mid,)
+           AND field IN ('category','evidence','evidence_reviewed','dish','place','visible_name') ORDER BY id""", (mid,)
     ):
         result["revision"] = row_id
         if field == "category":
-            result.update(category=value, evidence=[], dishes=[], place="", visible_name=None)
+            result.update(category=value, evidence=[], dishes=[], place="", visible_name=None, evidence_complete=False)
+        elif field == "evidence_reviewed":
+            result["evidence_complete"] = set(EVIDENCE) <= set(json.loads(value))
         elif field in ("place", "visible_name"):
             result[field] = value
         else:
@@ -76,6 +79,11 @@ def save(conn, mid: int, data: dict, *, method: str = "assisted") -> dict:
         raise ValueError("invalid collection method")
     fields = [("category", data["category"])]
     fields.extend(("evidence", v) for v in _values(data, "evidence"))
+    if type(data.get("evidence_complete", False)) is not bool:
+        raise ValueError("invalid evidence review")
+    if data.get("evidence_complete"):
+        # A later expansion of the vocabulary must not invent new negatives.
+        fields.append(("evidence_reviewed", json.dumps(EVIDENCE)))
     fields.extend(("dish", v) for v in _values(data, "dishes"))
     if place := _text(data.get("place", "")):
         fields.append(("place", place))

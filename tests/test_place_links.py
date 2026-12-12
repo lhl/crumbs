@@ -43,3 +43,69 @@ class OverlapTests(TestCase):
             self.assertEqual(groups["with_shared_id"]["top1_agreement"], 0)
             self.assertEqual(groups["without_shared_id"]["with_candidates"], 0)
             self.assertEqual(groups["without_shared_id"]["references"], 1)
+
+
+class IdentityTests(TestCase):
+    def setUp(self):
+        self.c = fixture()
+        self.addCleanup(self.c.close)
+
+    def result(self):
+        stats = place_links.build(self.c)
+        rows = self.c.execute("SELECT state, basis, names_agree FROM current_place_links ORDER BY place_id")
+        pairs = [tuple(row) for row in rows]
+        self.assertEqual(sum(stats["pairs"].values()), len(pairs))
+        return pairs
+
+    def branch(self):
+        with self.c:
+            self.c.execute("INSERT INTO places(id,external_id,name,lat,lon,source) VALUES "
+                           "(2,'second','Synthetic BBQ',35.0123,135.7681,'synthetic')")
+
+    def test_near_identity_survives_name_change_but_expires_on_edits(self):
+        attribute(self.c, source())
+        add(self.c, name="Synthetic Lantern")
+        self.assertEqual(self.result(), [("linked", "provider-id", 0)])
+        add(self.c, key="two", lat=36)
+        self.assertFalse(list(self.c.execute("SELECT * FROM current_place_links")))
+        self.assertEqual(self.result(), [("conflict", "provider-id", 0)])
+        add(self.c, key="two", lat=None)
+        self.assertEqual(self.result(), [("unlocated", "provider-id", 0)])
+        add(self.c, key="two")
+        self.assertEqual(self.result(), [("linked", "provider-id", 0)])
+        attribute(self.c, source("new"))
+        self.assertFalse(list(self.c.execute("SELECT * FROM current_place_links")))
+        self.assertEqual(self.result(), [])  # Inconsistent names cannot suggest a match.
+
+    def test_many_credits_in_either_direction_block_linking(self):
+        add(self.c)
+        attribute(self.c, source(), source("b"))
+        self.assertEqual(self.result(), [("ambiguous", "provider-id", 1)])
+        attribute(self.c, source())
+        self.branch()
+        attribute(self.c, source(), pid=2)
+        self.assertEqual(self.result(), [("ambiguous", "provider-id", 1)] * 2)
+
+    def test_names_remain_hints_and_keep_all_nearby_competitors(self):
+        add(self.c)
+        self.assertEqual(self.result(), [("suggested", "name", 1)])
+        add(self.c, name="SyntheticBBQ")
+        self.assertEqual(self.result(), [("suggested", "compact", 0)])
+        self.branch()  # Second plausible branch in the wider ambiguity window.
+        self.assertFalse(list(self.c.execute("SELECT * FROM current_place_links")))
+        self.assertEqual(self.result(), [("ambiguous", "compact", 0)] * 2)
+
+    def test_competing_venue_and_another_source_id(self):
+        add(self.c)
+        add(self.c, key="two", venue="b")
+        self.assertEqual(self.result(), [("ambiguous", "name", 1)] * 2)
+        attribute(self.c, source("other"))
+        self.assertEqual(self.result(), [("conflict", "name", 1)] * 2)
+
+    def test_generic_number_or_distant_name_cannot_suggest(self):
+        for name in ("Cafe", "寿司", "99999"):
+            self.c.execute("UPDATE places SET name=?", (name,))
+            add(self.c, name=name)
+            self.assertEqual(self.result(), [])
+        add(self.c, lat=35.0123)
+        self.assertEqual(self.result(), [])

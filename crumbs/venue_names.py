@@ -11,10 +11,7 @@ from .geo import haversine_m
 
 RULES = ("strict", "compact", "core", "tokens", "script", "romaji")
 _KANA = re.compile("[ぁ-ゖァ-ヺー]")
-_COMMON = {"sushi", "soba", "ramen", "udon", "coffee", "sushiya", "すし", "スシ", "寿司", "鮨",
-           "焼肉", "ラーメン", "らーめん", "そば", "うどん", "コーヒー", "食堂", "酒場", "居酒屋",
-           "本店", "支店", "分店", "総本店", "レストラン", "カフェ", "餐廳", "餐厅", "咖啡", "喫茶",
-           "株式会社", "有限会社"}
+
 
 
 def _transform(values: set[str], rules: str) -> dict[str, str]:
@@ -45,7 +42,7 @@ def _latin(value):
     if not value:
         return ""
     value = "".join(c for c in unicodedata.normalize("NFD", value.casefold()) if c not in ("\u0304", "\u0302"))
-    return value if len(value) >= 5 and value.isascii() and value.isalpha() and value not in _COMMON else ""
+    return value if len(value) >= 5 and value.isascii() and value.isalpha() and value not in names.COMMON_VENUE_TERMS else ""
 
 
 def forms(values):
@@ -59,7 +56,7 @@ def forms(values):
     for name, parts in words.items():
         normalized = names.normalize(name)
         core = "".join(parts)
-        if not names.specific(core) or not any(c.isalpha() for c in core) or core in _COMMON:
+        if not names.distinctive(core):
             result[name] = Form(normalized, "", "", (), "", "", False)
             continue
         result[name] = Form(normalized, normalized.replace(" ", ""), core,

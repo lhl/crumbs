@@ -22,22 +22,22 @@ class PipelineTests(TestCase):
 
     def test_noop_then_only_affected_stages(self):
         c = self.c
-        expected = ["tz", "group", "stays", "correlate", "candidates", "reconcile"]
+        expected = ["tz", "group", "stays", "correlate", "place-links", "candidates", "reconcile"]
         self.assertEqual(pipeline.status(c)["stale"], expected)
         with patch("crumbs.classify.classify_one", side_effect=AssertionError("reused previous checkpoint")):
             self.assertEqual(list(pipeline.run(c)), expected)
             self.assertEqual(pipeline.run(c), {})
         c.execute("UPDATE places SET name='Another Cafe'")
         c.commit()
-        self.assertEqual(pipeline.status(c)["stale"], ["candidates", "reconcile"])
-        self.assertEqual(list(pipeline.run(c)), ["candidates", "reconcile"])
+        self.assertEqual(pipeline.status(c)["stale"], ["place-links", "candidates", "reconcile"])
+        self.assertEqual(list(pipeline.run(c)), ["place-links", "candidates", "reconcile"])
         c.execute("INSERT INTO checkin_observations(provider,external_id,checked_utc,import_id) "
                   "VALUES ('synthetic','example','2025-11-24 03:00:00',1)")
         c.commit()
-        self.assertEqual(list(pipeline.run(c)), ["reconcile"])
+        self.assertEqual(list(pipeline.run(c)), ["place-links", "reconcile"])
         c.execute("UPDATE media_items SET captured_local='2026-01-20 12:00:00' WHERE id=1")
         c.commit()
-        self.assertEqual(list(pipeline.run(c)), [s for s in expected if s != "stays"])
+        self.assertEqual(list(pipeline.run(c)), [s for s in expected if s not in ("stays", "place-links")])
         self.assertEqual(pipeline.status(c)["stale"], [])
 
     def test_offline_and_restart_after_outage(self):

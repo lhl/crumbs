@@ -27,7 +27,7 @@ function report(body, data) {
   body.replaceChildren(summary, element('h2', 'Processing'));
   if (stale.length) {
     const names = { tz: 'photo times', group: 'stops and trips', stays: 'GPS stays', correlate: 'stay links',
-      candidates: 'place candidates', reconcile: 'place matches' };
+      'place-links': 'venue identities', candidates: 'place candidates', reconcile: 'place matches' };
     const line = element('p', `Refresh needed for ${stale.map((name) => names[name] || name).join(', ')}.`, 'archive-warning');
     line.append(element('code', 'crumbs run --no-inference'));
     body.append(line);

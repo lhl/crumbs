@@ -316,20 +316,24 @@ def m15_visit_checkins(conn):
     _add_column(conn, "review_questions", "checkin_id", "INTEGER REFERENCES checkin_observations(id)")
 
 
-def m16_pipeline(conn):
-    """Transactionally invalidate stages on input edits, including direct SQL."""
-    conn.execute("CREATE TABLE revisions(dataset TEXT PRIMARY KEY, revision INTEGER NOT NULL)")
-    conn.execute("CREATE TABLE pipeline_state(stage TEXT PRIMARY KEY, signature TEXT NOT NULL)")
-    for table in ("media_items", "location_records", "tz_estimates", "visits", "visit_media",
-                  "trips", "trip_visits", "home_periods", "stays", "visit_stays", "places",
-                  "place_fetch_cells", "visit_place_candidates", "reconcile_weights",
-                  "checkin_observations", "corrections", "visit_resolutions", "visit_checkins",
-                  "review_questions", "classifications", "extractions"):
+def _track_revisions(conn, *tables):
+    for table in tables:
         conn.execute("INSERT INTO revisions VALUES (?,0)", (table,))
         for event in ("INSERT", "UPDATE", "DELETE"):
             conn.execute(f"""CREATE TRIGGER revision_{table}_{event} AFTER {event} ON {table} BEGIN
                 UPDATE revisions SET revision=revision+1 WHERE dataset='{table}';
             END""")
+
+
+def m16_pipeline(conn):
+    """Transactionally invalidate stages on input edits, including direct SQL."""
+    conn.execute("CREATE TABLE revisions(dataset TEXT PRIMARY KEY, revision INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE pipeline_state(stage TEXT PRIMARY KEY, signature TEXT NOT NULL)")
+    _track_revisions(conn, "media_items", "location_records", "tz_estimates", "visits", "visit_media",
+                     "trips", "trip_visits", "home_periods", "stays", "visit_stays", "places",
+                     "place_fetch_cells", "visit_place_candidates", "reconcile_weights",
+                     "checkin_observations", "corrections", "visit_resolutions", "visit_checkins",
+                     "review_questions", "classifications", "extractions")
 
 
 def m17_place_lookup(conn):
@@ -431,6 +435,29 @@ def m24_sync_latest(conn):
     _add_column(conn, "sync_state", "latest_reported", "INTEGER")
 
 
+def m25_place_links(conn):
+    """Keep inferred venue identity separate from observations and camera-stop scores."""
+    _script(conn, """
+    CREATE TABLE place_links (
+        provider TEXT NOT NULL, venue_id TEXT NOT NULL,
+        place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
+        basis TEXT NOT NULL CHECK(basis IN ('provider-id','name','compact')),
+        state TEXT NOT NULL CHECK(state IN ('linked','suggested','ambiguous','conflict','unlocated')),
+        distance_m REAL, names_agree INTEGER,
+        run_id INTEGER NOT NULL REFERENCES runs(id),
+        input_revision INTEGER NOT NULL, provenance TEXT NOT NULL DEFAULT 'inferred',
+        PRIMARY KEY (provider,venue_id,place_id)
+    );
+    CREATE UNIQUE INDEX linked_venue ON place_links(provider,venue_id) WHERE state='linked';
+    CREATE UNIQUE INDEX linked_place ON place_links(provider,place_id) WHERE state='linked';
+    CREATE VIEW place_link_revision AS SELECT sum(revision) AS rev FROM revisions
+        WHERE dataset IN ('places', 'place_sources', 'checkin_observations');
+    CREATE VIEW current_place_links AS SELECT * FROM place_links
+        WHERE input_revision=(SELECT rev FROM place_link_revision)
+    """)
+    _track_revisions(conn, "place_sources", "place_links")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -455,6 +482,7 @@ MIGRATIONS = [
     (22, "separate production and comparator evidence", m22_model_roles),
     (23, "source-aware track identity", m23_track_sources),
     (24, "latest sync total", m24_sync_latest),
+    (25, "inferred links between venue providers", m25_place_links),
 ]
 
 

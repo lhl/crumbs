@@ -45,6 +45,16 @@ Each row includes all earlier rules. `strict` uses the normal benchmark. `compac
 - `top1` counts agreement with the existing top guess. `photo_text` counts agreement with any extracted place name at the stop. The latter can include a menu or receipt.
 - The command leaves place links, owner decisions and rankings unchanged. Broader rules can increase both matches and ambiguity.
 
+## Link venues across sources
+
+`crumbs run --no-inference` compares the latest check-ins to the local place directory, including years without photos. The `place-links` stage reports distinct venues and counts of pairs. `crumbs status` counts current pairs across all states. An edit to either source hides old links until the next run.
+
+- **Linked** requires a shared Foursquare ID in Overture's whole-feature attribution, one directory entry per ID and one ID per entry. Every available observation of the venue must supply coordinates within 100 m of that entry. A different name can reflect a rename.
+- **Unlocated** means a shared ID lacks coordinates for comparison. **Conflict** includes shared IDs farther apart than 100 m and name matches credited to a different Foursquare ID.
+- **Suggested** means a distinctive primary or alternate name matches within 50 m after normalizing text and optionally removing spaces. Name suggestions require consistent observations and no competing match within 100 m in either direction. **Ambiguous** includes competing IDs and nearby names.
+
+Links are inferred. They leave the original records, place rankings, stop associations and benchmark unchanged. Rebuilding uses no online service.
+
 ## Use check-ins in Ask
 
 For a direct history lookup, ask an explicit check-in question as the owner. These lookups work before grouping and can include years without any photos. The local parser handles them even when the Ask agent is enabled. The read-only agent token cannot access this route.

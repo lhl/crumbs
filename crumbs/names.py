@@ -47,6 +47,10 @@ _GENERIC_WORDS = {
 _GENERIC_CJK = sorted(["本店", "支店", "分店", "総本店", "店", "食堂", "レストラン", "カフェ", "餐廳", "餐厅",
                        "咖啡", "喫茶", "酒場", "居酒屋", "株式会社", "有限会社"], key=len, reverse=True)
 _GENERIC_CJK_SET = set(_GENERIC_CJK)
+COMMON_VENUE_TERMS = {"sushi", "soba", "ramen", "udon", "coffee", "sushiya", "すし", "スシ", "寿司", "鮨",
+           "焼肉", "ラーメン", "らーめん", "そば", "うどん", "コーヒー", "食堂", "酒場", "居酒屋",
+           "本店", "支店", "分店", "総本店", "レストラン", "カフェ", "餐廳", "餐厅", "咖啡", "喫茶",
+           "株式会社", "有限会社"}
 _PUNCT = re.compile(r"[^\w\s]|_", re.UNICODE)
 
 
@@ -84,6 +88,11 @@ def core(name: str) -> str:
 def specific(c: str) -> bool:
     cjk = sum(1 for ch in c if is_cjk(ch))
     return cjk >= 2 or (len(c) - cjk) >= 4
+
+
+def distinctive(c: str) -> bool:
+    """Additional guard against generic or number-only venue aliases."""
+    return specific(c) and any(ch.isalpha() for ch in c) and c not in COMMON_VENUE_TERMS
 
 
 def _long_enough(c: str) -> bool:

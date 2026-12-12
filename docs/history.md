@@ -15,6 +15,10 @@ Use the review form on a stop to confirm, reject, skip, or name the place when a
 
 The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop and trip IDs can change on regrouping.
 
+## Inspect detected regions
+
+When [saved SAM regions](regions.md#inspect-a-region) exist for a photo, the viewer can outline the best detection for each prompt. **Zoom to region** shows an enlarged crop and whether the original or the analysis copy supplied the pixels.
+
 ## Visually similar photos
 
 Open an evidence photo or a map preview and choose **Similar photos**. The viewer shows up to 12 nearest images, including photos without GPS. Move between matches with the arrow keys or thumbnail strip. **Back to original** returns to your starting image. A high cosine score indicates similar image features. It cannot establish a venue or meal.

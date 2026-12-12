@@ -21,3 +21,11 @@ Each valid box records the mask dimensions, pixel bounds (right and bottom exclu
 A box is an inference. The geometry checks cannot establish what the pixels represent. A sign may be unreadable, and a menu need not belong to the place visited. Importing regions leaves normal extraction, ranking and the set of model requests unchanged.
 
 For the original 9,669-photo collection, three overlapping saved batches yielded 6,178 current boxes on 4,327 photos. Of the 3,478 photos with sign, menu or receipt evidence, 1,602 had an active extraction. These counts measure overlap, with no judgment of reading quality or the value of additional calls.
+
+## Inspect a region
+
+Open a photo in the viewer. When saved boxes exist, select a prompt from **SAM 3.1** to outline the predicted area. The number is the segmentation score. Choose **Zoom to region** to view a padded crop and **Whole photo** to restore context.
+
+Crumbs checks the original against its stored SHA-256 before decoding the first frame with the same orientation as photo import. It crops before resizing, adds 8% padding on each side where possible and limits the longest output edge to 1,024 pixels. Unavailable or changed originals, unsupported formats, decoding errors and large files (over 128 MiB, 65 megapixels or 16,384 pixels per side) can trigger a labeled analysis-copy fallback. A fallback cannot recover detail absent from the analysis JPEG.
+
+The owner routes are `GET /v1/media/{id}/regions` for normalized boxes and `GET /v1/media/{id}/regions/{region_id}` for a stripped JPEG. Each region must belong to the requested photo and still be current. The `X-Crumbs-Crop-Source` header indicates `original` or `analysis`. The read-only agent token cannot request these routes. Crops are generated on demand with at most two concurrent conversions per API instance. Text and people can still be visible in the pixels.

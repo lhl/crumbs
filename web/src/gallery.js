@@ -3,6 +3,7 @@
 // previews from the API; synthetic ones fall back to generated placeholders.
 import { setImg } from './api.js';
 import { photoThumb } from './data.js';
+import { attachRegions } from './regions.js';
 
 const PAGE = 120;
 // Category filter for the grid; remembered across galleries (and reloads, when storage works).
@@ -31,6 +32,7 @@ const lazy = new IntersectionObserver((entries) => {
 }, { rootMargin: '300px' });
 
 export function createGallery({ panel, viewer, describe, actions = [], neighbors }) {
+  let clearRegions;
   let all = []; // photos handed to show(), before the category filter
   let title = '', subtitle = '';
   let glist = []; // what the panel grid shows (filtered)
@@ -104,7 +106,9 @@ export function createGallery({ panel, viewer, describe, actions = [], neighbors
     const current = ++version;
     const img = Object.assign(document.createElement('img'), { className: 'v-img', alt: '' });
     // Replace the entire node so a slow preview cannot overwrite a later one.
-    viewer.querySelector('.v-stage .v-img, .v-stage .thumb-missing').replaceWith(img);
+    clearRegions?.();
+    viewer.querySelector('.v-frame').replaceChildren(img);
+    clearRegions = p.mediaId == null ? null : attachRegions(viewer, p.mediaId, img);
     fillImg(img, p, 'large');
     viewer.querySelector('.v-meta').innerHTML = describe(p);
     viewer.querySelector('.v-pos').textContent = `${index + 1} / ${list.length}`;
@@ -174,6 +178,8 @@ export function createGallery({ panel, viewer, describe, actions = [], neighbors
 
   function close() {
     version++;
+    clearRegions?.();
+    clearRegions = null;
     origin = null;
     viewer.hidden = true;
     document.body.classList.remove('viewing');
@@ -187,7 +193,8 @@ export function createGallery({ panel, viewer, describe, actions = [], neighbors
   viewer.innerHTML = `<div class="v-backdrop"></div>
     <div class="v-box" role="dialog" aria-label="Photo viewer">
       <div class="v-top"><span class="v-pos muted" role="status"></span><button class="v-close" aria-label="Close">✕</button></div>
-      <div class="v-stage"><button class="v-prev" aria-label="Previous">‹</button><img class="v-img" alt=""><button class="v-next" aria-label="Next">›</button></div>
+      <div class="v-stage"><button class="v-prev" aria-label="Previous">‹</button><div class="v-frame"></div><button class="v-next" aria-label="Next">›</button></div>
+      <div class="v-regions"></div>
       <div class="v-related"></div>
       <div class="v-meta"></div><div class="v-actions"></div>
     </div>`;
@@ -196,7 +203,7 @@ export function createGallery({ panel, viewer, describe, actions = [], neighbors
   viewer.querySelector('.v-prev').addEventListener('click', () => step(-1));
   viewer.querySelector('.v-next').addEventListener('click', () => step(1));
   document.addEventListener('keydown', (e) => {
-    if (viewer.hidden || document.querySelector('dialog[open]')) return;
+    if (viewer.hidden || document.querySelector('dialog[open]') || e.target.closest('select')) return;
     if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);

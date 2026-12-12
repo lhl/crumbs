@@ -74,3 +74,61 @@ class RegionTests(TestCase):
             with self.assertRaisesRegex(ValueError, "^Invalid SAM result at line 2$"):
                 regions.import_sam(self.c, self.root)
         self.assertFalse(self.c.execute("SELECT 1 FROM region_scans").fetchall())
+
+    def test_owner_only_region_crops_are_scoped_and_stripped(self):
+        from io import BytesIO
+        import os
+        import httpx
+        from asgi_server import live_api
+        from crumbs import api
+
+        regions.import_sam(self.c, self.root)
+        env = {"CRUMBS_API_TOKEN": "generated-owner", "CRUMBS_AGENT_TOKEN": "generated-agent"}
+        with patch.dict(os.environ, env):
+            app = api.create_app(db.ThreadLocalConnection(self.root / "store.db"))
+        with live_api(app) as url, httpx.Client(base_url=url, trust_env=False) as client:
+            path = "/v1/media/1/regions"
+            client.headers["Authorization"] = "Bearer generated-agent"
+            for resource in (path, path + "/1"):
+                self.assertEqual(client.get(resource).status_code, 403)
+            client.headers["Authorization"] = "Bearer generated-owner"
+            region, = client.get(path).json()["regions"]
+            self.assertEqual((region["x"], region["y"], region["width"], region["height"]), (.1, .25, .5, .5))
+            self.assertNotIn(KEY, str(region))
+            preview = client.get(path + "/1")
+            self.assertEqual(preview.headers["x-crumbs-crop-source"], "analysis")
+            self.assertEqual(preview.headers["cache-control"], "no-store")
+            self.assertEqual(preview.headers["content-type"], "image/jpeg")
+            with Image.open(BytesIO(preview.content)) as im:
+                self.assertEqual(im.size, (58, 48))
+            self.assertEqual(client.get("/v1/media/2/regions/1").status_code, 404)
+            self.assertEqual(client.get(path + "/999").status_code, 404)
+
+    def test_oriented_original_is_verified_and_never_sent_verbatim(self):
+        from io import BytesIO
+        from hashlib import sha256
+        from crumbs import crops
+
+        regions.import_sam(self.c, self.root)
+        original = self.root / "original.jpg"
+        exif = Image.Exif()
+        exif[274], exif[270] = 6, "synthetic metadata"
+        img = Image.new("RGB", (800, 1000), "white")
+        img.paste((255, 0, 0), (200, 400, 600, 900))
+        img.save(original, exif=exif, quality=94)
+        key = sha256(original.read_bytes()).hexdigest()
+        preview = self.root / f"{key}.jpg"
+        (self.root / f"{KEY}.jpg").rename(preview)
+        with self.c:
+            self.c.execute("UPDATE media_items SET content_hash=?,source_path=?", (key, str(original)))
+        data, source = crops.crop(self.c, 1, 1)
+        self.assertEqual(source, "original")
+        with Image.open(BytesIO(data)) as im:
+            self.assertEqual(im.size, (580, 464))
+            self.assertFalse(im.getexif())
+            self.assertLess(im.getpixel((290, 220))[1], 10)
+            self.assertGreater(im.getpixel((1, 1))[1], 240)
+        original.write_bytes(preview.read_bytes())
+        self.assertEqual(crops.crop(self.c, 1, 1)[1], "analysis")
+        preview.unlink()
+        self.assertIsNone(crops.crop(self.c, 1, 1))

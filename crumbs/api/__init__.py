@@ -94,6 +94,7 @@ def create_app(conn) -> FastAPI:
     )
     guard.install(app)
     agent_slots = anyio.CapacityLimiter(4)
+    crop_slots = anyio.CapacityLimiter(2)
     map_data = queries.MapData()
     reads = APIRouter(prefix="/v1")
     owner = APIRouter(prefix="/v1", dependencies=[Depends(guard.owner)], include_in_schema=False)
@@ -224,6 +225,25 @@ def create_app(conn) -> FastAPI:
     @owner.get("/map")
     def map_snapshot():
         return Response(map_data.read(conn), media_type="application/json")
+
+    @owner.get("/media/{id}/regions")
+    def regions(id: Identifier):
+        from ..crops import list_regions
+
+        return {"regions": list_regions(conn, id)}
+
+    @owner.get("/media/{id}/regions/{region_id}")
+    async def crop(id: Identifier, region_id: Identifier):
+        from ..crops import crop as render
+
+        result = await anyio.to_thread.run_sync(render, conn, id, region_id, limiter=crop_slots)
+        if result is None:
+            return error(404, "region unavailable")
+        data, origin = result
+        return Response(data, media_type="image/jpeg", headers={
+            "X-Crumbs-Crop-Source": origin,
+            "Access-Control-Expose-Headers": "X-Crumbs-Crop-Source",
+        })
 
     @owner.get("/media/{id}/similar")
     def similar(id: Identifier, limit: Positive = 12):

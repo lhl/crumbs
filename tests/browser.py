@@ -66,6 +66,12 @@ def main(root):
                         VALUES ('foursquare','omit-check-in-id',datetime('now'),42,44,45)""")
     attribute(conn, source(), pid=2)
     place_links.build(conn)
+    with conn:
+        run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('import-sam','test')").lastrowid
+        conn.execute("INSERT INTO region_scans(media_id,import_id,run_id,model,prompts_json) "
+                     "VALUES(3,1,?,'sam-3.1','{}')", (run,))
+        conn.execute("INSERT INTO regions(scan_id,prompt,score,coverage,width,height,x0,y0,x1,y1,mask_hash) "
+                     "VALUES (1,'sign',.92,.1,160,120,40,30,120,65,'test')")
     conn.close()
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
@@ -162,7 +168,18 @@ def main(root):
         page.get_by_text("See evidence", exact=True).click()
         page.locator(".evidence-row button").click()
         expect(page.locator(".v-meta")).to_contain_text("2026-01-20")
+        page.get_by_label("Inferred SAM regions").select_option("0")
+        expect(page.locator(".v-frame rect")).to_have_attribute("x", "40")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.get_by_text("Zoom to region", exact=True).click()
+        expect(page.locator(".v-regions")).to_contain_text("Cropped from analysis copy")
+        page.wait_for_function("document.querySelector('.v-crop').naturalWidth > 0")
+        assert page.evaluate("document.querySelector('#viewer').scrollWidth <= innerWidth")
+        page.get_by_text("Whole photo", exact=True).click()
+        expect(page.locator(".v-frame rect")).to_be_visible()
+        page.set_viewport_size({"width": 1280, "height": 720})
         page.get_by_text("Similar photos", exact=True).click()
+        expect(page.locator(".v-frame rect")).to_have_count(0)
         expect(page.locator(".v-related button")).to_have_count(2)
         expect(page.locator(".v-pos")).to_contain_text("cosine 0.800")
         page.keyboard.press("ArrowRight")

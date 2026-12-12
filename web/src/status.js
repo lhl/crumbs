@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { appendBatch, previewRemoval } from './import-removal.js';
 import { fileImport } from './file-import.js';
 
 const $ = (id) => document.getElementById(id);
@@ -164,13 +165,6 @@ function updateControls(kind, data, reload) {
 }
 
 function importHistory(sources) {
-  const units = {
-    photos: 'photos', alternate_paths: 'alternate paths', gps_points: 'GPS points',
-    checkin_versions: 'check-in versions', plan_versions: 'plan versions', flight_versions: 'flight versions',
-    place_credits: 'place credits', scans: 'SAM scans', boxes: 'region boxes',
-    timeline_estimates: 'Timeline estimates',
-  };
-  const count = (n, label) => `${amount(n)} ${n === 1 ? label.replace(/boxes$/, 'box').replace(/s$/, '') : label}`;
   const details = element('details', '', 'archive-imports');
   const filter = document.createElement('select');
   filter.setAttribute('aria-label', 'Import source');
@@ -200,16 +194,11 @@ function importHistory(sources) {
       if (current !== request || !details.isConnected) return;
       for (const batch of page.items) {
         const row = element('article', '');
-        row.append(element('b', `#${batch.id} · ${batch.title}`));
-        if (batch.started_utc) row.append(element('small', `Started ${batch.started_utc} UTC`));
-        const counts = Object.entries(batch.retained).map(([key, n]) => count(n, units[key] || key));
-        row.append(element('small', counts.join(' · ') || 'No rows retained'));
-        if (batch.events) {
-          const span = [batch.first_day, batch.last_day !== batch.first_day && batch.last_day].filter(Boolean);
-          const dates = span.join(' to ');
-          row.append(element('small', [count(batch.events, 'current events'), dates,
-            batch.undated && `${amount(batch.undated)} undated`].filter(Boolean).join(' · ')));
-        }
+        appendBatch(row, batch);
+        const preview = element('button', 'Preview removal');
+        preview.setAttribute('aria-haspopup', 'dialog');
+        preview.onclick = () => previewRemoval(batch.id, stages);
+        row.append(preview);
         items.append(row);
       }
       cursor = page.next_before;

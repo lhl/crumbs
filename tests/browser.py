@@ -218,6 +218,67 @@ def serve(handler):
             thread.join()
 
 
+def withdraw_import(browser, root, web, errors):
+    from crumbs import checkins, foursquare, venue_preferences
+
+    store = root / "withdraw.db"
+    with closing(db.connect(store)) as c:
+        db.init_schema(c)
+        foursquare.import_bytes(c, json.dumps([venue_record(1)]).encode())
+        row, = checkins.owner_timeline(c, {})["items"]
+        venue_preferences.change(c, row["id"], row["preference"]["key"], True, False)
+        foursquare.import_bytes(c, json.dumps([venue_record(2, "other")]).encode())
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+        page.set_default_timeout(8000)
+        page.goto(web)
+        page.locator("#btn-status").click()
+        page.get_by_text("Inspect import batches").click()
+        imports = page.locator(".archive-imports article")
+        expect(imports).to_have_count(2)
+        preview = imports.first.get_by_text("Preview removal")
+        dialog = page.locator("#import-removal")
+        confirm = dialog.get_by_text("Remove import #2")
+        imports.last.get_by_text("Preview removal").click()
+        expect(dialog).to_contain_text("Clear saved or liked venues")
+        expect(dialog.locator("input")).to_have_count(0)
+        page.keyboard.press("Escape")
+        preview.click()
+        number = dialog.get_by_label("Type 2 to confirm the batch number")
+        number.fill("02")
+        expect(confirm).to_be_disabled()
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+        number.fill("2")
+        number.press("Enter")
+        expect(confirm).to_be_enabled()
+        dialog.get_by_text("Close", exact=True).click()
+        preview.click()
+        expect(number).to_have_value("")
+        number.fill("2")
+        page.route("**/v1/imports/2/removal", lambda r: r.fulfill(
+            status=409, headers={"Access-Control-Allow-Origin": "*"}), times=1)
+        confirm.click()
+        expect(dialog).to_contain_text("Archive busy or changed")
+        expect(confirm).to_have_count(0)
+        page.keyboard.press("Escape")
+        preview.click()
+        number.fill("2")
+        confirm.click()
+        expect(dialog).to_contain_text("Removed import #2.")
+        with page.expect_navigation():
+            page.keyboard.press("Escape")
+        page.locator("#btn-status").click()
+        page.get_by_text("Inspect import batches").click()
+        expect(imports).to_have_count(1)
+        expect(imports).to_contain_text("#1 · Foursquare file")
+        page.close()
+    with closing(db.connect(store)) as c:
+        assert [r[0] for r in c.execute("SELECT import_id FROM checkins")] == [1]
+        assert c.execute("SELECT saved FROM current_venue_preferences").fetchone()[0] == 1
+
+
 def venue_choices(browser, root, web, errors):
     from crumbs import checkins, foursquare, venue_preferences
 
@@ -1336,6 +1397,7 @@ def main(root):
         gallery_without_webgl(browser, web, url, errors)
         photo_offsets(browser, root, web, errors)
         venue_choices(browser, root, web, errors)
+        withdraw_import(browser, root, web, errors)
         route_db = root / "route.db"
         with closing(db.connect(route_db)) as route:
             db.init_schema(route)

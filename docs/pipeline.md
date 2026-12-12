@@ -152,7 +152,11 @@ The database retains its original source paths. If the originals moved, [relink 
 
 ## Remove an import
 
-Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, [booking email](msgvault.md), saved SAM scans, video and photo imports, relocated paths, Google Timeline, Wanderings, device locations and offline place files.
+In **Status → Sources → Inspect import batches**, select **Preview removal** on the intended batch. Check the dates, affected records, dependencies and archive server. A blocked preview lists the reasons and has no confirmation control. You can close any preview without making changes.
+
+To proceed, [check your backup](#back-up-the-archive), type the exact batch number without the # sign, then select **Remove import**. Closing a successful removal reloads the app. If the archive has changed, refresh Status and preview the import again. If the connection drops during removal, check the batch list before retrying.
+
+From the CLI, use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, [booking email](msgvault.md), saved SAM scans, video and photo imports, relocated paths, Google Timeline, Wanderings, device locations and offline place files.
 
 **Applying a preview removes data from the selected database.** Check your [private backup](#back-up-the-archive) and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again.
 

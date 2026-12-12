@@ -226,7 +226,7 @@ def lodging_spans(conn):
 
     by_name = defaultdict(list)
     for event in conn.execute(
-            """SELECT * FROM itinerary_events WHERE kind IN ('lodging_in','lodging_out')
+            """SELECT * FROM itinerary_events WHERE provider='tripit' AND kind IN ('lodging_in','lodging_out')
                AND name IS NOT NULL AND lat IS NOT NULL AND lon IS NOT NULL"""):
         key = names.normalize(event["name"])
         if not key:
@@ -235,7 +235,10 @@ def lodging_spans(conn):
             zone = tz.zone_at(event["lat"], event["lon"])
             if not zone:
                 continue
-            day = datetime.fromisoformat(event["starts_utc"]).replace(tzinfo=timezone.utc).astimezone(ZoneInfo(zone)).date()
+            try:
+                day = datetime.fromisoformat(event["starts_utc"]).replace(tzinfo=timezone.utc).astimezone(ZoneInfo(zone)).date()
+            except OverflowError:
+                continue
         else:
             day = date.fromisoformat(event["starts_at"][:10])
         by_name[key].append((day, event))
@@ -244,6 +247,10 @@ def lodging_spans(conn):
         markers.sort(key=lambda r: (r[0], r[1]["starts_at"], r[1]["id"]))
         for (arrival, first), (departure, last) in zip(markers, markers[1:]):
             if first["kind"] != "lodging_in" or last["kind"] != "lodging_out":
+                continue
+            # A tentative marker still breaks adjacency. Skipping it earlier
+            # could link the wrong pair of dates at a frequently visited hotel.
+            if "tentative" in (first["status"], last["status"]):
                 continue
             if not 0 < (departure - arrival).days <= 60:
                 continue

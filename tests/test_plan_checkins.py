@@ -98,3 +98,46 @@ class PlanCheckinsTests(TestCase):
         self.assertEqual(info["before"], {"total": 0, "items": []})
         self.assertEqual(info["after"]["total"], 1)
         self.assertEqual(info["after"]["items"][0]["gap_seconds"], 1800)
+
+    def test_hotel_checkins_need_local_dates_distance_and_lodging_category(self):
+        point = 35.01, 135.76
+        coords = "GEO:35.01;135.76\n"
+        self.tripit(event("in", "Check-in: Paper Inn", ";VALUE=DATE:20250601", ";VALUE=DATE:20250602", coords),
+                    event("out", "Check-out: Paper Inn", ";VALUE=DATE:20250603", ";VALUE=DATE:20250604", coords))
+        observation(self.c, 1, "2025-05-31 10:00:00", point, 840, "ＰＡＰＥＲ-Inn", "Hotel")
+        observation(self.c, 2, "2025-06-04 13:59:59", point, -840, "Another", "HOSTEL")
+        observation(self.c, 3, "2025-06-02 18:00:00", (35.011, 135.76), 0, None, "Inn")
+        observation(self.c, 4, "2025-06-01 12:00:00", (35.0112, 135.76), 0, "Paper Inn", "Hotel")
+        observation(self.c, 5, "2025-05-31 09:59:59", point, 840, "Paper Inn", "Hotel")
+        observation(self.c, 6, "2025-06-04 14:00:00", point, -840, "Paper Inn", "Hotel")
+        observation(self.c, 7, "2025-06-02 12:00:00", point, None, "Paper Inn", "Hotel")
+        observation(self.c, 8, "2025-06-02 12:00:00", point, 0, "Paper Inn", "Hotel Bar")
+        observation(self.c, 9, "2025-06-02 12:00:00", (35.012, 135.76), 0, "Paper Inn", "Hotel")
+        start, end = plan_checkins.read(self.c)
+        info = start["nearby_checkins"]
+        self.assertEqual(end["nearby_checkins"], info)
+        self.assertEqual(info["events"], [start["id"], end["id"]])
+        self.assertEqual(plan_checkins.read(self.c, "tripit", end["id"]), end)
+        self.assertEqual((info["arrival"], info["departure"]), ("2025-06-01", "2025-06-03"))
+        self.assertEqual((info["total"], info["name_matches"], info["radius_m"]), (4, 2, 150))
+        self.assertEqual([r["names_agree"] for r in info["items"]], [True, False, None])
+        self.assertNotIn("omit", json.dumps(info))
+        self.assertNotIn("lat", json.dumps(info))
+        self.assertNotIn("lon", json.dumps(info))
+        self.tripit(event("out", "Check-out: Paper Inn", extra="STATUS:CANCELLED\n", sequence=1))
+        self.assertIsNone(plan_checkins.read(self.c, "tripit", start["id"])["nearby_checkins"])
+
+    def test_tentative_marker_cannot_be_used_or_skipped_for_an_older_pair(self):
+        coords = "GEO:35.01;135.76\n"
+        self.tripit(event("in", "Check-in: Test Inn", ";VALUE=DATE:20250601", ";VALUE=DATE:20250602", coords),
+                    event("maybe", "Check-in: Test Inn", ";VALUE=DATE:20250602", ";VALUE=DATE:20250603",
+                          coords + "STATUS:TENTATIVE\n"),
+                    event("out", "Check-out: Test Inn", ";VALUE=DATE:20250603", ";VALUE=DATE:20250604", coords))
+        self.assertEqual(itinerary.lodging_spans(self.c), [])
+        self.assertEqual([p["nearby_checkins"] for p in plan_checkins.read(self.c)], [None] * 3)
+        self.tripit(event("maybe", "Check-in: Test Inn", ";VALUE=DATE:20250602", ";VALUE=DATE:20250603",
+                          coords, sequence=1))
+        first, second, last = plan_checkins.read(self.c)
+        self.assertIsNone(first["nearby_checkins"])
+        self.assertEqual(second["nearby_checkins"]["total"], 0)
+        self.assertEqual(last["nearby_checkins"]["items"], [])

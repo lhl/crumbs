@@ -78,6 +78,12 @@ The comparison uses one pair of scheduled or actual times. A diversion needs act
 
 The owner-only `GET /v1/plans/{provider}/{id}/checkins` returns a current plan by provider and local ID. On flights, `nearby_checkins` is null if comparison is unavailable. Zero matches in a valid window give a count of zero. Refresh History after a revision or cancellation. The normal History index omits these details.
 
+## Check-ins near a planned stay
+
+The same command and endpoint compare TripIt lodging markers with Foursquare. A pair needs adjacent check-in and checkout markers for the same normalized name, positions within 150 m of each other and a span of one to 60 nights. A tentative marker cannot form a pair and still breaks adjacency. Timed markers use the time zone at the property's coordinates. Unpaired markers have `nearby_checkins` set to null.
+
+Both markers return the same comparison. Use the two local IDs in `events` to count a pair once. Crumbs includes lodging-category check-ins within 150 m of the planned check-in point from the arrival date through the checkout date, inclusive. Each check-in needs its own recorded UTC offset. A hotel bar is excluded. The result includes the total, the number of exact normalized name matches and up to three examples ordered by distance, time and local ID. A missing venue name leaves `names_agree` unknown. A matching name or a visit to the neighborhood cannot establish an overnight stay.
+
 ## Compare documents
 
 After [reading an individual document](model-endpoints.md#read-selected-documents), use `crumbs documents 12` with its photo ID. Comparisons run offline each time you inspect the photo. Revisions and cancellations take effect immediately. Each candidate lists the provider, local record IDs and the basis of the comparison.

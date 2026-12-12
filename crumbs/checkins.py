@@ -416,12 +416,18 @@ def _venue_answer(out, params, page):
     rows = page["items"][:6]
     count = page["total"]
     returns = page["view"] == "returns"
+    preference = params.get("preference")
     out["evidence"]["checkins"] = [row["id"] for row in rows]
     if not count:
         message = ("No matching venue appears on multiple dates." if returns else
                    "No matching check-ins with a Foursquare venue ID.")
+        if preference:
+            message = (f"No venue you explicitly {preference} has matching check-ins on multiple dates."
+                       if returns else f"No matching check-ins at venues you explicitly {preference}.")
         return {**out, "answer": message}
     header = f"{count:,} matching Foursquare venue" + ("s" if count != 1 else "")
+    if preference:
+        header += f" you explicitly {preference}"
     header += " · ranked by distinct dates" if returns else " · ranked by check-ins"
     if params.get("area"):
         header += " · approximate area"
@@ -439,10 +445,10 @@ def _venue_answer(out, params, page):
             "checkin_venues": rows, "checkin_filters": params}
 
 
-def lookup(conn, prefix, tail, *, trip_key=None):
+def lookup(conn, prefix, tail, *, trip_key=None, preference=None):
     evidence = {"visits": [], "places": [], "media": [], "checkins": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "checkins": []}
-    view = None
+    view = "venues" if preference else None
     if match := re.match(r"^\s*(?:by venue|(?:at )?(?:the most(?: often)?|most often))\b", tail, re.I):
         view, tail = "venues", tail[match.end():]
     elif match := re.match(r"^\s*(?:at )?on (?:multiple|more than one|different) (?:days?|dates?)\b", tail, re.I):
@@ -461,6 +467,8 @@ def lookup(conn, prefix, tail, *, trip_key=None):
     params = history_filters(tail)
     if view:
         params["view"] = view
+    if preference:
+        params["preference"] = preference
     if photo_filter:
         params["photos"] = photo_filter
     if trip_key is not None:

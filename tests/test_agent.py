@@ -36,7 +36,8 @@ class AgentTests(unittest.TestCase):
     def test_read_only_python_caller_cannot_use_private_history_or_send_it_to_the_model(self):
         fake = FakeGlimmer()
         with patch("crumbs.agent.owner_questions.answer") as lookup:
-            for question in ("My hotel bookings", "My flights", "My stays", "My trips", "My check-ins"):
+            for question in ("My hotel bookings", "My flights", "My stays", "My trips", "My check-ins",
+                             "My saved places", "My shortlist", "Which venues did I like?"):
                 result = run_agent(self.conn, question, owner=False, chat=fake)
                 self.assertEqual(result["answer"], "Owner access required.")
                 self.assertEqual(result["status"], "unknown")

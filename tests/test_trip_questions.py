@@ -11,6 +11,22 @@ from test_lodging import add_night
 
 
 class TripQuestions(TestCase):
+    def test_shortlist_uses_current_venue_choices_within_one_trip(self):
+        from crumbs import venue_preferences
+
+        with self.c:
+            self.c.execute("UPDATE trips SET started_utc='2025-11-24 02:00:00',ended_utc='2025-11-25 04:00:00'")
+        add(self.c)
+        add(self.c, "two", when="2024-01-02 01:02:03")
+        item, = checkins.owner_timeline(self.c, {"view": ["venues"]})["items"]
+        venue_preferences.change(self.c, item["id"], item["preference"]["key"], False, True)
+        answer = ask.ask(self.c, "Places I liked in Kyoto on my latest trip")
+        self.assertEqual(answer["evidence"]["trips"], [5])
+        self.assertEqual(answer["checkin_venues"][0]["count"], 1)
+        self.assertEqual(answer["checkin_filters"], {"view": "venues", "area": "Kyoto", "preference": "liked",
+                                                     "trip": trip_names.titles(self.c)[5]["key"]})
+        self.assertEqual(ask.ask(self.c, "My shortlist on trip #5")["status"], "unknown")
+
     def setUp(self):
         self.c = fixture()
         self.addCleanup(self.c.close)

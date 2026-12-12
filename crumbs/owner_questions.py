@@ -6,6 +6,9 @@ import re
 from . import areas, checkins, flighty, itinerary, lodging, names, trip_questions
 
 _FLIGHT = re.compile(r"\bflights?\b", re.I)
+_CHOICE = re.compile(r"\b(?:(?P<label>saved|liked)\s+(?:places|venues)|"
+                     r"(?:places|venues)\s+(?:(?:I|we)(?:'ve| have)?\s+(?P<past>saved|liked)|"
+                     r"did\s+(?:I|we)\s+(?P<verb>save|like))|shortlist)\b", re.I)
 _ROUTE = re.compile(r"(?:#?([A-Z0-9]{2,3}\s?\d{1,5}[A-Z]?)\b\s*)?"
                     r"(?:(?:FROM\s+)?([A-Z]{3})\b\s*)?(?:(?:TO\s+|[-→]\s*)([A-Z]{3}))?")
 _STAY = re.compile(r"\b(?:stay(?:s|ed)?|lodgings?|overnights?)\b", re.I)
@@ -17,6 +20,9 @@ _ON_TRIP = re.compile(r"\b(?:on|during|for)\s+(?:(?:my|our|the)\s+)?"
 
 
 def intent(question):
+    if match := _CHOICE.search(question):
+        label = match["label"] or match["past"] or match["verb"] or "saved"
+        return ("liked" if label.casefold().startswith("like") else "saved"), match
     if match := _FLIGHT.search(question):
         return "flight", match
     if match := checkins.INTENT.search(question):
@@ -38,6 +44,10 @@ def answer(conn, question):
     prefix, tail = question[:match.start()], question[match.end():]
     if kind == "trip":
         return trip_questions.answer(conn, prefix, tail), "Local trip history"
+    preference = {}
+    if kind in ("saved", "liked"):
+        preference = {"preference": kind}
+        kind = "checkin"
     lookup, reason, label = {
         "flight": (_flights, "Local flight records", "Flight overlap in time"),
         "stay": (_stays, "Local overnight lookup", "Nights linked to trip"),
@@ -45,7 +55,7 @@ def answer(conn, question):
         "checkin": (checkins.lookup, "Local Foursquare lookup", "Check-ins during trip"),
     }[kind]
     if not trip_questions.INTENT.search(question):
-        return lookup(conn, prefix, tail), reason
+        return lookup(conn, prefix, tail, **preference), reason
     # A regroup between finding the trip and reading its records could reuse its ID.
     conn.execute("SAVEPOINT trip_records")
     try:
@@ -67,7 +77,7 @@ def answer(conn, question):
             return selected, reason
         trip, = selected["trips"]
         options = {"trip_key": trip["key"]} if kind == "checkin" else {"trip_id": trip["id"]}
-        result = lookup(conn, prefix, tail, **options)
+        result = lookup(conn, prefix, tail, **options, **preference)
         result["evidence"]["trips"] = [trip["id"]]
         result["answer"] = f"{label} #{trip['id']} · {trip['name']} · " + result["answer"]
         return result, reason

@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from crumbs import checkins, db, foursquare, migrations, pipeline, venue_preferences as choices
+from crumbs import agent, ask, checkins, db, foursquare, migrations, pipeline, venue_preferences as choices
 from crumbs.sources import removal
 from test_foursquare import checkin
 
@@ -95,6 +95,36 @@ class PreferenceTests(TestCase):
         self.mark(self.page(preference="inactive")["items"][0])
         self.assertEqual(self.page()["inactive"], 0)
         self.assertEqual(self.page(preference="inactive")["items"], [])
+
+    def test_owner_ask_choices_require_an_explicit_decision_and_stay_local(self):
+        self.put(record(2, days=1), record(3, "other", name="Synthetic Bakery"))
+        chat = Mock(side_effect=AssertionError("model requested"))
+        def question(text):
+            result = agent.run_agent(self.c, text, chat=chat)
+            self.assertFalse(result["agent"]["used"])
+            self.assertNotIn("omit-", str(result))
+            self.assertNotIn('"key"', json.dumps(result))
+            return result
+        self.assertEqual(question("What places did I like?")["status"], "unknown")
+        repeated, bakery = self.page(view="venues")["items"]
+        self.mark(repeated, saved=True)
+        self.mark(bakery, liked=True)
+        for text in ("My shortlist", "My saved places", "Venues I saved", "Which places did I save?"):
+            answer = question(text)
+            self.assertIn("explicitly saved", answer["answer"])
+            self.assertEqual(answer["checkin_filters"], {"preference": "saved", "view": "venues"})
+            self.assertEqual(answer["evidence"]["checkins"], [repeated["id"]])
+            self.assertEqual(answer["checkin_venues"][0]["count"], 2)
+        for text in ("Places I liked", "Which venues did I like?", "Liked places", "Venues I've liked"):
+            answer = question(text + " in January 2025" if not text.endswith("?") else text)
+            self.assertIn("explicitly liked", answer["answer"])
+            self.assertEqual(answer["evidence"]["checkins"], [bakery["id"]])
+        self.assertEqual(question("My saved venues at Bakery")["status"], "unknown")
+        self.assertIn("on multiple dates", question("Liked places on multiple dates")["answer"])
+        params = question("Saved places on multiple dates on days without photos in 2025")["checkin_filters"]
+        self.assertEqual(params, {"preference": "saved", "view": "returns", "photos": "no-photos", "year": "2025"})
+        self.assertEqual(ask.ask(self.c, "My shortlist in 2019")["status"], "unknown")
+        chat.assert_not_called()
 
     def test_withdrawal_cannot_restore_old_preferences(self):
         c = self.c

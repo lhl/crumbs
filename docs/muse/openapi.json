@@ -208,6 +208,17 @@
       },
       "DirectoryEntry": {
         "properties": {
+          "cuisine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cuisine"
+          },
           "distance_m": {
             "anyOf": [
               {
@@ -246,8 +257,16 @@
             "title": "Name",
             "type": "string"
           },
+          "provenance": {
+            "title": "Provenance",
+            "type": "string"
+          },
           "sector": {
             "title": "Sector",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
             "type": "string"
           }
         },
@@ -256,7 +275,9 @@
           "lat",
           "lon",
           "name",
-          "sector"
+          "sector",
+          "source",
+          "provenance"
         ],
         "title": "DirectoryEntry",
         "type": "object"
@@ -278,6 +299,19 @@
           "basis"
         ],
         "title": "Dish",
+        "type": "object"
+      },
+      "DwellMatch": {
+        "properties": {
+          "time_relation": {
+            "title": "Time Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_relation"
+        ],
+        "title": "DwellMatch",
         "type": "object"
       },
       "Liveness": {
@@ -375,6 +409,17 @@
               }
             ]
           },
+          "current_location_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Location At"
+          },
           "places": {
             "items": {
               "$ref": "#/components/schemas/DirectoryEntry"
@@ -385,7 +430,8 @@
         },
         "required": [
           "places",
-          "current_location"
+          "current_location",
+          "current_location_at"
         ],
         "title": "Nearby",
         "type": "object"
@@ -427,6 +473,53 @@
           }
         },
         "title": "Place",
+        "type": "object"
+      },
+      "PlaceCandidate": {
+        "properties": {
+          "cuisine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cuisine"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "cuisine",
+          "evidence",
+          "status"
+        ],
+        "title": "PlaceCandidate",
         "type": "object"
       },
       "Places": {
@@ -551,16 +644,14 @@
           },
           "place_candidates": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/PlaceCandidate"
             },
             "title": "Place Candidates",
             "type": "array"
           },
           "stay_matches": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/DwellMatch"
             },
             "title": "Stay Matches",
             "type": "array"

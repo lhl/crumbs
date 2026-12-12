@@ -23,6 +23,10 @@ class BoundaryTests(TestCase):
         conn = db.connect(path)
         db.init_schema(conn)
         build_store(conn)
+        with conn:
+            conn.execute("""INSERT INTO stays(started_at,ended_at,center_lat,center_lon,point_count,created_by)
+                            VALUES ('2025-11-24 03:00:00','2025-11-24 04:00:00',35,135,8,'fixture')""")
+            conn.execute("INSERT INTO visit_stays VALUES (1,1,42.35,'overlap')")
         conn.close()
         with patch.dict(os.environ, CRUMBS_API_TOKEN="owner", CRUMBS_AGENT_TOKEN="agent"):
             app = api.create_app(db.ThreadLocalConnection(path))
@@ -103,6 +107,35 @@ class BoundaryTests(TestCase):
                                                   "dishes": [{"name": "Tea", "basis": "menu"}], "media": [7]}])
             self.assertEqual(answer["agent"]["lookups"], 1)
             self.assertEqual(self.request(path), (200, response))
+
+    def test_restricted_reads_match_the_schema_and_hide_precise_stop_distances(self):
+        for path, model in (("search?category=food", api.contract.SearchResults),
+                            ("visits", api.contract.Visits), ("visit/1", api.contract.VisitDetails),
+                            ("places?q=Grill", api.contract.Places),
+                            ("nearby?lat=35.01&lon=135.77", api.contract.Nearby)):
+            with self.subTest(path=path):
+                code, limited = self.request("/v1/" + path, "agent")
+                self.assertEqual(code, 200)
+                self.assertEqual(limited, model.model_validate(limited).model_dump(mode="json", exclude_unset=True))
+        for token, tier in (("agent", 2), ("owner", 1), ("owner", 2)):
+            _, single = self.request(f"/v1/visit/1?tier={tier}", token)
+            _, near = self.request(f"/v1/anchor?name=Grill&tier={tier}", token)
+            stop = single["visit"]
+            candidate, = single["place_candidates"]
+            anchor = near["visits"][0]["candidates"][0]
+            dwell, = single["stay_matches"]
+            self.assertEqual(candidate["name"], anchor["name"])
+            self.assertEqual(dwell["time_relation"], "overlap")
+            if token == "owner" and tier == 2:
+                self.assertEqual(stop["center_lat"], 35.0116)
+                self.assertEqual((candidate["distance_m"], anchor["distance_m"], dwell["center_distance_m"]),
+                                 (40, 40, 42.35))
+            else:
+                self.assertEqual(stop["center_lat"], 35.01)
+                self.assertNotIn("boundary_source", stop)
+                self.assertNotIn("distance_m", candidate)
+                self.assertNotIn("distance_m", anchor)
+                self.assertEqual(dwell, {"time_relation": "overlap"})
 
     def test_file_preview_requires_owner_exact_type_and_current_confirmation(self):
         path = "/v1/imports/file?source=foursquare"

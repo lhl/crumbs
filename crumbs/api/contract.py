@@ -248,11 +248,23 @@ class Visits(BaseModel):
     visits: list[Visit]
 
 
+class PlaceCandidate(BaseModel):
+    name: str
+    kind: str | None
+    cuisine: str | None
+    evidence: str
+    status: str
+
+
+class DwellMatch(BaseModel):
+    time_relation: str
+
+
 class VisitDetails(BaseModel):
     visit: Visit
     photos: list[Media]
-    place_candidates: list[dict]
-    stay_matches: list[dict]
+    place_candidates: list[PlaceCandidate]
+    stay_matches: list[DwellMatch]
 
 
 class DirectoryEntry(BaseModel):
@@ -262,6 +274,9 @@ class DirectoryEntry(BaseModel):
     name: str
     sector: str
     kind: str | None = None
+    cuisine: str | None = None
+    source: str
+    provenance: str
     distance_m: float | None = None
 
 
@@ -271,3 +286,4 @@ class Places(BaseModel):
 
 class Nearby(Places):
     current_location: Age | None
+    current_location_at: str | None

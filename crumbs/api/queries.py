@@ -6,6 +6,7 @@ import threading
 from .. import current
 from ..geo import visits_within
 from ..places import nearby as places_nearby, search_name
+from . import contract
 
 
 def _place_row(place, tier):
@@ -140,6 +141,16 @@ def coordinates(lat, lon):
     return lat, lon
 
 
+def _fields(row, tier, fields):
+    return dict(row) if tier >= 2 else {k: row[k] for k in fields}
+
+
+def _visit_row(v, tier):
+    d = _fields(v, tier, contract.Visit.model_fields)
+    d["center_lat"], d["center_lon"] = _round(d["center_lat"], tier), _round(d["center_lon"], tier)
+    return d
+
+
 def visits(conn, frm, to, tier):
     rows = conn.execute("SELECT * FROM visits ORDER BY started_at").fetchall()
     out = []
@@ -148,9 +159,7 @@ def visits(conn, frm, to, tier):
             continue
         if to and (not v["started_at"] or v["started_at"][: len(to)] > to):
             continue
-        d = dict(v)
-        d["center_lat"], d["center_lon"] = _round(d["center_lat"], tier), _round(d["center_lon"], tier)
-        out.append(d)
+        out.append(_visit_row(v, tier))
     return {"count": len(out)} if tier == 0 else {"visits": out}
 
 
@@ -176,13 +185,13 @@ def visit(conn, visit_id, tier):
     stays = conn.execute(
         "SELECT stay_id, center_distance_m, time_relation FROM visit_stays WHERE visit_id = ?", (visit_id,)
     ).fetchall()
-    d = dict(v)
-    d["center_lat"], d["center_lon"] = _round(d["center_lat"], tier), _round(d["center_lon"], tier)
+    # These are stored distances from the unrounded stop, unlike distances
+    # computed between approximate points in the nearby and anchor queries.
     return {
-        "visit": d,
+        "visit": _visit_row(v, tier),
         "photos": [_media_row(r, tier) for r in photos],
-        "place_candidates": [dict(c) for c in cands],
-        "stay_matches": [dict(s) for s in stays],
+        "place_candidates": [_fields(c, tier, contract.PlaceCandidate.model_fields) for c in cands],
+        "stay_matches": [_fields(s, tier, contract.DwellMatch.model_fields) for s in stays],
     }
 
 
@@ -224,7 +233,7 @@ def anchor(conn, name, lat, lon, frm, to, radius, tier):
                 "distance_to_anchor_m": round(d) if tier == 2 else round(d, -3),
                 "photo_count": v["photo_count"],
                 "categories": {r["cat"]: r["n"] for r in cats},
-                "candidates": [dict(c) for c in cands],
+                "candidates": [_fields(c, tier, ("name", "kind", "evidence")) for c in cands],
             }
         )
     if tier == 0:

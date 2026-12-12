@@ -191,11 +191,17 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       <h2>Photo evidence</h2>
       <p>Labels and text are model readings. A menu item alone doesn’t establish what you ordered.</p>`;
     const starts = new Map(e.moments.map((m) => [m.media[0], m]));
+    const differentClocks = new Set(e.moments.map(m => m.offset_min)).size > 1;
     for (const [i, p] of e.photos.entries()) {
       const moment = starts.get(p.id);
       if (moment) {
         const h = document.createElement('h3');
-        h.textContent = `${dateRange(moment.start, moment.end)} · ${count(moment.media.length, 'photo')}`;
+        let clock = dateRange(moment.start, moment.end);
+        if (differentClocks && moment.offset_min != null) {
+          const mins = Math.abs(moment.offset_min);
+          clock += ` UTC${moment.offset_min < 0 ? '−' : '+'}${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
+        }
+        h.textContent = `${moment.date} · ${clock} · ${count(moment.media.length, 'photo')}`;
         box.append(h);
       }
       const row = document.createElement('div');

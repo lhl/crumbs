@@ -126,16 +126,15 @@ def _inspect(conn, vid, ex):
     photos = []
     key = descriptions.active_key()
     for r in conn.execute(
-            """SELECT m.id,m.captured_local,m.gps_lat,m.gps_lon,
-                      (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
-                      (SELECT tz_source FROM current_media_time WHERE media_id=m.id) AS tz_source,
+            """SELECT m.id,m.captured_local,m.gps_lat,m.gps_lon,t.offset_min,t.tz_source,
                       c.model AS classifier,c.checkpoint AS triage,
                       json_extract(c.labels_json,'$.category') AS category,
                       e.model AS reader,e.checkpoint AS extraction
                FROM visit_media vm JOIN media_items m ON m.id=vm.media_id
+               LEFT JOIN current_media_time t ON t.media_id=m.id
                LEFT JOIN current_classification c ON c.media_id=m.id
                LEFT JOIN current_extraction e ON e.media_id=m.id
-               WHERE vm.visit_id=? ORDER BY m.captured_local,m.id""", (vid,)):
+               WHERE vm.visit_id=? ORDER BY coalesce(t.utc,t.local),m.id""", (vid,)):
         data = ex.get(r["id"]) or {}
         photo = dict(r)
         readings = data.get("place_name_candidates") or []
@@ -157,7 +156,7 @@ def _inspect(conn, vid, ex):
     return {"photos": photos, "stays": stays, "ranking": ranking, "notes": reasons if isinstance(reasons, list) else [],
             "score_status": score["status"] if score else None,
             "scorer": score["created_by"] if score else None,
-            "moments": [{"start": m["start"], "end": m["end"], "media": m["media"]}
+            "moments": [{k: m[k] for k in ("date", "start", "end", "offset_min", "media")}
                         for m in moments.visit_moments(conn, vid, ex)]}
 
 

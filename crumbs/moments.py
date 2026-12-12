@@ -1,16 +1,18 @@
 """Moments: finer-grained evidence inside a visit, for multi-step recall.
 
 A visit is one stop (group.py: photos within an hour and 300 m), which can
-still span a long lunch and a walk. A "moment" is a run of photos with no
-gap longer than MOMENT_GAP_MIN, usually one meal; `day_timeline` lists the
+still span a long lunch and a walk. A "moment" is a run of photos within
+one local date and offset with no gap longer than MOMENT_GAP_MIN. `day_timeline` lists the
 moments of every stop on a day.
 Everything here is read from stored extractions (photo text, dish names);
 nothing is inferred beyond grouping by time.
 """
 
+from datetime import datetime, timedelta
 import re
+from typing import NamedTuple
 
-from .ask import _food_media, _in_scope
+from .ask import _food_media, _in_scope, dish_basis
 
 MOMENT_GAP_MIN = 20
 _NORM = re.compile(r"[\s\-‐'’`·.,:/()]+")
@@ -21,9 +23,36 @@ def norm(s: str) -> str:
     return _NORM.sub("", (s or "").lower())
 
 
-def _minutes(ts: str) -> int:
-    h, m = int(ts[11:13]), int(ts[14:16])
-    return h * 60 + m
+class Capture(NamedTuple):
+    visit: int
+    photo: int
+    local: str
+    utc: str | None
+    offset: int | None
+
+
+def split(conn, visit_id=None):
+    """Use exact elapsed seconds. Keep both sides of a clock change independently addressable."""
+    scope = "AND vm.visit_id=?" if visit_id is not None else ""
+    rows = conn.execute(f"""
+        SELECT vm.visit_id,t.media_id,t.local,t.utc,t.offset_min
+        FROM visit_media vm JOIN current_media_time t ON t.media_id=vm.media_id
+        WHERE t.precision='second' {scope} ORDER BY vm.visit_id,coalesce(t.utc,t.local),vm.media_id""",
+        (visit_id,) if visit_id is not None else ())
+    gap = timedelta(minutes=MOMENT_GAP_MIN)
+    group: list[Capture] = []
+    last = None
+    for row in rows:
+        shot = Capture(*row)
+        instant = datetime.fromisoformat(shot.utc or shot.local)
+        if group and last is not None and (shot.visit != group[-1].visit or shot.local[:10] != group[-1].local[:10]
+                                           or shot.offset != group[-1].offset or instant - last > gap):
+            yield group
+            group = []
+        group.append(shot)
+        last = instant
+    if group:
+        yield group
 
 
 def _photo_text(data: dict) -> tuple[list[str], str, list[dict]]:
@@ -35,34 +64,31 @@ def _photo_text(data: dict) -> tuple[list[str], str, list[dict]]:
 
 def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
     """Split a visit's photos into moments by time gaps."""
-    rows = conn.execute(
-        "SELECT m.id, m.captured_local AS captured_at FROM visit_media vm JOIN media_items m ON m.id = vm.media_id "
-        "WHERE vm.visit_id = ? AND m.captured_local IS NOT NULL ORDER BY m.captured_local", (visit_id,)).fetchall()
     food = _food_media(conn, visit_id)
-    moments, cur, last = [], None, None
-    for mid, ts in rows:
-        t = _minutes(ts)
-        if cur is None or last is None or t - last > MOMENT_GAP_MIN:
-            cur = {"visit_id": visit_id, "date": ts[:10], "start": ts[11:16], "end": ts[11:16],
-                   "media": [], "food": [], "names": [], "texts": [], "dishes": []}
-            moments.append(cur)
-        last = t
-        cur["end"] = ts[11:16]
-        cur["media"].append(mid)
-        if mid in food:
-            cur["food"].append(mid)
-        names, text, dishes = _photo_text(ex.get(mid, {}))
-        for n in names:
-            if n not in cur["names"]:
-                cur["names"].append(n)
-        line = text.splitlines()[0].strip()[:40] if text else ""
-        if line and line not in cur["texts"] and not any(norm(line) == norm(n) for n in cur["names"] + names):
-            cur["texts"].append(line)
-        for d in dishes:
-            if d["name"] not in [x["name"] for x in cur["dishes"]]:
-                cur["dishes"].append({"name": d["name"], "basis": d.get("basis") or "seen", "media_id": mid})
+    moments = []
+    for group in split(conn, visit_id):
+        first, end = group[0], group[-1]
+        cur = {"visit_id": visit_id, "date": first.local[:10], "start": first.local[11:16], "end": end.local[11:16],
+               "offset_min": first.offset, "media": [shot.photo for shot in group],
+               "food": [shot.photo for shot in group if shot.photo in food], "names": [], "texts": [], "dishes": []}
+        moments.append(cur)
+        found = set()
+        for shot in group:
+            names, text, dishes = _photo_text(ex.get(shot.photo, {}))
+            for n in names:
+                if n not in cur["names"]:
+                    cur["names"].append(n)
+            line = text.splitlines()[0].strip()[:40] if text else ""
+            if line and line not in cur["texts"] and not any(norm(line) == norm(n) for n in cur["names"]):
+                cur["texts"].append(line)
+            for d in dishes:
+                key = (d["name"].strip().casefold(), dish_basis(d))
+                if key not in found:
+                    found.add(key)
+                    cur["dishes"].append({"name": d["name"].strip(), "basis": key[1], "media_id": shot.photo})
     for m in moments:
-        dish_photos = [d["media_id"] for d in m["dishes"] if d["media_id"] in m["food"]]
+        dish_photos = [d["media_id"] for d in sorted(m["dishes"], key=lambda d: d["basis"] != "seen")
+                       if d["media_id"] in m["food"]]
         named = [mid for mid in m["media"] if _photo_text(ex.get(mid, {}))[0]]
         m["photo_id"] = (dish_photos or m["food"] or named or m["media"])[0]
         # Photos carrying text (signs, sleeves, menus), one per distinct reading: what
@@ -86,7 +112,13 @@ def moment_line(m: dict) -> dict:
     if m["texts"]:
         out["photo_text"] = m["texts"][:2]
     if m["dishes"]:
-        out["dishes"] = [d["name"][:50] for d in m["dishes"][:3]]
+        # Limit names, not evidence types. A menu item may also be visible.
+        readings = {}
+        for dish in m["dishes"]:
+            key = dish["name"].casefold()
+            if key in readings or len(readings) < 3:
+                readings.setdefault(key, (dish["name"][:50], []))[1].append(dish["basis"])
+        out["dishes"] = [f"{name} ({', '.join(bases)})" for name, bases in readings.values()]
     if m["text_photos"]:
         out["text_photo_ids"] = m["text_photos"][:3]
     return out
@@ -132,8 +164,9 @@ def find_photos(conn, ex: dict, query: str, area=None, window=None, limit=8) -> 
 
 def day_visits(conn, date: str) -> list[int]:
     return [r[0] for r in conn.execute(
-        "SELECT id FROM visits WHERE substr(started_at, 1, 10) <= ? AND substr(ended_at, 1, 10) >= ? "
-        "ORDER BY started_at", (date, date))]
+        """SELECT vm.visit_id FROM media_items m JOIN visit_media vm ON vm.media_id=m.id
+           JOIN visits v ON v.id=vm.visit_id WHERE m.captured_local>=? AND m.captured_local<date(?,'+1 day')
+           GROUP BY vm.visit_id ORDER BY coalesce(v.started_utc,v.started_at),vm.visit_id""", (date, date))]
 
 
 def moment_card(conn, ex: dict, photo_id: int):

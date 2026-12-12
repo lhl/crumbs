@@ -119,8 +119,8 @@ def _latest_extractions(conn, visit_ids=None):
 
 def _visit_media(conn, visit_id):
     return [r[0] for r in conn.execute(
-        "SELECT vm.media_id FROM visit_media vm JOIN media_items m ON m.id = vm.media_id "
-        "WHERE vm.visit_id = ? ORDER BY m.captured_local", (visit_id,))]
+        "SELECT vm.media_id FROM visit_media vm LEFT JOIN current_media_time t ON t.media_id=vm.media_id "
+        "WHERE vm.visit_id = ? ORDER BY coalesce(t.utc,t.local), vm.media_id", (visit_id,))]
 
 
 def _food_media(conn, visit_id):
@@ -130,15 +130,20 @@ def _food_media(conn, visit_id):
            WHERE vm.visit_id = ? AND json_extract(c.labels_json, '$.category') = 'food'""", (visit_id,))}
 
 
+def dish_basis(dish):
+    return BASIS.get(dish.get("basis"), dish.get("basis") or "unknown")
+
+
 def _visit_dishes(conn, visit_id, ex=None):
     ex = ex if ex is not None else _latest_extractions(conn, [visit_id])
     dishes, seen = [], set()
     for mid in _visit_media(conn, visit_id):
         for d in (ex.get(mid) or {}).get("dish_candidates", []) or []:
             name = (d.get("name") or "").strip()
-            if name and name.lower() not in seen:
-                seen.add(name.lower())
-                dishes.append({"name": name, "basis": BASIS.get(d.get("basis"), d.get("basis") or "seen")})
+            key = (name.casefold(), dish_basis(d))
+            if name and key not in seen:
+                seen.add(key)
+                dishes.append({"name": name, "basis": key[1]})
     # Menu-read names first: they are text evidence, not appearance guesses.
     return sorted(dishes, key=lambda d: d["basis"] != "menu")
 

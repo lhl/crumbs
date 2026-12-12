@@ -1,8 +1,8 @@
 """Review queue answers (REC-02 corrections): the owner confirms, rejects,
 or names the place behind a visit.
 
-Question kinds (reconcile.py): `place` (confirm/reject a candidate, or name
-another), `sign` (confirm means "yes, the sign names this place": recorded
+Question kinds (reconcile.py): `place` (confirm/reject a candidate, select
+another listing or type a name), `sign` (confirm means "yes, the sign names this place": recorded
 as a named answer with the sign text), `checkin` (verify the inferred link),
 `regroup` and `unknown-food` (name it or skip).
 
@@ -13,12 +13,36 @@ scored row is never modified, and re-running `reconcile` leaves user rows
 and answered questions alone. Each question accepts one answer. A fresh question is required to revise it.
 """
 
+import hmac
 import json
 
 from . import calibrate, checkins, corrections
 from .ask import _latest_extractions, visit_card
 
-ANSWERS = ("confirm", "reject", "name", "skip")
+ANSWERS = ("confirm", "reject", "name", "skip", "select")
+
+
+def _candidates(conn, visit_id, question_id, top):
+    """Bind each alternative to the exact listing, evidence, question and photos shown."""
+    rows = conn.execute(
+        """SELECT p.id, p.name, p.source, p.external_id, p.lat, p.lon, MIN(c.distance_m) AS distance_m,
+                  GROUP_CONCAT(DISTINCT c.evidence) AS evidence
+           FROM visit_place_candidates c JOIN places p ON p.id = c.place_id
+           WHERE c.visit_id = ? GROUP BY p.id
+           ORDER BY p.id IS ? DESC, distance_m IS NULL, distance_m, p.id LIMIT 5""",
+        (visit_id, top)).fetchall()
+    if not rows:
+        return []
+    secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+    media = corrections.visit_media_ids(conn, visit_id)
+    result = []
+    for row in rows:
+        item = {k: row[k] for k in ("id", "name", "source", "distance_m", "evidence")}
+        if row["id"] != top:
+            payload = json.dumps([visit_id, question_id, top, media, list(row)], separators=(",", ":"))
+            item["choice"] = hmac.digest(secret, b"review-choice:" + payload.encode(), "sha256").hex()
+        result.append(item)
+    return result
 
 
 def open_questions(conn, limit=20, *, kind=None):
@@ -34,9 +58,13 @@ def open_questions(conn, limit=20, *, kind=None):
             for r in rows]
 
 
-def answer_question(conn, question_id: int, answer: str, name: str | None = None) -> dict:
+def answer_question(conn, question_id: int, answer: str, name: str | None = None, *, choice=None) -> dict:
     if answer not in ANSWERS:
         raise ValueError(f"answer must be one of {', '.join(ANSWERS)}")
+    if (answer == "select") != (choice is not None):
+        raise ValueError("select one offered candidate or omit the choice")
+    if answer == "select" and name is not None:
+        raise ValueError("select a listing or type a name")
     # Claim the exact question under the write lock. A concurrent answer,
     # regroup, or reconciliation must win or lose the entire transaction.
     with conn:
@@ -61,14 +89,26 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
             record["rejected_" + q["kind"]] = q["checkin_id"] or True
             answer = "skip"
 
-        if answer in ("confirm", "reject"):
+        if q["kind"] == "place" and answer in ("confirm", "reject", "select"):
+            current = conn.execute(
+                """SELECT r.top_place_id, p.name FROM visit_resolutions r
+                   JOIN places p ON p.id=r.top_place_id
+                   WHERE r.visit_id=? AND r.created_by!='user' AND EXISTS (
+                       SELECT 1 FROM visit_place_candidates c
+                       WHERE c.visit_id=r.visit_id AND c.place_id=p.id)
+                   ORDER BY r.id DESC LIMIT 1""", (q["visit_id"],)).fetchone()
+            if not current or current[0] != top or (q["subject"] and current[1] != q["subject"]):
+                raise ValueError("candidate changed, refresh review")
+        if answer == "select":
+            options = _candidates(conn, q["visit_id"], question_id, top)
+            selected = next((p for p in options if p.get("choice") == choice), None)
+            if not selected:
+                raise ValueError("candidate changed, refresh review")
+            top, answer = selected["id"], "confirm"
+            record.update(selected_place_id=top, name=selected["name"])
+        elif answer in ("confirm", "reject"):
             if q["kind"] != "place" or top is None:
                 raise ValueError("this question has no candidate place to confirm or reject; answer 'name' instead")
-            current = conn.execute(
-                "SELECT top_place_id FROM visit_resolutions WHERE visit_id = ? AND created_by != 'user' "
-                "ORDER BY id DESC LIMIT 1", (q["visit_id"],)).fetchone()
-            if not current or current[0] != top:
-                raise ValueError("candidate changed, refresh review")
         elif answer == "name":
             if not isinstance(name, str) or not name.strip():
                 raise ValueError("answer 'name' needs a non-empty name")
@@ -102,13 +142,10 @@ def inbox(conn, *, kind=None):
             vid = card["visit_id"]
             # A regrouping question can concern a stop with no food or text.
             card["media"] = list(dict.fromkeys(card["media"] + corrections.visit_media_ids(conn, vid)))[:8]
-            question["candidates"] = [dict(r) for r in conn.execute(
-                """SELECT p.id, p.name, p.source, MIN(c.distance_m) AS distance_m,
-                          GROUP_CONCAT(DISTINCT c.evidence) AS evidence
-                   FROM visit_place_candidates c JOIN places p ON p.id = c.place_id
-                   WHERE c.visit_id = ? GROUP BY p.id
-                   ORDER BY p.id IS ? DESC, distance_m, p.id LIMIT 5""",
-                (vid, card["review"]["place_id"] if card["review"] else None))]
+            question["candidates"] = (
+                _candidates(conn, vid, question["question_id"], card["review"]["place_id"])
+                if card["review"] else []
+            )
         history = []
         for r in conn.execute(
                 """SELECT c.status, c.question, c.created_at, c.answer_json, p.name

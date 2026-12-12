@@ -13,8 +13,10 @@ class Position(BaseModel):
 
 
 class Review(BaseModel):
-    answer: Literal["confirm", "reject", "name", "skip"]
+    model_config = ConfigDict(strict=True, extra="forbid")
+    answer: Literal["confirm", "reject", "name", "skip", "select"]
     name: str | None = None
+    choice: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class FoursquareSync(BaseModel):

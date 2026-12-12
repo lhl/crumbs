@@ -507,7 +507,7 @@ function backToMap() {
   archive.close();
 }
 
-const inbox = createInbox({ renderCards, esc, onOpen: () => { setPlaying(false); archive.close(); },
+const inbox = createInbox({ renderCards, answerReview, esc, onOpen: () => { setPlaying(false); archive.close(); },
   onClose: () => map.resize() });
 const archive = createHistory({
   renderCards, esc,
@@ -531,9 +531,10 @@ const archive = createHistory({
   },
 });
 
-async function answerReview(box, answer) {
+async function answerReview(box, answer, choice) {
   if (box.dataset.saving) return;
   const body = { answer };
+  if (answer === 'select') body.choice = choice;
   if (body.answer === 'name') {
     body.name = box.querySelector('input').value.trim();
     if (!body.name) return;

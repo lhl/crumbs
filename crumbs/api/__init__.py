@@ -457,7 +457,7 @@ def create_app(conn) -> FastAPI:
         from ..review import answer_question
 
         try:
-            return answer_question(conn, id, review.answer, review.name)
+            return answer_question(conn, id, review.answer, review.name, choice=review.choice)
         except ValueError as e:
             return error(400, str(e))
 

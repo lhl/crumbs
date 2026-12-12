@@ -1,6 +1,6 @@
 import { apiFetch } from './api.js';
 
-export function createInbox({ renderCards, esc, onOpen, onClose }) {
+export function createInbox({ renderCards, answerReview, esc, onOpen, onClose }) {
   const get = (id) => document.getElementById(id);
   const panel = get('inbox');
   const button = get('btn-review');
@@ -54,12 +54,32 @@ export function createInbox({ renderCards, esc, onOpen, onClose }) {
         return;
       }
       renderCards(focus, [question.visit]);
-      if (question.candidates.length) {
+      const form = focus.querySelector('form.review');
+      if (form && question.candidates.length) {
         const list = document.createElement('section');
-        list.innerHTML = '<h2>Nearby candidates</h2>' + question.candidates.map((p) =>
-          `<div class="candidate"><b>${esc(p.name)}</b> · ${Math.round(p.distance_m)} m
-            <div class="muted">${esc(p.evidence)} · ${esc(p.source)}</div></div>`).join('');
-        focus.appendChild(list);
+        list.className = 'candidate-list';
+        list.innerHTML = '<h2>Nearby candidates</h2>';
+        for (const p of question.candidates) {
+          const row = document.createElement('div');
+          row.className = 'candidate';
+          const distance = p.distance_m == null ? '' : ` · ${Math.round(p.distance_m)} m`;
+          row.innerHTML = `<div><b>${esc(p.name)}</b>${distance}
+            <div class="muted">${esc(p.evidence)} · ${esc(p.source)}</div></div>`;
+          if (p.choice) {
+            const pick = document.createElement('button');
+            pick.type = 'button';
+            pick.textContent = 'Confirm this place';
+            pick.setAttribute('aria-label', `Confirm ${p.name}${distance}`);
+            pick.addEventListener('click', () => answerReview(form, 'select', p.choice));
+            row.appendChild(pick);
+          } else {
+            const tag = document.createElement('span');
+            tag.textContent = 'In question';
+            row.appendChild(tag);
+          }
+          list.appendChild(row);
+        }
+        form.appendChild(list);
       }
     } catch (e) {
       if (current === request) status.textContent = `Could not load the inbox. ${e.message}. Check the API and refresh.`;

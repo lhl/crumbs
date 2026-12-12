@@ -25,6 +25,8 @@ Use the review form on a stop to confirm, reject, skip, or name the place when a
 
 Open **Review places** and choose **Place candidates** in **Show** to focus on directory questions. The other filters cover check-in links, signs, unnamed food stops and stops changed by regrouping. Filtering keeps the priority order within the current queue. The totals and recent answers cover all questions. If a group runs out, choose **All questions** to continue. The progress line counts only current eligible judgments.
 
+Look under **Nearby candidates** for up to five directory listings. If you recognize another listing, choose **Confirm this place** beside it. Your confirmation attaches to that listing. The original suggestion stays visible in History and receives no rejection. **Save name** records just the name, which can be useful when the place is missing from the list. Choose **Skip** if you are unsure.
+
 `crumbs calibrate` reports how many stops have a confirmation or rejection of a specific directory candidate that still has evidence. A typed name may be an alias, so it supplies no yes or no judgment. Skips, sign readings and check-in answers also stay out of calibration. Each stop counts at most once.
 
 With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. Its accuracy is measured on those same answers. To use the fit, run `crumbs calibrate --apply` and then `crumbs reconcile`. To return to hand-set weights, run `crumbs calibrate --reset` and then `crumbs reconcile`. Neither option changes owner answers.

@@ -96,3 +96,5 @@ The owner label API uses `visible_name` with a string for the transcription, an 
 - Transcription recall checks whether the name appears in visible text, with word boundaries for non-CJK targets.
 - Abstention recall credits a read with no proposed name when none is legible. The report counts spurious names separately. Missing extractions never earn credit.
 - Balanced recall averages name and abstention recall equally. It requires both positive and negative labels.
+
+[Compare crops](regions.md#compare-venue-name-readings) to score the same vision model on three views of each image. Use `crumbs-shisa compare-crops --synthetic` for generated scenes only.

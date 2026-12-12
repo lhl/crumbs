@@ -50,3 +50,22 @@ class CheckTests(TestCase):
                 contextlib.redirect_stderr(message), self.assertRaises(SystemExit):
             cli.main(["check-models"])
         self.assertNotIn("synthetic-private-body", message.getvalue())
+
+    def test_crop_comparison_calls_vision_with_temporary_images_only(self):
+        output = io.StringIO()
+        seen = []
+
+        def read(path, target):
+            self.assertTrue(path.is_file())
+            seen.append(path)
+            return extraction("blank")
+
+        with patch("crumbs.db.connect", side_effect=AssertionError("accessed owner store")), \
+                patch("crumbs.extract.extract_one", side_effect=read), contextlib.redirect_stdout(output):
+            self.assertEqual(cli.main(["compare-crops", "--synthetic"]), 0)
+        self.assertEqual(len(seen), 12)
+        self.assertFalse(any(p.exists() for p in seen))
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["complete"], 4)
+        for metrics in report["scores"].values():
+            self.assertEqual((metrics["present"], metrics["correct_abstentions"]), (3, 1))

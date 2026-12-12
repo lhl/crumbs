@@ -24,7 +24,7 @@ def _bounds(start, end, span, length):
     return lo, hi - lo
 
 
-def _render(data, coder, row):
+def _render(data, coder, row, *, center=False):
     # Use the same frame and orientation as photo import. Older HEICs can
     # report unrotated EXIF dimensions even for a rotated first frame.
     cmd = [MAGICK, "-limit", "thread", "2", "-limit", "width", "16384", "-limit", "height", "16384"]
@@ -45,6 +45,8 @@ def _render(data, coder, row):
         return None
     x, width = _bounds(row["x0"], row["x1"], row["width"], w)
     y, height = _bounds(row["y0"], row["y1"], row["height"], h)
+    if center:
+        x, y, width, height = w // 4, h // 4, max(1, w // 2), max(1, h // 2)
     jpeg = convert(*source, "-crop", f"{width}x{height}+{x}+{y}", "+repage",
                    "-resize", "1024x1024>", "-strip", "-quality", "92", "jpeg:-")
     if jpeg.startswith(b"\xff\xd8") and jpeg.endswith(b"\xff\xd9"):
@@ -52,7 +54,7 @@ def _render(data, coder, row):
     return None
 
 
-def crop(conn, media_id, region_id):
+def crop(conn, media_id, region_id, *, center=False):
     """Prefer a hash-verified original. Never substitute another region or the full file."""
     row = conn.execute(
         """SELECT r.*,m.source_path,m.content_hash FROM current_regions r JOIN media_items m ON m.id=r.media_id
@@ -75,7 +77,7 @@ def crop(conn, media_id, region_id):
             data = path.read_bytes()
             if origin == "original" and sha256(data).hexdigest() != row["content_hash"]:
                 continue
-            payload = _render(data, coder, row)
+            payload = _render(data, coder, row, center=center)
             if payload:
                 return payload, origin
         except (OSError, ValueError, subprocess.SubprocessError):

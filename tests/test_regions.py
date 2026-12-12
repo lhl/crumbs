@@ -132,3 +132,28 @@ class RegionTests(TestCase):
         self.assertEqual(crops.crop(self.c, 1, 1)[1], "analysis")
         preview.unlink()
         self.assertIsNone(crops.crop(self.c, 1, 1))
+
+    def test_compare_excludes_unlabeled_and_never_writes_results(self):
+        from crumbs import crop_eval, labels
+        from test_model_check import extraction
+
+        regions.import_sam(self.c, self.root)
+        with patch("crumbs.extract.extract_one") as model:
+            self.assertEqual(crop_eval.compare(self.c)["complete"], 0)
+            model.assert_not_called()
+        labels.save(self.c, 1, {"category": "trip", "visible_name": "North Wind Inn", "revision": 0})
+        before = self.c.total_changes
+        with patch("crumbs.extract.extract_one", side_effect=[extraction("blank"), extraction("menu"),
+                                                             extraction("sign")]):
+            report = crop_eval.compare(self.c)
+        self.assertEqual(report["complete"], 1)
+        self.assertEqual(report["scores"]["region"]["name_hits"], 1)
+        self.assertEqual(report["scores"]["whole"]["name_hits"], 0)
+        self.assertEqual(report["by_crop_source"]["analysis"], report["scores"])
+        self.assertNotIn("North Wind", str(report))
+        self.assertEqual(self.c.total_changes, before)
+        with patch("crumbs.extract.extract_one", side_effect=[extraction("sign"), ValueError("bad reply")]):
+            failed = crop_eval.compare(self.c)
+        self.assertEqual((failed["complete"], failed["failed"], failed["reads"]), (0, 1, 2))
+        self.assertEqual(failed["scores"]["whole"]["labeled"], 0)
+        self.assertNotIn("bad reply", str(failed))

@@ -68,6 +68,8 @@ def main(argv=None) -> int:
     p_api.add_argument("--host", default="127.0.0.1",
                        help="bind address; outside localhost requires CRUMBS_API_TOKEN")
     sub.add_parser("score", help="score model output against user labels (DAT-06)")
+    p_crops = sub.add_parser("compare-crops", help="call vision on labeled photos, center crops and region crops")
+    p_crops.add_argument("--synthetic", action="store_true", help="use only generated images without opening a store")
     p_compare = sub.add_parser("compare-models", help="compare stored decisions on shared owner labels, offline")
     p_compare.add_argument("files", nargs="*", metavar="NAME=FILE", help="optional saved classification JSONL")
     p_rec = sub.add_parser("reconcile", help="evidence-score visits and build the ranked review queue (REC-02)")
@@ -84,6 +86,22 @@ def main(argv=None) -> int:
     sub.add_parser("correlate", help="cross-correlate photo visits with location stays")
 
     args = ap.parse_args(argv)
+    if args.cmd == "compare-crops":
+        import json
+        from contextlib import closing
+        from .crop_eval import compare, synthetic
+
+        try:
+            if args.synthetic:
+                result = synthetic()
+            else:
+                with closing(db.connect(config.DB_PATH)) as conn:
+                    db.init_schema(conn)
+                    result = compare(conn)
+        except Exception as e:
+            ap.error(f"Crop comparison failed ({type(e).__name__}). Check vision settings and image tools.")
+        print(json.dumps(result, indent=2))
+        return int(result["failed"] > 0 or result["unavailable"] > 0)
     if args.cmd == "import-foursquare-credentials":
         from .foursquare import import_credentials
 

@@ -46,10 +46,14 @@ def read(conn, source=None, before=None, *, limit: int | None = PAGE):
         conn.execute("RELEASE import_ledger")
 
 
+class MissingBatch(ValueError):
+    """The import is absent or was already removed."""
+
+
 def batch(conn, batch_id):
     rows = _read(conn, [], None, 1, batch_id)
     if not rows["items"]:
-        raise ValueError("Import not found")
+        raise MissingBatch("Import not found")
     return rows["items"][0]
 
 

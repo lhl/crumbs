@@ -31,6 +31,12 @@ class ReopenReview(BaseModel):
     key: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class RemoveImport(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    action: Literal["remove"]
+    confirmation: str = Field(pattern=r"^[0-9a-f]{20}$")
+
+
 class FoursquareSync(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     scope: Literal["checkins"]

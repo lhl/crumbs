@@ -3,7 +3,7 @@
 from threading import Lock
 
 from .. import clock_review, foursquare, home_review, pipeline, stop_boundaries, trip_boundaries, venue_preferences
-from ..sources import files
+from ..sources import files, ledger, removal
 from .guard import error
 
 
@@ -34,6 +34,17 @@ class ArchiveUpdates:
 
     def venue_preference(self, conn, checkin_id, item):
         return self._edit(lambda: venue_preferences.change(conn, checkin_id, **item.model_dump()), "the venue preference")
+
+    def remove_import(self, conn, batch_id, confirmation):
+        def apply():
+            try:
+                return removal.remove(conn, batch_id, confirmation)
+            except ledger.MissingBatch:
+                return error(404, "Import unavailable. Refresh the import list.")
+            except removal.StaleRemoval:
+                return error(409, "The archive changed or removal is blocked. Preview this import again.")
+
+        return self._edit(apply, "the selected import")
 
     def upload(self, conn, source, data, confirm):
         def read():

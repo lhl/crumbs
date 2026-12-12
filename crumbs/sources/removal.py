@@ -217,6 +217,10 @@ def _delete(conn, kind, plan):
                     imported_at=datetime('now') WHERE id=?""", args)
 
 
+class StaleRemoval(ValueError):
+    """A prior removal preview cannot authorize this change."""
+
+
 def remove(conn, batch_id, confirm=None):
     if conn.in_transaction:
         raise ValueError("Finish the current transaction before inspecting a removal.")
@@ -227,9 +231,9 @@ def remove(conn, batch_id, confirm=None):
     with runs.atomic(conn) as batch:
         kind, plan = _plan(batch, batch_id)
         if plan["blocked"]:
-            raise ValueError("Import has unresolved dependencies. Preview the import again.")
+            raise StaleRemoval("Import has unresolved dependencies. Preview the import again.")
         if not confirm.isascii() or not hmac.compare_digest(confirm, plan.pop("confirmation")):
-            raise ValueError("Confirmation does not match this archive and revision. Preview the import again.")
+            raise StaleRemoval("Confirmation does not match this archive and revision. Preview the import again.")
         _delete(batch, kind, plan)
         done = pipeline.run(batch, inference=False) if plan["effects"]["may_rebuild"] else {}
         return {"removed": batch_id, "effects": plan["effects"], "rebuilt": list(done)}

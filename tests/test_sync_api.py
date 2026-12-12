@@ -51,6 +51,62 @@ class SyncTests(TestCase):
         self.token.assert_not_called()
         self.fetch.assert_not_called()
 
+    def test_import_removal_checks_the_exact_preview_and_rolls_back_on_failure(self):
+        path = "/v1/imports/1/removal"
+        self.request(role="agent", path=path, status=403)
+        self.request(path=path + "?tier=0", status=403)
+        self.request(path=path, status=404)
+        with closing(db.connect(self.store)) as c:
+            foursquare.import_bytes(c, json.dumps([checkin("omit-first", "omit-name")]).encode())
+        report = self.request(path=path)
+        self.assertEqual(report["batch"]["retained"], {"checkin_versions": 1})
+        self.assertFalse(report["blocked"])
+        self.assertEqual(report, self.request(path=path))
+        edit = {"action": "remove", "confirmation": report["confirmation"]}
+        self.request(edit, role="agent", path=path, status=403)
+        self.request(edit, path=path + "?tier=0", status=403)
+        for bad in ({}, {"action": "remove"}, edit | {"action": "preview"}, edit | {"extra": "omit"},
+                    edit | {"confirmation": None}, edit | {"confirmation": "omit"}):
+            self.request(bad, path=path, status=400)
+        self.request(edit | {"confirmation": "0" * 20}, path=path, status=409)
+        with closing(db.connect(self.store)) as c:
+            foursquare.import_bytes(c, json.dumps([checkin("omit-second", "omit-next")]).encode())
+        self.request(edit, path=path, status=409)
+        edit["confirmation"] = self.request(path=path)["confirmation"]
+        self.request(edit, path="/v1/imports/2/removal", status=409)
+        with patch.object(pipeline, "run", side_effect=RuntimeError("omit-stage")):
+            self.request(edit, path=path, status=503)
+        self.assertEqual(self.request(path=path)["confirmation"], edit["confirmation"])
+        result = self.request(edit, path=path)
+        self.assertEqual(result["removed"], 1)
+        self.assertIn("reconcile", result["rebuilt"])
+        self.request(edit, path=path, status=404)
+        self.request(path=path, status=404)
+        self.assertEqual([i["id"] for i in self.request(path="/v1/imports")["items"]], [2])
+        with closing(db.connect(self.store)) as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 1)
+            self.assertFalse(pipeline.stale_stages(c))
+        self.fetch.assert_not_called()
+        self.token.assert_not_called()
+
+    def test_saved_preference_prevents_removal_until_cleared(self):
+        path = "/v1/imports/1/removal"
+        with closing(db.connect(self.store)) as c:
+            foursquare.import_bytes(c, json.dumps([checkin("omit-first")]).encode())
+        edit = {"action": "remove", "confirmation": self.request(path=path)["confirmation"]}
+        def save(saved):
+            row, = self.request(path="/v1/checkins")["items"]
+            self.request(row["preference"] | {"saved": saved}, path="/v1/checkins/1/preference")
+        save(True)
+        blocked = self.request(path=path)
+        self.assertNotIn("confirmation", blocked)
+        self.assertIn("saved or liked", str(blocked["blocked"]))
+        self.request(edit, path=path, status=409)
+        save(False)
+        self.request(edit, path=path, status=409)
+        edit["confirmation"] = self.request(path=path)["confirmation"]
+        self.assertEqual(self.request(edit, path=path)["removed"], 1)
+
     def test_venue_choices_require_owner_and_current_evidence(self):
         with closing(db.connect(self.store)) as c:
             foursquare.import_bytes(c, json.dumps([checkin("omit-a"), checkin("omit-b")]).encode())
@@ -309,6 +365,10 @@ class SyncTests(TestCase):
                 self.assertEqual(self.request(), {"state": "running", "read": 1, "reported": 2})
                 self.request(body, status=409)
                 self.request({"scope": "derived"}, path="/v1/rebuild", status=409)
+                path = "/v1/imports/1/removal"
+                code = self.request(path=path)["confirmation"]
+                busy = self.request({"action": "remove", "confirmation": code}, path=path, status=409)
+                self.assertIn("already running", busy["error"])
                 busy = self.request({"key": "0" * 64, "state": "0" * 64, "decision": "split"},
                                     path="/v1/trip-boundaries", status=409)
                 self.assertIn("already running", busy["error"])

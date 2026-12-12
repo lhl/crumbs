@@ -246,6 +246,19 @@ def create_app(conn) -> FastAPI:
 
         return ledger.read(conn, source, before)
 
+    @owner.get("/imports/{id}/removal")
+    def preview_removal(id: Identifier):
+        from ..sources import ledger, removal
+
+        try:
+            return removal.remove(conn, id)
+        except ledger.MissingBatch:
+            return error(404, "Import unavailable. Refresh the import list.")
+
+    @owner.post("/imports/{id}/removal")
+    def remove_import(id: Identifier, item: contract.RemoveImport):
+        return updates.remove_import(conn, id, item.confirmation)
+
     @owner.post("/imports/file")
     async def upload(request: Request, source: Format, x_crumbs_confirm: Annotated[
             str | None, Header(pattern=r"^[0-9a-f]{64}$")] = None):

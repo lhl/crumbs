@@ -18,17 +18,18 @@ Best uses of this source, in order:
 import json
 import math
 from bisect import bisect_left
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from .timeutil import utc_ms, utc_naive
+from .timeutil import overnight_instants, utc_ms, utc_naive
 
 ACC_MAX_M = 200.0          # points worse than this are stored but not used for stays
 STAY_RADIUS_M = 150.0
 STAY_MIN_MINUTES = 20
 STAY_EXIT_POINTS = 2       # consecutive points outside the radius that end a stay
 STAY_MAX_GAP_H = 12        # a silent gap this long still continues a stay if the next point is inside
-STAY_ALGO = "stay-v2(r=150m,min=20min,exit=2pts,gap<=12h,median,acc<=200m)"
+STAY_ALGO = "stay-v3(local-03,r=150m,min=20min,exit=2pts,gap<=12h,median,acc<=200m)"
 STAY_PREFIX = "stay-"
 
 
@@ -117,19 +118,13 @@ def dwell_clusters(pts) -> list[list]:
     return clusters
 
 
-def _local(ts_ms: int, zone: str | None) -> datetime:
-    from .tz import zone_offset_min
-
-    utc = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).replace(tzinfo=None)
-    return utc + timedelta(minutes=zone_offset_min(zone, utc) if zone else 0)
+def _local(ts_ms: int, zone: str) -> datetime:
+    return datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).astimezone(ZoneInfo(zone))
 
 
 def is_overnight(start_local: datetime, end_local: datetime) -> bool:
-    """The stay contains a local 03:00."""
-    three = start_local.replace(hour=3, minute=0, second=0, microsecond=0)
-    if start_local > three:
-        three += timedelta(days=1)
-    return three <= end_local
+    """The stay contains a real local 03:00."""
+    return next(overnight_instants(start_local, end_local), None) is not None
 
 
 def derive_stays(conn) -> dict:
@@ -149,12 +144,16 @@ def derive_stays(conn) -> dict:
             n = len(s)
             lat, lon = sum(p[1] for p in s) / n, sum(p[2] for p in s) / n
             zone = zone_at(lat, lon)
-            a, b = _local(s[0][0], zone), _local(s[-1][0], zone)
-            night = is_overnight(a, b)
+            start = end = None
+            night = False
+            if zone:
+                a, b = _local(s[0][0], zone), _local(s[-1][0], zone)
+                start, end = a.strftime("%Y-%m-%d %H:%M:%S"), b.strftime("%Y-%m-%d %H:%M:%S")
+                night = is_overnight(a, b)
             conn.execute(
                 "INSERT INTO stays (started_at, ended_at, started_local, ended_local, zone, overnight, center_lat, "
                 "center_lon, point_count, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (_iso(s[0][0]), _iso(s[-1][0]), a.strftime("%Y-%m-%d %H:%M:%S"), b.strftime("%Y-%m-%d %H:%M:%S"),
+                (_iso(s[0][0]), _iso(s[-1][0]), start, end,
                  zone, int(night), lat, lon, n, STAY_ALGO))
             kept += 1
             overnight += night

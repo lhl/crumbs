@@ -23,9 +23,12 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from statistics import median
 
-from .geo import cell, haversine_m
+from zoneinfo import ZoneInfo
 
-ALGO = "home-v1(nights,month,3x3,min=4)"
+from .geo import cell, haversine_m
+from .timeutil import utc_naive
+
+ALGO = "home-v2(local-nights,month,3x3,min=4)"
 NIGHT_START, NIGHT_END = 22, 6
 MIN_NIGHTS = 4
 MERGE_KM = 2.0
@@ -42,7 +45,7 @@ def _night_of(local: datetime) -> date | None:
 
 def observations(conn):
     """(local datetime, lat, lon) from photos and the location track."""
-    from .tz import zone_at, zone_offset_min
+    from .tz import zone_at
 
     out = []
     for r in conn.execute(
@@ -51,10 +54,10 @@ def observations(conn):
         out.append((datetime.fromisoformat(r[0]), r[1], r[2]))
     for ts, lat, lon in conn.execute(
             "SELECT recorded_at, lat, lon FROM location_records WHERE accuracy_m IS NULL OR accuracy_m <= 200"):
-        utc = datetime.fromisoformat(ts)
         zone = zone_at(lat, lon)
-        off = zone_offset_min(zone, utc) if zone else 0  # offset at the UTC instant: close enough for night/day
-        out.append((utc + timedelta(minutes=off), lat, lon))
+        if zone:
+            local = utc_naive(ts).astimezone(ZoneInfo(zone)).replace(tzinfo=None)
+            out.append((local, lat, lon))
     return out
 
 

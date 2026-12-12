@@ -33,7 +33,7 @@ from .geo import haversine_m, locate
 STOP_GAP_MIN = 60
 STOP_RADIUS_M = 300
 MAX_GAP_DAYS = 2
-ALGO = f"group-v2(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m,trip=away>{home.AWAY_KM:g}km)"
+ALGO = f"group-v2(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m,trip=away>{home.AWAY_KM:g}km)+{home.ALGO}"
 PREFIX = "group-"
 
 

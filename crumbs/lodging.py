@@ -1,9 +1,10 @@
 """Explain overnight stops from existing sources, without inferring a hotel from proximity."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import home, itinerary, places
+from .timeutil import overnight_instants, utc_naive
 
 
 RADIUS_M = 150
@@ -23,16 +24,9 @@ def _overnights(stay):
         zone = ZoneInfo(stay["zone"])
     except (ValueError, ZoneInfoNotFoundError):
         return
-    start = datetime.fromisoformat(stay["started_local"])
-    end = datetime.fromisoformat(stay["ended_local"])
-    three = start.replace(hour=3, minute=0, second=0, microsecond=0)
-    if three < start:
-        three += timedelta(days=1)
-    while three <= end:
-        stamp = three.replace(tzinfo=zone).astimezone(timezone.utc)
-        if stamp.astimezone(zone).replace(tzinfo=None) == three:
-            yield (three.date() - timedelta(days=1)).isoformat(), stamp.replace(tzinfo=None)
-        three += timedelta(days=1)
+    start = utc_naive(stay["started_at"]).astimezone(zone)
+    end = utc_naive(stay["ended_at"]).astimezone(zone)
+    yield from overnight_instants(start, end)
 
 
 def _trip(trips, instant):

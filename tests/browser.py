@@ -780,6 +780,10 @@ def main(root):
         page.set_default_timeout(8000)
         page.locator("#btn-status").click()
         expect(page.locator("#archive-content")).to_contain_text("Models and privacy")
+        expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 3 with classify")
+        # The lodging photo already has a reading but no longer routes to extraction.
+        expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 2 with extract")
+        expect(page.locator("#archive-content")).to_contain_text("can send photos again")
         expect(page.locator("#archive-content")).to_contain_text("2 were unavailable")
         expect(page.locator("#archive-content")).to_contain_text("45 reported")
         expect(page.locator("#archive-content")).not_to_contain_text("omit-check-in-id")

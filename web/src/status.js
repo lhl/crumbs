@@ -170,9 +170,22 @@ function report(body, data, reload, saved) {
     body.append(updateControls('rebuild', data, reload));
   }
   for (const issue of issues) body.append(element('p', `${issue.stage} · ${issue.status} · check crumbs runs`, 'archive-warning'));
+  const direct = data.standalone_pending;
+  const compare = direct && (direct.classify !== pending.classify || direct.extract !== pending.extract);
   for (const [role, title, key] of [['decision', 'Classified', 'classify'], ['vision', 'Photos read', 'extract'], ['embed', 'Visual embeddings', 'embed']]) {
     const total = role === 'decision' ? counts.current_classification : role === 'vision' ? counts.current_extraction : counts.active_embeddings;
-    body.append(metric(title, amount(total), pending[key] ? `${amount(pending[key])} pending` : 'No pending work'));
+    const row = metric(title, amount(total), pending[key] ? `${amount(pending[key])} pending` : 'No pending work');
+    if (compare && key !== 'embed') {
+      row.querySelector('small').replaceChildren(`${amount(pending[key])} pending with `, element('code', 'run'),
+        ` · ${amount(direct[key])} with `, element('code', key));
+    }
+    body.append(row);
+  }
+  if (compare) {
+    const note = element('p', '', 'archive-warning batch-scope');
+    note.append(element('code', 'classify'), ' and ', element('code', 'extract'),
+      ' can send photos again when the model checkpoint changes. Refresh after classification to check how many photos need reading.');
+    body.append(note);
   }
   body.append(metric('Photo descriptions', amount(counts.descriptions), `${amount(counts.captions)} with captions · optional`));
   body.append(metric('Stored moments', amount(counts.current_moments), 'Timed photo groups within stops'));

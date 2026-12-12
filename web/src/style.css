@@ -529,6 +529,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .backup-receipt code { user-select: all; }
 .archive-imports b { display: block; margin-bottom: 3px; }
 #archive code { display: block; margin-top: 4px; }
+#archive :is(.archive-row,.batch-scope) code { display: inline; font-weight: 600; }
 #archive p.archive-warning { padding: 10px; border-radius: 8px; background: #fff4e7; }
 @media (max-width: 450px) {
   .archive-bar h1 { font-size: 16px; }

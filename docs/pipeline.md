@@ -17,7 +17,7 @@ The registry in `crumbs/sources/` handles CLI registration and inventory. New re
 
 ## Check batch size before sending photos
 
-Run `crumbs status` or `crumbs-shisa status` with the same archive and model settings as the intended command. The counts cover the photos currently in the archive.
+Open **Status → Processing** for the server’s pending photo counts. When the individual commands would select a different number of photos, the app shows both counts. In the terminal, run `crumbs status` or `crumbs-shisa status` with the same archive and model settings as the intended command. The counts cover the photos currently in the archive.
 
 | Command | Status field | Which photos qualify |
 | --- | --- | --- |

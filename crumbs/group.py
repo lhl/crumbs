@@ -156,7 +156,9 @@ def _build_trips(conn):
     obs = home.observations(conn)
     periods = home.detect_periods(obs)
     home.write_periods(conn, periods)
-    return {"home_periods": len(periods), **_trips(conn, visits, obs, home.HomeIndex(periods))}
+    homes = home.active_index(conn)
+    return {"home_periods": len(periods), "active_home_periods": len(homes.periods),
+            **_trips(conn, visits, obs, homes)}
 
 
 def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
@@ -171,7 +173,7 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
         h = homes.at(day)
         assert h is not None  # Empty home indexes return before trip assembly.
         seen_days.add(day)
-        distance = haversine_m(h["lat"], h["lon"], lat, lon) / 1000.0
+        distance = haversine_m(h["center_lat"], h["center_lon"], lat, lon) / 1000.0
         far[day] = max(far[day], distance)
         return distance
 

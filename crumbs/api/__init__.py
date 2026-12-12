@@ -298,6 +298,16 @@ def create_app(conn) -> FastAPI:
         except LookupError:
             return error(404, "no such photo")
 
+    @owner.get("/home-periods")
+    def home_periods():
+        from ..home_review import summary
+
+        return summary(conn)
+
+    @owner.post("/home-periods")
+    def review_home(item: contract.HomeReview):
+        return updates.review_home(conn, item)
+
     @owner.post("/trip-name")
     def rename_trip(item: contract.TripName):
         from ..trip_names import StaleTrip, rename

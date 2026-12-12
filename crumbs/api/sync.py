@@ -2,22 +2,41 @@
 
 from threading import Lock
 
-from .. import foursquare, pipeline
+from .. import foursquare, home_review, pipeline
 from .guard import error
 
 
 class ArchiveUpdates:
     def __init__(self):
         self._lock = Lock()
+        self._home_edit = False
         self._states = {"checkin_sync": {"state": "idle"}, "rebuild": {"state": "idle"}}
 
     def progress(self):
         with self._lock:
             return {k: state.copy() for k, state in self._states.items()}
 
+    def _busy(self):
+        return self._home_edit or any(job["state"] == "running" for job in self._states.values())
+
+    def review_home(self, conn, item):
+        with self._lock:
+            if self._busy():
+                return error(409, "An archive update is already running.")
+            self._home_edit = True
+        try:
+            return home_review.review(conn, **item.model_dump())
+        except home_review.StalePeriod:
+            return error(409, "The period or its evidence changed. Refresh home periods and check for pending stages.")
+        except Exception:
+            return error(503, "Could not update home periods. Please try again.")
+        finally:
+            with self._lock:
+                self._home_edit = False
+
     def _run(self, key, action, initial, failure, status):
         with self._lock:
-            if any(job["state"] == "running" for job in self._states.values()):
+            if self._busy():
                 return error(409, "An archive update is already running.")
             self._states[key] = {"state": "running", **initial}
 

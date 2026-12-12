@@ -32,7 +32,8 @@ def stages():
               lambda c: _record(c, "tz", tz.ALGO, tz.estimate)),
         Stage("group", group.STOPS_ALGO, ("media_items", "tz_estimates"),
               ("visits", "visit_media"), group.build_stops),
-        Stage("trips", group.TRIPS_ALGO, ("media_items", "tz_estimates", "location_records", "visits", "visit_media"),
+        Stage("trips", group.TRIPS_ALGO,
+              ("media_items", "tz_estimates", "location_records", "visits", "visit_media", "home_exclusions"),
               ("home_periods", "trips", "trip_visits"), group.build_trips),
         Stage("moments", moments.ALGO, ("media_items", "tz_estimates", "visits", "visit_media"),
               ("moments", "moment_media", "moment_snapshot"), moments.build),
@@ -129,8 +130,17 @@ def run(conn, root=None, workers=4, inference=True, *, progress=None):
     if inference:
         _models(conn, workers, done)
 
+    return _refresh(conn, stages(), done, progress)
+
+
+def refresh_trips(batch: runs.Batch):
+    """Update only the trip projection while a home edit holds the write lock."""
+    return _refresh(batch, [s for s in stages() if s.name in {"trips", "segments"}], {}, None)
+
+
+def _refresh(conn, selected, done, progress):
     state = dict(conn.execute("SELECT stage,signature FROM pipeline_state"))
-    for stage in stages():
+    for stage in selected:
         before = dict(conn.execute("SELECT dataset,revision FROM revisions"))
         if state.get(stage.name) == _signature(stage, before):
             continue

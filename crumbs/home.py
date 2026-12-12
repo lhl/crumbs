@@ -17,6 +17,7 @@ location record) is more than AWAY_KM from that day's home, *home* when
 there are observations and none is that far, and *unknown* otherwise.
 """
 
+import hmac
 import json
 from bisect import bisect_right
 from collections import Counter, defaultdict
@@ -115,6 +116,24 @@ def detect_periods(obs) -> list[dict]:
 def _next_month(m: str) -> str:
     y, mo = map(int, m.split("-"))
     return f"{y + mo // 12:04d}-{mo % 12 + 1:02d}"
+
+
+def reviewed_periods(conn):
+    """Associate owner decisions only with the exact local evidence summary."""
+    key = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+    reviews = {r["period_key"]: r for r in conn.execute("SELECT * FROM current_home_reviews")}
+    for row in conn.execute("SELECT * FROM home_periods ORDER BY started_on,id"):
+        anchor = [row[k] for k in ("started_on", "ended_on", "center_lat", "center_lon", "nights",
+                                   "months_json", "created_by")]
+        period_key = hmac.digest(key, b"home:" + json.dumps(anchor).encode(), "sha256").hex()
+        answer = reviews.get(period_key)
+        yield {**dict(row), "key": period_key, "revision": answer["id"] if answer else 0,
+               "decision": answer["decision"] if answer else None}
+
+
+def active_index(conn):
+    """Use the same effective home periods for trips, lodging and trip legs."""
+    return HomeIndex([r for r in reviewed_periods(conn) if r["decision"] != "exclude"])
 
 
 class HomeIndex:

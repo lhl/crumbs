@@ -51,6 +51,49 @@ class SyncTests(TestCase):
         self.token.assert_not_called()
         self.fetch.assert_not_called()
 
+    def test_home_periods_never_return_points_and_edits_reserve_the_rebuild_slot(self):
+        from test_group import HOME
+
+        path = "/v1/home-periods"
+        self.request(path=path, role="agent", status=403)
+        self.request(path=path + "?tier=0", status=403)
+        with closing(db.connect(self.store)) as c:
+            with c:
+                c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES ('photos','omit','omit')")
+                c.executemany("""INSERT INTO media_items(content_hash,source_path,rel_path,captured_local,
+                    captured_offset_min,captured_precision,gps_lat,gps_lon,import_id)
+                    VALUES (?,'omit','omit',?,540,'second',?,?,1)""",
+                    [(f"synthetic-{i}", f"2025-01-{i:02d} 23:00:00", *HOME) for i in range(1, 14)])
+            pipeline.run(c, inference=False)
+        period, = self.request(path=path)["items"]
+        self.assertEqual(set(period), {"key", "revision", "started_on", "ended_on", "nights",
+                                      "active", "decision", "area"})
+        body = {"key": period["key"], "revision": 0, "decision": "exclude"}
+        self.request(body, path=path, role="agent", status=403)
+        self.request(body | {"token": "omit"}, path=path, status=400)
+        self.request(body | {"decision": "omit"}, path=path, status=400)
+        entered, proceed = threading.Event(), threading.Event()
+
+        def pause(*args, **kwargs):
+            entered.set()
+            self.assertTrue(proceed.wait(4))
+            raise RuntimeError("omit")
+
+        with patch.object(pipeline, "refresh_trips", side_effect=pause), ThreadPoolExecutor(1) as workers:
+            post = workers.submit(self.request, body, path=path, status=503)
+            try:
+                self.assertTrue(entered.wait(3))
+                self.request(body, path=path, status=409)
+                self.request({"scope": "derived"}, path="/v1/rebuild", status=409)
+                self.request({"scope": "checkins"}, status=409)
+            finally:
+                proceed.set()
+            self.assertIn("Could not update", post.result()["error"])
+        self.assertEqual(self.request(path=path)["items"], [period])
+        self.assertEqual(self.request(body, path=path)["active"], 0)
+        self.request(body, path=path, status=409)
+        self.fetch.assert_not_called()
+
     def test_import_ledger_filters_and_paginates_without_source_details(self):
         path = "/v1/imports"
         self.request(role="agent", path=path, status=403)

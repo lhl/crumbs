@@ -84,7 +84,7 @@ def _answer(conn, key):
 
 def trip_nights(conn):
     """Raw away-dwell observations for segmentation, independent of lodging decisions."""
-    homes = home.HomeIndex(list(conn.execute("SELECT * FROM home_periods")))
+    homes = home.active_index(conn)
     trips = list(conn.execute("SELECT * FROM trips WHERE started_utc IS NOT NULL AND ended_utc IS NOT NULL"))
     for key, night, stamp, stay in _nights(conn, homes):
         instant = stamp.isoformat(" ")
@@ -102,7 +102,7 @@ def review(conn, key, revision, decision, name=None):
         raise ValueError("A name requires a confirmed stay.")
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        homes = home.HomeIndex(list(conn.execute("SELECT * FROM home_periods")))
+        homes = home.active_index(conn)
         matches = [day for k, day, _, _ in _nights(conn, homes) if k == key]
         if len(matches) != 1 or _answer(conn, key)["revision"] != revision:
             raise StaleNight
@@ -132,7 +132,7 @@ def _evidence(conn, trip_id, area):
     for trip in trips:
         if title := titles.get(trip["id"]):
             trip["name"] = title["name"]
-    homes = home.HomeIndex(list(conn.execute("SELECT * FROM home_periods")))
+    homes = home.active_index(conn)
     if not homes.periods:
         return {"nights": [], "other_checkins": [], "has_home": False}
     checkins = _hotel_checkins(conn)

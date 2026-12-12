@@ -786,6 +786,32 @@ def m44_trip_names(conn):
     _track_revisions(conn, "trip_names")
 
 
+def m45_home_reviews(conn):
+    """Retain the private baseline when a suggestion is excluded from trip inference."""
+    _script(conn, """
+        CREATE TABLE home_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, period_key TEXT NOT NULL,
+            decision TEXT NOT NULL CHECK(decision IN ('confirm','exclude','clear')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            provenance TEXT NOT NULL DEFAULT 'user'
+        );
+        CREATE INDEX reviews_by_period ON home_reviews(period_key,id);
+        CREATE VIEW current_home_reviews AS SELECT * FROM home_reviews
+            WHERE id IN (SELECT max(id) FROM home_reviews GROUP BY period_key);
+        INSERT INTO revisions VALUES ('home_exclusions',0)
+    """)
+    _track_revisions(conn, "home_reviews")
+    # Confirmation alone does not change the effective baseline. The normal
+    # writer only appends. Invalidate conservatively after direct edits.
+    for event in ("INSERT", "UPDATE", "DELETE"):
+        when = "" if event != "INSERT" else """WHEN NEW.decision='exclude' OR
+            (SELECT decision FROM home_reviews WHERE period_key=NEW.period_key AND id<NEW.id
+             ORDER BY id DESC LIMIT 1)='exclude'"""
+        conn.execute(f"""CREATE TRIGGER home_baseline_{event} AFTER {event} ON home_reviews {when} BEGIN
+            UPDATE revisions SET revision=revision+1 WHERE dataset='home_exclusions';
+        END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -830,6 +856,7 @@ MIGRATIONS = [
     (42, "prior directory listings and complete cell attribution", m42_directory_versions),
     (43, "stable place IDs and indexed file withdrawal", m43_place_ids),
     (44, "owner titles for trips with matching photos", m44_trip_names),
+    (45, "owner decisions on private home periods", m45_home_reviews),
 ]
 
 

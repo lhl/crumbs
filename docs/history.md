@@ -59,6 +59,19 @@ The `source_events` view links each current fact to its source record and import
 
 Use `crumbs events` for an aggregate inventory or `crumbs events 2025-03-01` for private details. The owner’s `GET /v1/events` adds the daily counts. The first page of `GET /v1/history?day=2025-03-01` includes `events` alongside the paged visits. Refresh Calendar after an import. Source records appear before any model processing.
 
+## Private home periods
+
+Crumbs estimates a home baseline from local nights with observations between 22:00 and 06:00. A night counts once, in its most frequently observed grid cell. Each month needs at least four nights near the strongest cell. Adjacent months within 2 km can form one period. A single month needs at least ten nights. A long stay away can look like a move.
+
+The owner-only `GET /v1/home-periods` returns dates, supporting night counts, approximate offline areas and decisions. No home coordinates or individual night records are included. The read-only agent cannot use this endpoint. A period is a baseline for estimating travel, and cannot establish an address.
+
+To edit, send the period’s `key` and `revision` to `POST /v1/home-periods` with `decision` set to `confirm`, `exclude` or `clear`.
+
+- A confirmation keeps the period active. Clearing an answer restores the inferred baseline.
+- Excluding a period retains its evidence and removes it from travel calculations. Dates without a baseline use the preceding active period or, if there is none, the first active period. With all periods excluded, trips and away-night suggestions disappear until a period is reactivated. Photos, visits and owner answers remain.
+- Changes to the active periods refresh trips and legs in the same transaction. They can leave a trip name or overnight answer unmatched. Reload the map after a change. If the baseline is stale, rebuild the pending stages in Status before editing.
+- Each answer follows the same dates, estimated center, night count, months and algorithm. A changed estimate can leave an earlier answer detached. Crumbs retains that answer and reports the detached count. It never transfers the answer to different evidence.
+
 ## Trip names
 
 In **History → Trips**, open a trip and choose **Rename trip** or **Name this trip**. Edit the title and select **Save name**. Search Trips by either name. **Edit trip name** lets you restore the suggestion. If two tabs disagree, reload the trips and review the latest name before editing again.
@@ -102,7 +115,7 @@ The comparison uses stored DINOv3 vectors locally and needs no inference server.
 
 **Plans** lists [imported itinerary events](itineraries.md), including events outside the photo timeline. Trips show overlapping plans. Timed overlap uses UTC. Date-only or floating entries are compared with the trip's local dates or clock times. This association is inferred. Plans cannot change a trip’s dates.
 
-**Stays** shows overnight stops more than 75 km from the inferred home for that night. A dwell must span 03:00 in a known time zone. Its label is the previous evening's date. Each such night is counted separately, even in a multiday dwell. The location track can contain gaps, so this does not establish that anyone slept there. A night appears on a trip only if that instant falls inside exactly one inferred trip.
+**Stays** shows overnight stops more than 75 km from the [active home baseline](#private-home-periods) for that night. A dwell must span 03:00 in a known time zone. Its label is the previous evening's date. Each such night is counted separately, even in a multiday dwell. The location track can contain gaps, so this does not establish that anyone slept there. A night appears on a trip only if that instant falls inside exactly one inferred trip.
 
 Evidence within 150 m is shown by source. A lodging-category check-in or a GPS photo classified as lodging can be linked up to 12 hours before or six hours after the overnight instant. Nearby map listings are alternatives, with at most three shown. Lodging plans pair adjacent check-in and checkout markers with the same normalized name, positions within 150 m and one to 60 nights between them. Known instants use the estimated time zone at the lodging coordinates for this pairing. The plan must include that night and be within 150 m of the dwell. None of these rules confirms a hotel. Other lodging check-ins during trips are shown separately.
 

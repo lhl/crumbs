@@ -282,6 +282,15 @@ def make_handler(conn, token: str | None = None):
     queue = {}
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 15  # An abandoned connection must not hold the single-user server indefinitely.
+
+        def handle_one_request(self):
+            try:
+                super().handle_one_request()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # Moving to the next photo can cancel the previous preview.
+                self.close_connection = True
+
         def log_message(self, format, *args):
             pass
 

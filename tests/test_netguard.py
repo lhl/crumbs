@@ -111,6 +111,18 @@ class LabelerGuardTests(unittest.TestCase):
         self.conn.close()
         self.temp.cleanup()
 
+    def test_preview_disconnects_close_quietly_without_masking_other_errors(self):
+        cls = label_server.make_handler(self.conn)
+        handler = cls.__new__(cls)
+        for exc in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            handler.close_connection = False
+            with patch.object(label_server.BaseHTTPRequestHandler, "handle_one_request", side_effect=exc):
+                handler.handle_one_request()
+            self.assertTrue(handler.close_connection)
+        with patch.object(label_server.BaseHTTPRequestHandler, "handle_one_request", side_effect=OSError), \
+                self.assertRaises(OSError):
+            handler.handle_one_request()
+
     def test_loopback_bind_has_no_token_but_refuses_foreign_pages(self):
         self.assertIsNone(label_server.label_token("127.0.0.1"))
         srv = _Server(label_server.make_handler(self.conn), label_server.HTTPServer)

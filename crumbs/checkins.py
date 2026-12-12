@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 import re
 
-from . import areas, place_links
+from . import areas, place_links, venue_preferences
 from .names import normalize, place_names
 from .places import haversine_m
 from .timeutil import utc_naive
@@ -180,10 +180,28 @@ def _earlier_names(conn):
     return names
 
 
-def timeline(conn, params, *, first=False):
+def owner_timeline(conn, params):
+    return timeline(conn, params, owner=True)
+
+
+def timeline(conn, params, *, first=False, owner=False):
     conn.execute("SAVEPOINT checkin_read")
     try:
-        return _timeline(conn, params, first)
+        if owner and params.get("preference") == ["inactive"]:
+            if set(params) - {"preference", "offset"} or len(params.get("offset", ["0"])) != 1:
+                raise ValueError("Inactive preferences accept only a page offset")
+            offset = int(params.get("offset", ["0"])[0])
+            if not 0 <= offset < 2**63:
+                raise ValueError("Invalid offset")
+            total, items = venue_preferences.inactive(conn, offset, PAGE_SIZE)
+            return {"items": items, "total": total, "inactive": total, "years": [],
+                    "next": offset + PAGE_SIZE if offset + PAGE_SIZE < total else None,
+                    "previous": max(0, offset - PAGE_SIZE) if offset else None}
+        page = _timeline(conn, params, first)
+        if owner:
+            venue_preferences.attach(conn, page["items"])
+            page["inactive"] = venue_preferences.inactive(conn, 0, 0)[0]
+        return page
     finally:
         conn.execute("RELEASE checkin_read")
 
@@ -233,13 +251,14 @@ def _timeline(conn, params, first):
     """
     from .foursquare import coverage
 
-    filters = ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip", "photos", "view")
+    filters = ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip", "photos", "view", "preference")
     if any(key not in filters or len(values) != 1 for key, values in params.items()):
         raise ValueError("Invalid check-in filter")
     view = params.get("view", ["timeline"])[0]
     if view not in ("timeline", "venues", "returns"):
         raise ValueError("Invalid check-in view")
     grouped = view != "timeline"
+    preferred = venue_preferences.selected(conn, params["preference"][0]) if "preference" in params else None
     trip = _trip_window(conn, params["trip"][0]) if "trip" in params else None
     query = params.get("q", [""])[0].strip().casefold()
     year = params.get("year", [""])[0]
@@ -294,6 +313,8 @@ def _timeline(conn, params, first):
             venues[r["venue_id"]] += 1
         stamp = r["displayed"] or r["checked_utc"]
         years.add(stamp[:4])
+        if preferred is not None and r["venue_id"] not in preferred:
+            continue
         if trip and not trip[1] <= r["checked_utc"] <= trip[2]:
             continue
         if (venue and r["venue_id"] != venue) or (year and stamp[:4] != year) or (month and stamp[5:7] != month):

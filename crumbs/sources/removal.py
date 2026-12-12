@@ -89,6 +89,8 @@ def _checkins(conn, batch, effects, blockers):
     protected += _count(conn, f"corrections WHERE json_extract(answer_json,'$.checkin_id') IN {ids}", i)
     if protected:
         blockers.append("An owner decision refers to a check-in in this import.")
+    if _count(conn, f"current_venue_preferences WHERE (saved OR liked) AND observation_id IN {ids}", i):
+        blockers.append("Clear saved or liked venues based on this import before removing it.")
     effects["open_questions"] = _count(conn, f"review_questions WHERE status='open' AND checkin_id IN {ids}", i)
     effects["visit_links"] = _count(conn, f"visit_checkins WHERE checkin_id IN {ids}", i)
     swarm = _count(conn, f"swarm_details WHERE observation_id IN {ids}", i)

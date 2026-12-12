@@ -56,6 +56,13 @@ class TripName(BaseModel):
     name: str | None = Field(max_length=160)
 
 
+class VenuePreference(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    saved: bool
+    liked: bool
+
+
 class PhotoOffset(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     key: str = Field(pattern=r"^[0-9a-f]{64}$")

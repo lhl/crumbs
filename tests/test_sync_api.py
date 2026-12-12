@@ -51,6 +51,28 @@ class SyncTests(TestCase):
         self.token.assert_not_called()
         self.fetch.assert_not_called()
 
+    def test_venue_choices_require_owner_and_current_evidence(self):
+        with closing(db.connect(self.store)) as c:
+            foursquare.import_bytes(c, json.dumps([checkin("omit-a"), checkin("omit-b")]).encode())
+        listing = "/v1/checkins"
+        path = listing + "/2/preference"
+        self.request(path=listing + "?preference=liked", role="agent", status=403)
+        self.request(path=listing + "?preference=inactive", role="agent", status=403)
+        item, = self.request(path=listing + "?view=venues")["items"]
+        edit = item["preference"] | {"saved": True}
+        self.request(edit, role="agent", path=path, status=403)
+        self.request(edit, path=path + "?tier=0", status=403)
+        self.request(edit, path=listing + "/1/preference", status=409)
+        for bad in ({"key": edit["key"]}, edit | {"saved": 1}, edit | {"liked": "yes"}, edit | {"extra": "omit"}):
+            self.request(bad, path=path, status=400)
+        self.assertEqual(self.request(edit, path=path), {"saved": True, "liked": False})
+        self.request(edit, path=path, status=409)
+        self.assertEqual(self.request(path=listing + "?preference=saved")["total"], 2)
+        self.assertEqual(self.request(path=listing + "?preference=liked")["total"], 0)
+        self.request(path=listing + "?preference=hidden", status=400)
+        self.token.assert_not_called()
+        self.fetch.assert_not_called()
+
     def test_photo_offsets_require_owner_and_a_current_single_photo(self):
         from test_time import _photo
 

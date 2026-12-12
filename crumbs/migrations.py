@@ -1030,6 +1030,26 @@ def m56_clock_edits(conn):
     _track_revisions(conn, "photo_clock_edits")
 
 
+def m57_venue_preferences(conn):
+    """Keep explicit owner choices independent of inferred links and check-in frequency."""
+    _script(conn, """
+    CREATE TABLE venue_preferences (
+        id INTEGER PRIMARY KEY,
+        venue_key BLOB NOT NULL,
+        observation_id INTEGER REFERENCES checkin_observations(id) ON DELETE SET NULL,
+        saved INTEGER NOT NULL CHECK(saved IN (0,1)),
+        liked INTEGER NOT NULL CHECK(liked IN (0,1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'user'
+    );
+    CREATE INDEX venue_preference_history ON venue_preferences(venue_key,id);
+    CREATE INDEX venue_preference_source ON venue_preferences(observation_id);
+    CREATE VIEW current_venue_preferences AS SELECT * FROM venue_preferences e
+        WHERE id=(SELECT max(i.id) FROM venue_preferences i WHERE i.venue_key=e.venue_key)
+    """)
+    _track_revisions(conn, "venue_preferences")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1086,6 +1106,7 @@ MIGRATIONS = [
     (54, "owner boundaries between photos", m54_stop_boundaries),
     (55, "owner judgments on exact lodging plans", m55_plan_stay_reviews),
     (56, "owner photo UTC offsets", m56_clock_edits),
+    (57, "explicit venue shortlists and likes", m57_venue_preferences),
 ]
 
 

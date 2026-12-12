@@ -274,6 +274,14 @@ The date comparison uses camera or folder dates. Stop links use UTC intervals an
 
 The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `area`, `year`, `month` (01 through 12), `offset` and optionally `venue_at` (a local observation ID) to filter. The optional `directory` values are `linked`, `suggested`, `ambiguous`, `conflict` and `unlocated`. A venue can have more than one kind of evidence. An area filter requires a known venue position. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response. [Check-in questions](foursquare.md#use-check-ins-in-ask) in Ask can open the same filters.
 
+### Saved and liked venues
+
+A saved venue belongs on your private shortlist. A like records an explicit preference. Either, both or neither may apply. A repeat check-in never sets either choice. These choices cover all dates at the same Foursquare venue ID, including future check-ins and name changes. A different branch with the same name has its own choices.
+
+On `GET /v1/checkins`, use `preference=saved` or `preference=liked` with the usual filters, including `view=venues`. Rows with a venue ID include a `preference` object with an opaque `key` and booleans `saved` and `liked`. Post that object with the desired two booleans to `/v1/checkins/{id}/preference` using the row's local ID. A stale key or unchanged request returns 409. These routes require owner access. No choices are sent to a provider or used in place rankings.
+
+When a sync changes venue IDs, `inactive` counts choices that no longer match any current check-in. Request `?preference=inactive` with only an optional page `offset` to inspect the original names. You can clear both flags on an inactive choice. A later check-in at the original venue ID makes an uncleared choice active again. Clear choices based on an import before withdrawing it.
+
 ## Ask about an area
 
 Try `crumbs ask "What did I eat in New York City, USA?"` or `crumbs ask "Have I been to 京都 in November 2025?"`. The parser and Ask tools share a local index of stops with GPS centers. Names can be cities, regions or countries. When two regions have a town of the same name, add a comma followed by the region or country. A city takes precedence over a region of the same name containing that city. Append "region" to ask for the wider area.

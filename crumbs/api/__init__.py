@@ -478,9 +478,13 @@ def create_app(conn) -> FastAPI:
 
     @owner.get("/checkins")
     def checkins(request: Request):
-        from ..checkins import timeline
+        from ..checkins import owner_timeline
 
-        return _history(conn, request, timeline)
+        return _history(conn, request, owner_timeline)
+
+    @owner.post("/checkins/{id}/preference")
+    def venue_preference(id: Identifier, item: contract.VenuePreference):
+        return updates.venue_preference(conn, id, item)
 
     @owner.get("/plans/{provider}/{id}/checkins")
     def plan_checkins(provider: Literal["tripit", "flighty", "msgvault"], id: Identifier):

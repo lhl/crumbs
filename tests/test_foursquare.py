@@ -128,3 +128,83 @@ class CheckinTests(TestCase):
         self.assertEqual(self.c.execute("SELECT newest_id FROM sync_state").fetchone()[0], "1")
         with patch.object(fs, "PAGE_SIZE", 1), self.assertRaisesRegex(ValueError, "Incomplete"):
             fs.sync(self.c, full=True, fetch=page)
+
+    def test_overlapping_pages_use_unique_ids_and_preserve_full_coverage(self):
+        self.assertIsNone(fs.coverage(self.c))
+        pages = {0: [4, 3], 2: [3, 2], 4: [1], 5: []}
+        out = fs.sync(self.c, fetch=lambda _, offset: ([checkin(n) for n in pages[offset]], 5))
+        self.assertEqual((out["read"], out["new"], out["reported_but_unavailable"]), (5, 4, 1))
+        full = fs.coverage(self.c)["last_full"]
+        self.assertEqual((full["readable"], full["reported"], full["reported_but_unavailable"]), (4, 5, 1))
+        self.assertTrue(full["completed_at"])
+        fs.sync(self.c, fetch=lambda *_: ([checkin(5), checkin(4)], 6))
+        self.assertEqual(fs.coverage(self.c)["last_full"], full)
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            fs.sync(self.c, full=True, fetch=lambda *_: ([], 6))
+        self.assertEqual(fs.coverage(self.c)["last_full"], full)
+        fs.sync(self.c, full=True, fetch=lambda *_: ([checkin(6)], 1))
+        updated = fs.coverage(self.c)
+        self.assertNotIn("newest_id", updated)
+        self.assertEqual(updated["last_full"]["reported_but_unavailable"], 0)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM checkins").fetchone()[0], 6)
+
+    def test_unknown_count_and_old_cursor_have_no_invented_gap(self):
+        self.c.execute("INSERT INTO sync_state(provider,newest_id) VALUES ('foursquare','old')")
+        self.c.commit()
+        self.assertIsNone(fs.coverage(self.c)["last_full"])
+        fs.sync(self.c, fetch=lambda _, offset: ([] if offset else [checkin(3)], None))
+        full = fs.coverage(self.c)["last_full"]
+        self.assertEqual(full["readable"], 1)
+        self.assertIsNone(full["reported"])
+        self.assertIsNone(full["reported_but_unavailable"])
+
+
+class LegacyImportTests(TestCase):
+    def setUp(self):
+        import subprocess
+
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.enterContext(patch.object(fs, "REPO_ROOT", self.root))
+        self.enterContext(patch.dict(os.environ, {fs.TOKEN: ""}))
+        self.env = self.root / ".env"
+        self.ignore = self.root / ".gitignore"
+        self.ignore.write_text(".env\n")
+        self.source = self.root / "source.creds"
+        self.source.write_text(json.dumps({"token": "synthetic", "id": "omit", "secret": "omit"}))
+
+    def test_only_token_appended_and_replay_preserves_existing_bytes(self):
+        self.assertTrue(fs.import_credentials(self.source))
+        self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(fs.access_token(), "synthetic")
+        self.assertNotIn("omit", self.env.read_text())
+        self.env.write_bytes(b"# example\r\nANOTHER=keep")
+        self.assertTrue(fs.import_credentials(self.source))
+        self.assertFalse(fs.import_credentials(self.source))
+        self.assertEqual(self.env.read_bytes(), b"# example\r\nANOTHER=keep\nFOURSQUARE_ACCESS_TOKEN=synthetic\n")
+
+    def test_refuse_overwrite_unsafe_destination_or_malformed_token(self):
+        self.ignore.write_text("")
+        with self.assertRaisesRegex(ValueError, "ignored"):
+            fs.import_credentials(self.source)
+        self.assertFalse(self.env.exists())
+        self.ignore.write_text(".env\n")
+        self.env.symlink_to(self.source)
+        with self.assertRaises(OSError):
+            fs.import_credentials(self.source)
+        self.env.unlink()
+        self.env.write_text("export FOURSQUARE_ACCESS_TOKEN=other\n")
+        self.env.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "owner-only"):
+            fs.import_credentials(self.source)
+        self.env.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "existing"):
+            fs.import_credentials(self.source)
+        self.assertEqual(fs.access_token(), "other")
+        with patch.dict(os.environ, {fs.TOKEN: "other"}), self.assertRaisesRegex(ValueError, "active"):
+            fs.import_credentials(self.source)
+        for value in ("", None, "a\nANOTHER=bad", "$(echo bad)"):
+            self.source.write_text(json.dumps({"token": value}))
+            with self.assertRaisesRegex(ValueError, "Invalid"):
+                fs.import_credentials(self.source)
+        self.assertEqual(self.env.read_text(), "export FOURSQUARE_ACCESS_TOKEN=other\n")

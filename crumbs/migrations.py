@@ -362,6 +362,12 @@ def m18_itineraries(conn):
     """)
 
 
+def m19_sync_coverage(conn):
+    """Keep the last complete history scan independent of incremental refreshes."""
+    for name, kind in (("full_at", "TEXT"), ("full_readable", "INTEGER"), ("full_reported", "INTEGER")):
+        _add_column(conn, "sync_state", name, kind)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -380,6 +386,7 @@ MIGRATIONS = [
     (16, "incremental stage revisions", m16_pipeline),
     (17, "reverse place and candidate lookup", m17_place_lookup),
     (18, "versioned itinerary observations", m18_itineraries),
+    (19, "last full source sync coverage", m19_sync_coverage),
 ]
 
 

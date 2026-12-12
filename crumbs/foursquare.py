@@ -6,6 +6,9 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import stat
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,16 +21,55 @@ PAGE_SIZE = 250
 TOKEN = "FOURSQUARE_ACCESS_TOKEN"
 
 
+def _tokens(lines):
+    for line in lines:
+        key, sep, val = line.partition("=")
+        if sep and key.strip().removeprefix("export ").strip() == TOKEN:
+            yield val.strip().strip("\"'")
+
+
+def import_credentials(source: Path):
+    """Append only the legacy owner token to the ignored, private checkout .env."""
+    import fcntl
+
+    try:
+        value = json.loads(source.read_bytes())["token"]
+    except (ValueError, TypeError, KeyError):
+        raise ValueError("Expected a JSON object with a user token") from None
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._~-]+", value):
+        raise ValueError("Invalid Foursquare user token")
+    if os.environ.get(TOKEN) and os.environ[TOKEN] != value:
+        raise ValueError(f"Another {TOKEN} is active in this environment")
+    if subprocess.run(["git", "check-ignore", "-q", "--", ".env"], cwd=REPO_ROOT,
+                      stderr=subprocess.DEVNULL).returncode:
+        raise ValueError("Import requires a Crumbs checkout where .env is ignored")
+    flags = os.O_CREAT | os.O_APPEND | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(REPO_ROOT / ".env", flags, 0o600), "a+b") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+                or info.st_mode & 0o077):
+            raise ValueError("Expected a regular, owner-only .env file (mode 600)")
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        stream.seek(0)
+        content = stream.read()
+        existing = list(_tokens(content.decode().splitlines()))
+        if existing:
+            if existing != [value]:
+                raise ValueError(f"Check the existing {TOKEN} in .env before importing")
+            return False
+        prefix = "\n" if content and not content.endswith(b"\n") else ""
+        stream.write(f"{prefix}{TOKEN}={value}\n".encode())
+        stream.flush()
+        os.fsync(stream.fileno())
+        return True
+
+
 def access_token(env_file=None):
     value = os.environ.get(TOKEN)
     if not value:
         path = env_file or REPO_ROOT / ".env"
         if path.is_file():
-            for line in path.read_text().splitlines():
-                key, _, val = line.partition("=")
-                if key.strip() == TOKEN:
-                    value = val.strip().strip("\"'")
-                    break
+            value = next(_tokens(path.read_text().splitlines()), None)
     if not value:
         raise ValueError(f"Set {TOKEN} in the environment or ignored .env")
     return value
@@ -132,6 +174,19 @@ def import_file(conn, path: Path):
     return {"read": len(items), "new": new, "changed": changed}
 
 
+def coverage(conn):
+    """Owner-visible sync details without source IDs or credentials."""
+    row = conn.execute("SELECT completed_at,full_at,full_readable,full_reported FROM sync_state "
+                       "WHERE provider='foursquare'").fetchone()
+    if row is None:
+        return None
+    completed, scanned, readable, reported = row
+    return {"completed_at": completed, "last_full": {
+        "completed_at": scanned, "readable": readable, "reported": reported,
+        "reported_but_unavailable": max(0, reported - readable) if reported is not None else None,
+    } if scanned else None}
+
+
 def sync(conn, full=False, fetch=page, progress=None):
     """Scan newest first. Commit complete pages but advance only a completed sync.
 
@@ -143,19 +198,22 @@ def sync(conn, full=False, fetch=page, progress=None):
     boundary = last[0] if last and not full else None
     stats = {"pages": 0, "read": 0, "new": 0, "changed": 0}
     seen = set()
-    newest = import_id = None
+    newest = import_id = reported = None
     last_size = 0
+    reached_boundary = False
     while True:
         items, total = fetch(token, stats["read"])
+        if total is not None:
+            reported = total
         if not items:
-            if total is not None and stats["read"] < total:
+            if reported is not None and len(seen) < reported:
                 # The provider can report a larger lifetime count than the
                 # readable history. Require both a short page and an empty
                 # follow-up. An empty first or middle page is still a failure.
                 if not 0 < last_size < PAGE_SIZE:
                     raise ValueError("Incomplete Foursquare page, retry to resume")
-                stats["reported_total"] = total
-                stats["reported_but_unavailable"] = total - stats["read"]
+                stats["reported_total"] = reported
+                stats["reported_but_unavailable"] = reported - len(seen)
             break
         last_size = len(items)
         rows = [_record(item) for item in items]
@@ -174,9 +232,15 @@ def sync(conn, full=False, fetch=page, progress=None):
         stats["changed"] += changed
         if progress:
             progress(stats["read"], total)
-        if boundary in ids or (total is not None and stats["read"] >= total):
+        reached_boundary = boundary in ids
+        if reached_boundary or (reported is not None and len(seen) >= reported):
             break
     if newest:
         with conn:
-            conn.execute("INSERT OR REPLACE INTO sync_state(provider,newest_id) VALUES ('foursquare',?)", (newest,))
+            conn.execute("""INSERT INTO sync_state(provider,newest_id) VALUES ('foursquare',?)
+                         ON CONFLICT(provider) DO UPDATE SET newest_id=excluded.newest_id,
+                         completed_at=excluded.completed_at""", (newest,))
+            if not reached_boundary:
+                conn.execute("UPDATE sync_state SET full_at=completed_at,full_readable=?,full_reported=? "
+                             "WHERE provider='foursquare'", (len(seen), reported))
     return stats

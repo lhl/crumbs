@@ -60,6 +60,8 @@ def main(argv=None) -> int:
     sub.add_parser("lodging", help="summarize overnight evidence away from home without naming a hotel")
     p_check = sub.add_parser("import-foursquare", help="read local Foursquare check-in JSON")
     p_check.add_argument("path", type=Path)
+    p_creds = sub.add_parser("import-foursquare-credentials", help="import the owner token from legacy credentials")
+    p_creds.add_argument("path", type=Path)
     p_sync = sub.add_parser("sync-foursquare", help="ONLINE: read your own Foursquare check-ins")
     p_sync.add_argument("--full", action="store_true", help="revisit older pages to capture edits")
     p_loc = sub.add_parser("import-locations", help="import a Wanderings locations export (GeoJSON)")
@@ -96,6 +98,17 @@ def main(argv=None) -> int:
     sub.add_parser("correlate", help="cross-correlate photo visits with location stays")
 
     args = ap.parse_args(argv)
+    if args.cmd == "import-foursquare-credentials":
+        from .foursquare import import_credentials
+
+        try:
+            added = import_credentials(args.path)
+        except (ImportError, OSError, UnicodeError):
+            ap.error("Could not read credentials or safely open the checkout .env on this system")
+        except ValueError as e:
+            ap.error(str(e))
+        print("Foursquare user token imported" if added else "Foursquare user token already present")
+        return 0
     if args.cmd == "check-models":
         import json
         from .model_check import check

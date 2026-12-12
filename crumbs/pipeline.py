@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 from typing import Callable
 
-from . import checkins, classify, config, embed, extract, group, locations, model_endpoints, places, reconcile, runs, signage, tz
+from . import checkins, classify, config, embed, extract, foursquare, group, locations, model_endpoints, places, reconcile, runs, signage, tz
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,7 @@ def status(conn):
            AND status!='ok' ORDER BY id DESC""")]
     return {"models": models, "selected_evidence": model_endpoints.production_models(),
             "embedding_configured": bool(config.DINOV3_MODEL), "counts": counts, "pending": pending,
-            "stale": stale, "unfinished_runs": failures}
+            "stale": stale, "unfinished_runs": failures, "foursquare": foursquare.coverage(conn)}
 
 
 def run(conn, root=None, workers=4, inference=True):

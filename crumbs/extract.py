@@ -48,6 +48,10 @@ PROMPT = (
 EVIDENCE_EVIDENCE = {"menu", "receipt", "sign", "storefront", "dish", "document"}
 
 
+def routes_to_extraction(labels):
+    return labels.get("category") == "food" or bool(EVIDENCE_EVIDENCE.intersection(labels.get("evidence_types") or []))
+
+
 def extraction_targets(conn, *, active=False):
     target = model_endpoints.endpoint("vision")
     existing = ("current_extraction e ON e.media_id=m.id" if active else
@@ -58,13 +62,7 @@ def extraction_targets(conn, *, active=False):
            LEFT JOIN {existing} WHERE e.id IS NULL ORDER BY m.id""",
         () if active else (target.storage_model, target.checkpoint),
     ).fetchall()
-    out = []
-    for r in rows:
-        labels = json.loads(r["labels_json"])
-        ev = set(labels.get("evidence_types", []))
-        if labels.get("category") == "food" or ev & EVIDENCE_EVIDENCE:
-            out.append(r)
-    return out
+    return [r for r in rows if routes_to_extraction(json.loads(r["labels_json"]))]
 
 
 def validate_extraction(parsed) -> dict:

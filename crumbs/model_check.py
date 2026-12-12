@@ -32,7 +32,7 @@ def _read(case, path):
     text, dish = CASES[case]
     t = time.monotonic()
     decision = classify.classify_one(path)["parsed"]
-    routed = decision["category"] == "food" or bool(set(decision["evidence_types"]) & extract.EVIDENCE_EVIDENCE)
+    routed = extract.routes_to_extraction(decision)
     elapsed = time.monotonic()
     data = extract.extract_one(path)["parsed"]  # exercise even an abstention
     checks = {"routing": routed == bool(text)}

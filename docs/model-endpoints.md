@@ -140,6 +140,15 @@ Select the visible evidence you can verify. Leave **I checked all visible eviden
 
 On the 440-photo comparison set, 73 photos had 91 positive marks for these cues. The active Glimmer classification recovered 34, hosted Shisa DE recovered 76, and local Shisa DE recovered 78. For the 41 photos marked “dish”, the counts were 4, 31 and 32 respectively. All 41 were classified as food by the active model. These positive-only comparisons cannot measure how often models predict extra cues incorrectly.
 
+### Estimate extraction workload
+
+The `routing` part of `crumbs compare-models` simulates the same eligibility rule as `crumbs extract`. It counts photos eligible before checking the extraction cache. The comparison uses photos with an active decision and evidence decisions from every participating run. `sample_routing` restricts the comparison to independent sample labels when present.
+
+- `active` and `candidate` count the photos each run would send to extraction. `added` and `lost` describe a switch. `union` shows the workload if either model can request extraction.
+- `marked` counts owner food labels and positive marks for dish, menu, receipt, sign or storefront. The production rule can also route documents. The historical runs lacked that question so a document mark alone is outside this reference set. Missing marks leave the usefulness of many reads unknown.
+
+On the 440-photo historical comparison, the active rule selected 117 photos, including 69 of 71 marked targets. The two saved Shisa runs each selected 195, including 67 marked targets. Combining either with the active decisions selected 206 and covered all 71. The resulting 89 extra reads would recover two known targets. No routing change follows from these counts.
+
 ### Run a decision comparison
 
 `crumbs classify-labeled` **calls the configured decision model** for every photo with an owner category label and no comparison read for that checkpoint. This includes assisted and historical labels. With a hosted endpoint, the corresponding image pixels leave the machine. Run it only on a store whose labeled photos you want to send. For example, in a separate Shisa store containing approved test images and labels, use `crumbs-shisa classify-labeled` and then `crumbs-shisa compare-models`.

@@ -125,3 +125,35 @@ class ScoreTests(TestCase):
                 path.write_text(json.dumps(rows[0]) + "\n" + json.dumps({**rows[0], "evidence": extra}))
                 with self.assertRaisesRegex(ValueError, "^Invalid comparison row on line 2$"):
                     score.compare_models(self.c, [f"decision={path}"])
+
+    def test_routing_uses_active_reads_and_does_not_treat_missing_as_negative(self):
+        from crumbs import extract
+
+        c = self.c
+        with c:
+            c.execute("DELETE FROM extractions")
+            c.execute("DELETE FROM classifications WHERE media_id=3")
+            c.execute("UPDATE classifications SET labels_json=? WHERE model!='synthetic'",
+                      (json.dumps({"category": "other", "evidence_types": []}),))
+            c.execute("UPDATE classifications SET labels_json=? WHERE media_id=1 AND model!='synthetic'",
+                      (json.dumps({"category": "other", "evidence_types": ["document"]}),))
+            c.execute("UPDATE labels SET method='sample' WHERE media_id=2")
+            c.executemany("INSERT INTO classifications(media_id,model,checkpoint,role,labels_json) "
+                          "VALUES (?,'test','v1','comparator',?)",
+                          [(m, json.dumps({"category": "trip", "evidence_types": items}))
+                           for m, items in [(1, []), (2, ["sign"]), (3, ["menu"])]])
+        before = [r["id"] for r in extract.extraction_targets(c)]
+        self.assertEqual(before, [1])
+        changes = c.total_changes
+        run = next(r for r in score.compare_models(c)["runs"] if r["model"] == "test")
+        self.assertFalse(c.in_transaction)
+        self.assertEqual(c.total_changes, changes)
+        self.assertEqual([r["id"] for r in extract.extraction_targets(c)], before)
+        self.assertEqual(run["routing"], {
+            "photos": 2, "marked": 2, "active": {"photos": 1, "marked": 1}, "candidate": {"photos": 1, "marked": 1},
+            "added": {"photos": 1, "marked": 1}, "lost": {"photos": 1, "marked": 1}, "union": {"photos": 2, "marked": 2}})
+        self.assertEqual(run["sample_routing"]["added"], {"photos": 1, "marked": 1})
+        with c:
+            c.execute("DELETE FROM classifications WHERE model='muse-glimmer-30b'")
+        run = next(r for r in score.compare_models(c)["runs"] if r["model"] == "test")
+        self.assertEqual(run["routing"]["photos"], 0)

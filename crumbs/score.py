@@ -213,6 +213,25 @@ def score_all(conn) -> dict:
 SHARED_EVIDENCE = ("dish", "menu", "receipt", "sign", "storefront", "interior", "lodging", "landmark")
 
 
+def _routing(truth, active, categories, cues):
+    """Count incremental image reads on a common slice. Unmarked evidence stays unknown."""
+    from .extract import EVIDENCE_EVIDENCE, routes_to_extraction
+
+    shared_triggers = EVIDENCE_EVIDENCE.intersection(SHARED_EVIDENCE)
+    photos = truth.keys() & active.keys()
+    marked = {mid for mid in photos if "food" in truth[mid]["category"]
+              or shared_triggers.intersection(truth[mid].get("evidence", []))}
+    current = {mid for mid in photos if routes_to_extraction(active[mid])}
+    proposed = {mid for mid in photos if routes_to_extraction(
+        {"category": categories[mid], "evidence_types": cues[mid]["evidence_types"]})}
+
+    def counts(group):
+        return {"photos": len(group), "marked": len(group & marked)}
+
+    return {"photos": len(photos), "marked": len(marked), "active": counts(current), "candidate": counts(proposed),
+            "added": counts(proposed - current), "lost": counts(current - proposed), "union": counts(current | proposed)}
+
+
 def _file_evidence(row):
     data = row if "evidence_types" in row else row.get("parsed") or {}
     if "evidence_types" in data:
@@ -271,6 +290,14 @@ def _from_file(path, by_hash):
 
 def compare_models(conn, files=()):
     """Evaluate saved reads on the same photos without touching model selection."""
+    conn.execute("SAVEPOINT compare_models")
+    try:
+        return _compare_models(conn, files)
+    finally:
+        conn.execute("RELEASE compare_models")
+
+
+def _compare_models(conn, files):
     annotations = latest_labels(conn)
     truth = {m: v["category"][0] for m, v in annotations.items() if "category" in v}
     models = defaultdict(dict)
@@ -327,6 +354,9 @@ def compare_models(conn, files=()):
     common_cues = set(truth).intersection(*evidence.values()) if evidence else set()
     reviewed = {m: annotations[m] for m in common_cues}
     sample_reviews = {m: reviewed[m] for m in sample if m in reviewed}
+    active = {mid: json.loads(data) for mid, data in conn.execute(
+        """SELECT media_id, labels_json FROM current_classification
+           WHERE media_id IN (SELECT value FROM json_each(?))""", (json.dumps(list(common_cues)),))}
     runs = []
     for key, output in models.items():
         name, checkpoint, role = key
@@ -339,8 +369,10 @@ def compare_models(conn, files=()):
                                        **({"sample": probabilities.food_scores(sample, values)} if sample else {})}
         if key in evidence:
             run["common_evidence"] = evidence_scores(reviewed, evidence[key], SHARED_EVIDENCE)
+            run["routing"] = _routing(reviewed, active, output, evidence[key])
             if sample_reviews:
                 run["sample_evidence"] = evidence_scores(sample_reviews, evidence[key], SHARED_EVIDENCE)
+                run["sample_routing"] = _routing(sample_reviews, active, output, evidence[key])
         runs.append(run)
     return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
             "evidence_fields": list(SHARED_EVIDENCE), "common_evidence_photos": len(reviewed),

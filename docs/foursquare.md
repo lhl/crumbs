@@ -192,3 +192,21 @@ The owner API returns `GET /v1/checkins?view=stops` in pages of 40 groups, newes
 In this view, `support=gps` keeps groups with a supporting GPS dwell for at least one matching observation. `support=repeated` keeps groups with at least two matching check-ins. `total` and the page items reflect the chosen support filter. `stop_counts` always describes the groups before that last filter so the totals remain comparable.
 
 Grouping is computed before applying filters so a hidden intervening stop still counts as a break. Only matching members contribute to the filtered evidence and counts. The grouping is recomputed on read and kept separate from photo visits, meal estimates, trip boundaries, and the independent venue benchmark.
+
+### Explain unlinked photo overlaps
+
+The `overlap_reasons` in `crumbs checkin-stops` and the API count each check-in set aside under `near_photo_stop` once. The window includes 30 minutes before the stop, the entire stop and 30 minutes afterward, within 150 m of the photo center.
+
+| Reason | Meaning |
+|---|---|
+| `venues` | Multiple venue IDs near one photo stop |
+| `stops` | A check-in near more than one stop |
+| `both` | Several possible stops and competing venues at one or more of them |
+| `repeat` | Another check-in at the same venue is the representative observation |
+| `competing` | Another check-in at the same venue could belong to several stops |
+| `rejected` | The owner rejected the available association |
+| `pending` | A unique possible association has no current link |
+
+Use `GET /v1/checkins?photos=overlap` for the owner timeline. Each result has an `overlap` with the reason, total possible photo stops and up to ten stops in order of time gap, distance and local stop ID. Each stop shows the camera times, photo count, direction and gap from the check-in, distance, competing venue count and whether the owner rejected that pair. Search and date filters hide observations from the list but keep their effect on ambiguity.
+
+The owner detail `GET /v1/history?visit={id}` includes `evidence.other_checkins` with the observations near that stop outside its current link. Check-in times use the source offset or UTC when the offset is missing. The API presents these overlaps as evidence only. It does not use them to name the stop or change evaluation results.

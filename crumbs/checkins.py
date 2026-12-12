@@ -18,15 +18,28 @@ RADIUS_M = 150
 IDENTITY_M = 100
 
 
-def matches(conn):
-    """Return plausible associations and counts, independent of model guesses."""
+def matches(conn, *, around_visit=None):
+    """Return plausible associations and counts, independent of model guesses.
+
+    A detail read can limit the search to a visit and the stops that
+    could compete for its check-ins. Only that visit's result is complete.
+    """
     window = timedelta(minutes=WINDOW_MIN)
     by_visit = defaultdict(list)
     by_checkin = Counter()
-    for v in conn.execute(
-            "SELECT id,started_utc,ended_utc,center_lat,center_lon FROM visits "
-            "WHERE started_utc IS NOT NULL AND ended_utc IS NOT NULL AND center_lat IS NOT NULL "
-            "AND center_lon IS NOT NULL"):
+    sql = """SELECT id,started_utc,ended_utc,center_lat,center_lon FROM visits
+             WHERE started_utc IS NOT NULL AND ended_utc IS NOT NULL AND center_lat IS NOT NULL
+             AND center_lon IS NOT NULL"""
+    params = []
+    if around_visit is not None:
+        target = conn.execute(sql + " AND id=?", (around_visit,)).fetchone()
+        if not target:
+            return {}, {}
+        # Each stop has its own margin on both sides of the check-in.
+        sql += " AND started_utc<=? AND ended_utc>=?"
+        params = [t.replace(tzinfo=None).isoformat(" ") for t in (
+            utc_naive(target["ended_utc"]) + 2 * window, utc_naive(target["started_utc"]) - 2 * window)]
+    for v in conn.execute(sql, params):
         start, end = utc_naive(v["started_utc"]), utc_naive(v["ended_utc"])
         limits = [(t.replace(tzinfo=None)).isoformat(" ") for t in (start - window, end + window)]
         for r in conn.execute(
@@ -37,7 +50,8 @@ def matches(conn):
                 continue
             at = utc_naive(r["checked_utc"])
             gap = max(start - at, at - end, timedelta()).total_seconds()
-            by_visit[v["id"]].append({**dict(r), "distance_m": round(distance, 1), "gap_s": gap})
+            phase = "before" if at < start else "after" if at > end else "during"
+            by_visit[v["id"]].append({**dict(r), "distance_m": round(distance, 1), "gap_s": gap, "phase": phase})
             by_checkin[r["id"]] += 1
 
     unique = {}
@@ -147,6 +161,7 @@ DIRECTORY_STATES = {"linked", "suggested", "ambiguous", "conflict", "unlocated"}
 PHOTO_FILTERS = {
     "linked": "linked to a photo stop",
     "unlinked": "no photo stop link",
+    "overlap": "near a photo stop without a link",
     "same-day": "photos on the date but no stop link",
     "no-photos": "no imported photos on the date",
 }
@@ -284,6 +299,11 @@ def _timeline(conn, params, first):
     photos = params.get("photos", [""])[0]
     if photos and photos not in PHOTO_FILTERS:
         raise ValueError("Invalid photo filter")
+    overlaps = None
+    if photos == "overlap" or view == "stops":
+        from .checkin_overlaps import Overlaps
+
+        overlaps = Overlaps(conn)
     photo_days = {r[0] for r in conn.execute(
         "SELECT DISTINCT substr(captured_local,1,10) FROM media_items WHERE captured_local IS NOT NULL"
     )} if photos in ("same-day", "no-photos") else set()
@@ -332,6 +352,8 @@ def _timeline(conn, params, first):
             continue
         if photos == "linked" and r["visit_id"] is None:
             continue
+        if photos == "overlap" and (r["visit_id"] is not None or not overlaps or r["id"] not in overlaps.by_id):
+            continue
         if photos in ("unlinked", "same-day") and r["visit_id"] is not None:
             continue
         if photos == "same-day" and stamp[:10] not in photo_days:
@@ -359,7 +381,7 @@ def _timeline(conn, params, first):
     if view == "stops":
         from . import checkin_stops
 
-        counts, total, spans = checkin_stops.page(conn, stop_rows, selected, offset, PAGE_SIZE, first=first,
+        counts, total, spans = checkin_stops.page(conn, stop_rows, selected, offset, PAGE_SIZE, overlaps, first=first,
                                                  support=support)
         page = [(row, selected[row["id"]]) for row, _ in spans]
         evidence = {row["id"]: records for row, records in spans}
@@ -373,6 +395,8 @@ def _timeline(conn, params, first):
                         "directory": _directory(conn, r["venue_id"]), "earlier_names": old})
         if evidence:
             results[-1]["observations"] = evidence[r["id"]]
+        if photos == "overlap" and overlaps and not grouped:
+            results[-1]["overlap"] = overlaps.for_checkin(r["id"])
     if grouped:
         extra = {"view": view, "matching_checkins": total, "without_venue_id": unidentified}
         total, results = _venue_page(groups, view, offset)

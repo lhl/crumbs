@@ -45,20 +45,20 @@ def _together(first, current, photos):
             and haversine_m(first["lat"], first["lon"], current["lat"], current["lon"]) <= checkins.RADIUS_M)
 
 
-def _partition(conn, rows, counts, selected):
+def _partition(conn, rows, counts, selected, overlaps):
     # rows are newest first. Anchor to the earliest observation, so a later
     # check-in cannot move the beginning of an earlier group.
-    _, touched = checkins.matches(conn)
-    nearby = {r["id"] for candidates in touched.values() for r in candidates}
     photos = [r[0] for r in conn.execute(
         "SELECT started_utc FROM visits WHERE started_utc IS NOT NULL ORDER BY started_utc")]
     group = []
     for row in reversed(rows):
         if row["visit_id"] is not None:
             skip = "linked"
-        elif row["id"] in nearby:
+        elif row["id"] in overlaps.by_id:
             # Includes ambiguous, rejected and not-yet-rebuilt associations.
             skip = "near_photo_stop"
+            if row["id"] in selected:
+                counts["overlap_reasons"][overlaps.reason(row["id"])] += 1
         elif not row["venue_id"] or not row["venue_name"] or row["lat"] is None or row["lon"] is None:
             skip = "incomplete_venue"
         else:
@@ -74,14 +74,15 @@ def _partition(conn, rows, counts, selected):
         yield group
 
 
-def page(conn, rows, selected, offset, limit, *, first=False, support=""):
+def page(conn, rows, selected, offset, limit, overlaps, *, first=False, support=""):
     """Group the entire sequence before filtering. Never join across hidden records."""
     dwells = _support(conn, rows)
     counts = {"matching_checkins": len(selected), "linked": 0, "near_photo_stop": 0, "incomplete_venue": 0,
               "included": 0, "stops": 0, "repeated": 0, "with_dwell": 0, "checkins_with_dwell": 0,
-              "max_span_min": SPAN_MIN, "radius_m": checkins.RADIUS_M, "photo_window_min": checkins.WINDOW_MIN}
+              "max_span_min": SPAN_MIN, "radius_m": checkins.RADIUS_M, "photo_window_min": checkins.WINDOW_MIN,
+              "overlap_reasons": dict.fromkeys(overlaps.REASONS, 0)}
     groups = []
-    for group in _partition(conn, rows, counts, selected):
+    for group in _partition(conn, rows, counts, selected, overlaps):
         members = [r for r in group if r["id"] in selected]
         if not members:
             continue

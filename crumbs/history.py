@@ -10,7 +10,7 @@ from hashlib import sha256
 import json
 
 from . import ask, descriptions, events, flight_links, itinerary, lodging, moments, names, places, review, segments
-from . import stop_boundaries
+from . import checkin_overlaps, stop_boundaries
 from . import trip_days, trip_names, venue_history
 
 PAGE_SIZE = 16
@@ -231,6 +231,7 @@ def read(conn, params):
                 stop["boundary_source"] = visit["boundary_source"]
                 stop["evidence"] = _inspect(conn, vid, ex)
                 stop["evidence"]["earlier_checkins"] = venue_history.clues(conn, visit)
+                stop["evidence"]["other_checkins"] = checkin_overlaps.for_visit(conn, vid)
                 stop["place_review"] = review.stop_controls(conn, vid)
         out = {**context, "total": len(stops), "offset": offset, "stops": page,
                "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}

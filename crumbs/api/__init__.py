@@ -371,6 +371,21 @@ def create_app(conn) -> FastAPI:
     def photos(request: Request):
         return _history(conn, request, photo_index.read)
 
+    @owner.get("/videos")
+    def videos(request: Request):
+        from ..videos import page
+
+        return _history(conn, request, page)
+
+    @owner.get("/videos/{id}/frames/{at_ms}")
+    def keyframe(id: Identifier, at_ms: Annotated[int, PathParam(ge=0, lt=2**63)]):
+        from ..videos import frame
+
+        data = frame(conn, id, at_ms)
+        if data is None:
+            return error(404, "Keyframe unavailable")
+        return Response(data, media_type="image/jpeg")
+
     @owner.get("/documents")
     def saved_documents(request: Request):
         from ..documents import page

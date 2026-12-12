@@ -1,6 +1,8 @@
 """Local video observations from generated patterns. No stored camera media."""
 
+import hashlib
 import json
+import os
 from io import BytesIO
 from pathlib import Path
 import shutil
@@ -11,9 +13,10 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from crumbs import db, events, history, importer, pipeline, videos
+from crumbs import api, db, events, history, importer, pipeline, videos
 from crumbs.sources import ledger, removal
 from scripts.make_fixture import _video
+from test_netguard import _Server
 
 
 class ClockTests(TestCase):
@@ -90,9 +93,52 @@ class VideoTests(TestCase):
         self.assertTrue(row["container_created"])
         self.assertIsNone(row["captured_local"])
         self.assertEqual(events.calendar(self.c)["undated"], {"videos": 1})
-        for data, in self.c.execute("SELECT jpeg FROM video_frames"):
+        videos.import_videos(self.c, self.clip)
+        page = videos.page(self.c, {"scope": ["undated"]})
+        self.assertEqual([v["id"] for v in page["items"]], [1])
+        self.assertEqual(videos.page(self.c, {})["items"][0]["id"], 2)
+        self.assertEqual(videos.page(self.c, {"offset": ["1"]})["items"], page["items"])
+        for data, in self.c.execute("SELECT jpeg FROM video_frames WHERE video_id=1"):
             with Image.open(BytesIO(data)) as im:
                 self.assertEqual(im.size, (160, 240))
+
+    def test_frame_requires_owner_and_intact_stripped_jpeg(self):
+        videos.import_videos(self.c, self.clip)
+        self.clip.unlink()
+        with patch.dict(os.environ, CRUMBS_API_TOKEN="owner", CRUMBS_AGENT_TOKEN="agent"):
+            srv = _Server(api.create_app(db.ThreadLocalConnection(self.root / "test.db")))
+        self.addCleanup(srv.close)
+
+        def get(path="", role="owner"):
+            headers = {"Authorization": f"Bearer {role}"} if role else {}
+            return srv.request("GET", "/v1/videos" + path, headers=headers)
+
+        path = "/1/frames/0"
+        for suffix in ("", path):
+            self.assertEqual(get(suffix, None)[0].status, 401)
+            self.assertEqual(get(suffix, "agent")[0].status, 403)
+            self.assertEqual(get(suffix + "?tier=0")[0].status, 403)
+        for suffix in ("?scope=other", "?offset=-1", "?offset=1&offset=2", "?path=omit", "/1/frames/-1"):
+            self.assertEqual(get(suffix)[0].status, 400)
+        for suffix in ("/1/frames/1", "/2/frames/0", "/1"):
+            self.assertEqual(get(suffix)[0].status, 404)
+        resp, data = get()
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(json.loads(data), videos.page(self.c, {}))
+        for private in (b"omit", b"gps_lat", b"digest", b"asset_key", b"source_path", b"jpeg"):
+            self.assertNotIn(private, data)
+        resp, image = get(path)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.getheader("Cache-Control"), "no-store")
+        self.assertEqual(resp.getheader("Content-Type"), "image/jpeg")
+        self.assertEqual(image, self.c.execute("SELECT jpeg FROM video_frames WHERE at_ms=0").fetchone()[0])
+        bad = BytesIO()
+        Image.new("RGB", (16, 16)).save(bad, format="JPEG", exif=b"Exif\x00\x00private")
+        for data, signed in ((image, False), (b"broken", True), (bad.getvalue(), True)):
+            with self.c:
+                digest = hashlib.sha256(data).hexdigest() if signed else "0"*64
+                self.c.execute("UPDATE video_frames SET jpeg=?,digest=? WHERE at_ms=0", (data, digest))
+            self.assertEqual(get(path)[0].status, 404)
 
     def test_reject_unsupported_inputs_and_keep_valid_siblings(self):
         self.assertRaises(ValueError, videos.import_videos, self.c, self.root / "test.avi")

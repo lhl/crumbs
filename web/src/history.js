@@ -9,6 +9,7 @@ import { tripNameEditor, unmatchedNames } from './trip-names.js';
 import { homeReview } from './home-review.js';
 import { documentBrowser } from './documents.js';
 import { boundaryReview } from './trip-boundaries.js';
+import { videoBrowser } from './videos.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -32,6 +33,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     request++;
     panel.hidden = true;
     content.querySelector('.document-browser')?.remove();
+    for (const clip of content.querySelectorAll('.video-clip')) clip.remove();
     toggle.setAttribute('aria-expanded', 'false');
     toggle.focus();
     onClose();
@@ -84,8 +86,10 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     tools.firstElementChild.onclick = () => jump(months[pos - 1]);
     tools.lastElementChild.onclick = () => jump(months[pos + 1]);
     const here = new Map(days.filter((d) => d.key.startsWith(month)).map((d) => [d.key, d]));
+    const missing = ['photos', 'videos'].filter(k => data.undated[k])
+      .map(k => count(data.undated[k], 'undated ' + k.slice(0, -1)));
     status.textContent = `${count(here.size, 'day')} with records · source dates` +
-      (data.undated.photos ? ` · ${count(data.undated.photos, 'undated photo')} outside the calendar` : '');
+      (missing.length ? ` · ${missing.join(' and ')} outside the calendar` : '');
     const date = first(month);
     const cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<b>${d}</b>`);
     cells.push('<span></span>'.repeat((date.getUTCDay() + 6) % 7));
@@ -151,6 +155,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     }
     if (section === 'checkins') return showCheckins(restore);
     if (section === 'photos') return showSearch(restore);
+    if (section === 'videos') return videoBrowser({ content, tools, status, more, read, esc });
     if (section === 'plans') {
       status.textContent = index.plans.length
         ? `${count(index.plans.length, 'event')} · Calendar plans and flight records. Attendance is unverified.`

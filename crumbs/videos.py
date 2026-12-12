@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import hashlib
 import hmac
+from io import BytesIO
 import json
 import math
 from pathlib import Path
@@ -178,3 +179,37 @@ def summaries(conn, ids):
             WHERE video_id IN (SELECT value FROM json_each(?)) ORDER BY video_id,at_ms""", (json.dumps(ids),)):
         rows[vid]["frames"].append(ms)
     return [rows[vid] for vid in ids if vid in rows]
+
+
+def page(conn, params):
+    """Newest dated clips first. An unplaced clip is still browsable."""
+    if any(k not in {"scope", "offset"} or len(v) != 1 for k, v in params.items()):
+        raise ValueError("Invalid video filters")
+    scope = params.get("scope", ["all"])[0]
+    offset = int(params.get("offset", ["0"])[0])
+    if scope not in {"all", "undated"} or not 0 <= offset < 2**63:
+        raise ValueError("Invalid video page")
+    conn.execute("SAVEPOINT video_page")
+    try:
+        total, dated = conn.execute("SELECT count(*),count(captured_local) FROM videos").fetchone()
+        undated = total - dated
+        if scope == "undated":
+            total = undated
+        ids = [r[0] for r in conn.execute("""
+            SELECT id FROM videos WHERE ?='all' OR captured_local IS NULL
+            ORDER BY captured_local DESC,id DESC LIMIT 24 OFFSET ?""", (scope, offset))]
+        end = offset + len(ids)
+        return {"total": total, "undated": undated, "items": summaries(conn, ids),
+                "next": end if end < total else None}
+    finally:
+        conn.execute("RELEASE video_page")
+
+
+def frame(conn, video_id, at_ms):
+    """Read only a stored, stripped keyframe. Never try to reopen a movie."""
+    row = conn.execute("""SELECT jpeg,digest FROM video_frames
+                          WHERE video_id=? AND at_ms=? AND typeof(jpeg)='blob' AND length(jpeg)<=4194304""",
+                       (video_id, at_ms)).fetchone()
+    if not row or hashlib.sha256(row[0]).hexdigest() != row[1]:
+        return None
+    return row[0] if images.jpeg_stream_status(BytesIO(row[0]), 1024) == "ok" else None

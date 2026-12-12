@@ -182,6 +182,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .day-dots { gap: 3px; justify-content: center; margin: 5px 0 0; }
 .day-key i, .day-dots i { display: inline-block; width: 7px; height: 7px; border-radius: 10px; }
 .day-photos { background: #16644e; }
+.day-videos { background: #7652a6; }
 .day-checkins { background: #aa4770; }
 .day-gps { background: #3364ad; }
 .day-travel { background: #b2600f; }
@@ -189,6 +190,9 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .day-photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); gap: 8px; }
 #history .day-photo-grid button { padding: 6px; border-radius: 10px; max-width: 180px; }
 .day-photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; }
+.video-clip summary { cursor: pointer; color: #14523f; padding-top: 14px; }
+.video-clip [role=group] { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.video-clip img { display: block; max-width: 100%; max-height: 50vh; margin: auto; border-radius: 8px; }
 @media (max-width: 540px) {
   #history .calendar button { padding: 6px 1px; font-size: 12px; }
   .day-dots { gap: 2px; }

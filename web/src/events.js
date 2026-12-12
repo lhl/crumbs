@@ -2,8 +2,9 @@
 import { localTime } from './checkins.js';
 import { drawPlans } from './itinerary.js';
 import { setImg } from './api.js';
+import { drawVideos } from './videos.js';
 
-const label = { photos: 'Photos', checkins: 'Check-ins', travel: 'Plans and flights', gps: 'GPS (UTC)' };
+const label = { photos: 'Photos', videos: 'Videos', checkins: 'Check-ins', travel: 'Plans and flights', gps: 'GPS (UTC)' };
 const keys = Object.keys(label);
 const dot = key => `<i class="day-${key}" aria-hidden="true"></i>`;
 
@@ -36,6 +37,7 @@ export function drawEvents(content, data, { esc, showPhotos }) {
     section.append(row);
   }
   if (travel.length) drawPlans(section, travel, esc);
+  drawVideos(section, data.videos || [], esc);
   for (const track of tracks) {
     const row = document.createElement('article');
     const times = [track.first_utc, track.last_utc].map(s => s.slice(11, 19));

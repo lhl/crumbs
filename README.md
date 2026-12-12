@@ -38,6 +38,7 @@ This creates or migrates the ignored store under `data/crumbs/`, imports still p
 ```sh
 crumbs sources
 crumbs import-locations exports/wanderings.json
+crumbs import-videos exports/clips  # optional, requires FFmpeg
 crumbs import-places data/places/region.osm.pbf
 crumbs import-places data/places/region.parquet
 crumbs import-tripit exports/travel.ics

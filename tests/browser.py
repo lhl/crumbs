@@ -17,7 +17,8 @@ from asgi_server import live_api
 from crumbs.images import MAGICK
 from crumbs.timeutil import utc_ms
 from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
-from crumbs import documents, itinerary
+from crumbs import documents, itinerary, videos
+from scripts.make_fixture import _video
 from test_calendars import meeting
 from test_itinerary import calendar
 from test_ask_review import build_store
@@ -110,6 +111,11 @@ def main(root):
                      "VALUES(3,1,?,'sam-3.1','{}')", (run,))
         conn.execute("INSERT INTO regions(scan_id,prompt,score,coverage,width,height,x0,y0,x1,y1,mask_hash) "
                      "VALUES (1,'sign',.92,.1,160,120,40,30,120,65,'test')")
+    has_video = all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe", "exiftool"))
+    if has_video:
+        clip = root / "generated.mov"
+        _video(clip)
+        assert videos.import_videos(conn, clip)["keyframes"] == 4
     conn.close()
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
@@ -240,6 +246,28 @@ def main(root):
         page.keyboard.press("Escape")
         readings.locator("summary").click()
         expect(readings.locator("article")).to_have_count(0)
+        page.locator("[data-section=videos]").click()
+        if has_video:
+            video = page.locator(".video-clip")
+            expect(video).to_contain_text("2025-03-01 13:30:00 UTC+9:00")
+            assert not any("/frames/" in r for r in requests)
+            video.locator("summary").click()
+            page.wait_for_function("document.querySelector('.video-clip img')?.naturalWidth === 240")
+            video.get_by_text("0:03", exact=True).click()
+            expect(video.locator("img")).to_have_attribute("alt", "Video keyframe at 0:03")
+            page.wait_for_function("document.querySelector('.video-clip img')?.naturalWidth === 240")
+            assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+            video.locator("summary").click()
+            expect(video.locator("img")).to_have_count(0)
+            page.get_by_label("Video dates").select_option("undated")
+            expect(page.locator("#history-status")).to_contain_text("No undated videos")
+            page.locator("[data-section=days]").click()
+            page.get_by_label("Month", exact=True).select_option("2025-03")
+            page.locator("[data-day='2025-03-01'] .day-videos").click()
+            expect(video).to_contain_text("View 4 private keyframes")
+            assert [r.split("/frames/")[1] for r in requests if "/frames/" in r] == ["0", "3000"]
+        else:
+            expect(page.locator("#history-status")).to_contain_text("No videos yet")
         page.set_viewport_size({"width": 1280, "height": 720})
         page.locator("[data-section=stays]").click()
         expect(page.locator(".overnight")).to_contain_text("Check-in Inn")

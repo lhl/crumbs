@@ -79,18 +79,26 @@ def jpeg_status(path: Path, edge: int) -> str:
         if not path.is_file():
             return "missing"
         with path.open("rb") as source:
-            if source.read(2) != b"\xff\xd8":
-                return "invalid"
-            source.seek(-2, 2)
-            if source.read() != b"\xff\xd9":
-                return "invalid"
-            source.seek(0)
-            with Image.open(source, formats=["JPEG"]) as image:
-                if max(image.size) > edge:
-                    return "oversized"
-                metadata = any(marker in ("APP1", "APP13", "COM") for marker, _ in getattr(image, "applist", ()))
-                image.load()
-                return "metadata" if metadata else "ok"
+            return jpeg_stream_status(source, edge)
+    except OSError:
+        return "invalid"
+
+
+def jpeg_stream_status(source, edge: int) -> str:
+    """Check a seekable file or in-memory preview before serving it."""
+    try:
+        if source.read(2) != b"\xff\xd8":
+            return "invalid"
+        source.seek(-2, 2)
+        if source.read() != b"\xff\xd9":
+            return "invalid"
+        source.seek(0)
+        with Image.open(source, formats=["JPEG"]) as image:
+            if max(image.size) > edge:
+                return "oversized"
+            metadata = any(marker in ("APP1", "APP13", "COM") for marker, _ in getattr(image, "applist", ()))
+            image.load()
+            return "metadata" if metadata else "ok"
     except (OSError, ValueError, SyntaxError, struct.error, IndexError, Image.DecompressionBombError):
         return "invalid"
 

@@ -263,7 +263,8 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(get("/v1/checkins", "synthetic-owner")["items"], [])
             self.assertIn("items", get("/v1/photos", "synthetic-owner"))
             self.assertEqual(get("/v1/documents", "synthetic-owner")["items"], [])
-            for path in ("/v1/documents", "/v1/photos", "/v1/checkins", "/v1/events", "/v1/review/inbox",
+            for path in ("/v1/documents", "/v1/photos", "/v1/checkins", "/v1/plans/tripit/1/checkins",
+                         "/v1/events", "/v1/review/inbox",
                          "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
                          "/v1/lodging", "/v1/labels/1", "/v1/labels/sample", "/v1/cues",
                          "/v1/ask?q=my+stays", "/v1/ask?q=where+did+I+stay&agent=1",

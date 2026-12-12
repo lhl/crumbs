@@ -65,6 +65,19 @@ Use a flight number, three-letter origin and destination codes, or both. Routes 
 
 Ask counts source records and displays up to six, newest first. “First” and “last” select the earliest and latest matching dates, keeping same-day records together up to the limit. Sources can describe the same flight. Even actual arrival and departure times cannot establish that you boarded.
 
+## Check-ins near flight times
+
+`crumbs itinerary` shows private plans and nearby Foursquare observations. The comparison works offline without a photo or trip. It uses the latest uncancelled records on each read and never changes a stop or assigns a flight to a trip.
+
+For a flight with known airports and a complete UTC interval of up to 24 hours, Crumbs checks for nearby observations in two windows. An observation must fall within 3 km of the corresponding airport reference point and be closer to that airport than to the other end of the flight.
+
+- `before` covers the six hours up to and including departure.
+- `after` covers arrival through six hours later, inclusive.
+
+The comparison uses one pair of scheduled or actual times. A diversion needs actual times and uses the recorded diversion airport. Tentative plans and unconfirmed booking emails are excluded. Both sides show total matches and up to three examples ordered by time gap, distance and local row ID. Check-in clocks retain their own recorded offset or show UTC if unknown. Airport positions are reference points. A nearby shop may be outside an airport, and one check-in can match multiple flight records. This cannot verify boarding.
+
+The owner-only `GET /v1/plans/{provider}/{id}/checkins` returns a current plan by provider and local ID. On flights, `nearby_checkins` is null if comparison is unavailable. Zero matches in a valid window give a count of zero. Refresh History after a revision or cancellation. The normal History index omits these details.
+
 ## Compare documents
 
 After [reading an individual document](model-endpoints.md#read-selected-documents), use `crumbs documents 12` with its photo ID. Comparisons run offline each time you inspect the photo. Revisions and cancellations take effect immediately. Each candidate lists the provider, local record IDs and the basis of the comparison.

@@ -72,7 +72,7 @@ def main(argv=None) -> int:
     sub.add_parser("evaluate-names", help="compare offline name variants against check-ins without changing scores")
     sub.add_parser("evaluate-places", help="compare offline place guesses against check-in references")
     sub.add_parser("evaluate-repeats", help="compare visual and GPS repeat visits against check-in venue IDs")
-    sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
+    sub.add_parser("itinerary", help="show private plans and nearby Foursquare evidence offline")
     p_events = sub.add_parser("events", help="summarize source history or inspect one calendar day")
     p_events.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     sub.add_parser("lodging", help="summarize overnight evidence and owner answers away from home")
@@ -364,9 +364,9 @@ def main(argv=None) -> int:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     elif args.cmd == "itinerary":
         import json
-        from .itinerary import events
+        from .plan_checkins import read
 
-        print(json.dumps(events(conn), indent=2, ensure_ascii=False))
+        print(json.dumps(read(conn), indent=2, ensure_ascii=False))
     elif args.cmd == "lodging":
         import json
         from .lodging import evidence

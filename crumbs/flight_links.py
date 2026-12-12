@@ -22,11 +22,38 @@ def _stop(stop, trip_id, airport, opposite, gap):
             "gap_seconds": int(gap), "distance_km": round(distance / 1000, 1)}
 
 
-def _match(event, stops, starts, trip_id):
+def endpoints(event):
+    """Resolve one complete flight interval. Never mix scheduled and actual endpoints."""
+    if (event["kind"] != "flight" or not event["starts_utc"] or not event["ends_utc"]
+            or event["status"] in {"cancelled", "tentative"}
+            or (event["provider"] == "msgvault" and event["status"] != "confirmed")):
+        return None
     depart = datetime.fromisoformat(event["starts_utc"])
     arrive = datetime.fromisoformat(event["ends_utc"])
     if not 0 < (arrive - depart).total_seconds() <= 24 * 3600:
         return None
+    actual = "actual" in event.get("times", {})
+    if event.get("diverted_to") and not actual:
+        return None
+    origin = event["origin"]
+    destination = event.get("diverted_to") or event["destination"]
+    a, b = flighty.airport_point(origin), flighty.airport_point(destination)
+    if not a or not b or a == b:
+        return None
+    departure = flighty.airport_clock(origin, event["starts_utc"])
+    arrival = flighty.airport_clock(destination, event["ends_utc"])
+    if not departure or not arrival:
+        return None
+    return {"provider": event["provider"], "event_id": event["id"], "flight_number": event["flight_number"],
+            "origin": origin, "destination": destination, "diverted": bool(event.get("diverted_to")),
+            "departure": departure, "arrival": arrival, "basis": "actual" if actual else "scheduled"}, depart, arrive, a, b
+
+
+def _match(event, stops, starts, trip_id):
+    route = endpoints(event)
+    if not route:
+        return None
+    summary, depart, arrive, a, b = route
     pos = bisect_right(starts, depart)
     if not 0 < pos < len(stops):
         return None
@@ -39,26 +66,11 @@ def _match(event, stops, starts, trip_id):
     finish = datetime.fromisoformat(before["ended_utc"])
     if finish < starts[pos-1] or finish > depart or starts[pos] < arrive:
         return None
-    actual = "actual" in event.get("times", {})
-    if event.get("diverted_to") and not actual:
-        return None
-    origin = event["origin"]
-    destination = event.get("diverted_to") or event["destination"]
-    a, b = flighty.airport_point(origin), flighty.airport_point(destination)
-    if not a or not b:
-        return None
     left = _stop(before, trip_id, a, b, (depart - finish).total_seconds())
     right = _stop(after, trip_id, b, a, (starts[pos] - arrive).total_seconds())
     if not left or not right:
         return None
-    departure = flighty.airport_clock(origin, event["starts_utc"])
-    arrival = flighty.airport_clock(destination, event["ends_utc"])
-    if not departure or not arrival:
-        return None
-    return {"provider": event["provider"], "event_id": event["id"], "flight_number": event["flight_number"],
-            "origin": origin, "destination": destination, "diverted": bool(event.get("diverted_to")),
-            "departure": departure, "arrival": arrival, "basis": "actual" if actual else "scheduled",
-            "before": left, "after": right}
+    return {**summary, "before": left, "after": right}
 
 
 def connections(conn, trip_id, plans):

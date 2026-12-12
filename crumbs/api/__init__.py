@@ -435,6 +435,15 @@ def create_app(conn) -> FastAPI:
 
         return _history(conn, request, timeline)
 
+    @owner.get("/plans/{provider}/{id}/checkins")
+    def plan_checkins(provider: Literal["tripit", "flighty", "msgvault"], id: Identifier):
+        from ..plan_checkins import read
+
+        try:
+            return read(conn, provider, id)
+        except LookupError:
+            return error(404, "Plan no longer available. Refresh History.")
+
     @owner.get("/review/inbox")
     def inbox(kind: ReviewKind | None = None):
         from ..review import inbox

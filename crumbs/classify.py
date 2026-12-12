@@ -159,7 +159,36 @@ def classification_targets(conn, *, target=None, labeled_only=False, cue=None):
     ).fetchall()
 
 
-def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cue=None, run=None) -> dict:
+def classify_selected(conn, photos) -> dict:
+    """Fill missing or explicitly recovered classifications for individual photos."""
+    ids = model_batch.selection(photos)
+    if not ids:
+        raise ValueError("Select individual photos for classification")
+    rows = conn.execute("""
+        SELECT m.id,m.content_hash,c.id AS decision,c.model,c.labels_json,c.raw_json,c.recovered_prefix
+        FROM media_items m LEFT JOIN current_classification c ON c.media_id=m.id
+        WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.id
+    """, (json.dumps(ids),)).fetchall()
+    if len(rows) != len(ids):
+        raise ValueError("Unknown photo ID in selection")
+    targets = [r for r in rows if r["decision"] is None or r["recovered_prefix"]]
+    summary = {"selected": len(rows), "cached": len(rows) - len(targets),
+               "recovered_before": sum(r["decision"] is not None for r in targets)}
+    if not targets:
+        return {**summary, "classified": 0, "failed": 0, "unattempted": 0, "pending_before": 0}
+    model = model_endpoints.endpoint("decision").storage_model
+    if model != model_endpoints.production_models()[0] or any(
+            r["model"] is not None and r["model"] != model for r in targets):
+        raise ValueError("Active decisions differ from the writer. Check CRUMBS_PRODUCTION_MODEL before classifying.")
+    try:
+        stats = model_batch.record(conn, "classify-photos", model, classify_all, workers=1, pending=targets,
+                                   expected={r["id"]: r for r in targets})
+    except model_batch.Incomplete as exc:
+        stats = exc.stats
+    return {**summary, **stats}
+
+
+def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cue=None, run=None, expected=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
     if cue is not None and (not labeled_only or cue not in EVIDENCE_ENUM):
@@ -176,6 +205,15 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cu
 
     def save(media_id, result):
         with conn:
+            if expected is not None:
+                before = expected[media_id]
+                conn.execute("BEGIN IMMEDIATE")
+                if not conn.execute("""
+                    SELECT 1 FROM media_items m LEFT JOIN current_classification c ON c.media_id=m.id
+                    WHERE m.id=? AND m.content_hash=? AND c.id IS ? AND c.labels_json IS ? AND c.raw_json IS ?
+                """, (media_id, before["content_hash"], before["decision"],
+                      before["labels_json"], before["raw_json"])).fetchone():
+                    raise ValueError("The photo or classification changed. Check the selection and try again.")
             conn.execute(
                 "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json, created_by, run_id) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

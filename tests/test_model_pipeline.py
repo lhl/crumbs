@@ -194,6 +194,64 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(c.execute("SELECT checkpoint FROM current_extraction WHERE media_id=3").fetchone()[0], "new")
         self.assertEqual(c.execute("SELECT count(*) FROM extractions").fetchone()[0], 3)
 
+    def test_classify_selected_validates_before_sending_and_skips_complete_results(self):
+        c = self.conn
+        with c:
+            c.execute("UPDATE classifications SET role='comparator' WHERE media_id=1")
+            c.execute("""UPDATE classifications SET raw_json='{"recovered":true}' WHERE media_id IN (2,4)""")
+            c.execute("""UPDATE classifications SET raw_json='{"recovered":1}' WHERE media_id=3""")
+        result = {"parsed": TRIAGE, "raw": {}, "created_by": "test-classifier"}
+        with patch.object(classify, "classify_one", return_value=result) as reader:
+            for invalid in ([], ["all"], ["0"], ["1", "unknown"], ["1", "6"]):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    classify.classify_selected(c, invalid)
+            with patch.dict(os.environ, {"CRUMBS_PRODUCTION_MODEL": "different"}), \
+                    patch.object(config, "PRODUCTION_MODEL", "different"), self.assertRaisesRegex(ValueError, "writer"):
+                classify.classify_selected(c, ["1"])
+            reader.assert_not_called()
+            self.assertFalse(c.execute("SELECT 1 FROM runs").fetchone())
+            ids = ["3", "1", "2", "1"]
+            stats = classify.classify_selected(c, ids)
+            self.assertEqual(stats, {"selected": 3, "cached": 1, "recovered_before": 1, "pending_before": 2,
+                                     "classified": 2, "failed": 0, "unattempted": 0})
+            with patch.object(model_endpoints, "batch_targets", side_effect=AssertionError):
+                self.assertEqual(classify.classify_selected(c, ids)["cached"], 3)
+            self.assertEqual([call.args[0].name for call in reader.call_args_list], ["hash1.jpg", "hash2.jpg"])
+        self.assertEqual(c.execute("SELECT count(*) FROM classifications").fetchone()[0], 7)
+        self.assertEqual(c.execute("SELECT count(*) FROM current_classification c JOIN runs r ON r.id=c.run_id "
+                                   "WHERE r.stage='classify-photos' AND r.status='ok' "
+                                   "AND c.created_by='test-classifier'").fetchone()[0], 2)
+        self.assertEqual(c.execute("SELECT media_id FROM current_classification WHERE recovered_prefix").fetchone()[0], 4)
+        self.assertEqual(pipeline.status(c)["counts"]["recovered_classifications"], 1)
+        self.assertFalse(c.execute("SELECT 1 FROM extractions").fetchone())
+
+    def test_classify_selected_resumes_and_never_supersedes_a_concurrent_edit(self):
+        c = self.conn
+        with c:
+            c.execute("""UPDATE classifications SET raw_json='{"recovered":true}'""")
+        ok = {"parsed": TRIAGE, "raw": {}}
+        with patch.object(classify, "classify_one", side_effect=[ok, ValueError("omit")]):
+            stats = classify.classify_selected(c, ["1", "2"])
+            self.assertEqual((stats["classified"], stats["failed"]), (1, 1))
+            self.assertNotIn("omit", json.dumps(stats))
+            issue, = pipeline.status(c)["unfinished_runs"]
+            self.assertEqual((issue["stage"], issue["progress"]["saved"]), ("classify-photos", 1))
+        with patch.object(classify, "classify_one", return_value=ok) as reader:
+            stats = classify.classify_selected(c, ["1", "2"])
+            self.assertEqual((stats["classified"], stats["cached"]), (1, 1))
+            self.assertEqual(reader.call_args.args[0].name, "hash2.jpg")
+            self.assertFalse(pipeline.status(c)["unfinished_runs"])
+
+        def concurrent(*args, **kwargs):
+            with contextlib.closing(db.connect(self.path)) as other, other:
+                other.execute("UPDATE classifications SET raw_json='{}' WHERE media_id=3")
+            return ok
+
+        with patch.object(classify, "classify_one", side_effect=concurrent), self.assertRaisesRegex(ValueError, "changed"):
+            classify.classify_selected(c, ["3"])
+        self.assertEqual(c.execute("SELECT count(*) FROM classifications WHERE media_id=3").fetchone()[0], 1)
+        self.assertFalse(c.execute("SELECT recovered_prefix FROM current_classification WHERE media_id=3").fetchone()[0])
+
     def test_indeterminate_without_clues_is_an_abstention(self):
         blank = {**EVIDENCE, "visible_text": " \n ", "cannot_determine": True}
         self.assertFalse(extract.uncertain_reading(blank))

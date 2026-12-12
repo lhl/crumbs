@@ -49,6 +49,21 @@ class HistoryTests(TestCase):
         self.assertNotIn("classification_recovered", photo())
         self.assertEqual(photo()["classification_confidence"], "medium")
 
+    def test_selected_classification_visible_with_its_batch(self):
+        from crumbs import classify
+
+        with self.c:
+            self.c.execute("""UPDATE classifications SET raw_json='{"recovered":true}' WHERE media_id=1""")
+        result = {"parsed": {"category": "food", "evidence_types": ["dish"], "confidence": "medium"},
+                  "raw": {}, "created_by": "test-selected"}
+        with patch.object(classify, "classify_one", return_value=result):
+            self.assertEqual(classify.classify_selected(self.c, ["1"])["classified"], 1)
+        photo = history.read(self.c, {"visit": ["1"]})["stops"][0]["evidence"]["photos"][0]
+        self.assertEqual(photo["classification_stage"], "classify-photos")
+        self.assertEqual(photo["classification_method"], "test-selected")
+        self.assertIsNotNone(photo["classification_run"])
+        self.assertNotIn("classification_recovered", photo)
+
     def test_review_choices_expire_when_the_uncertainty_warning_changes(self):
         c = self.c
         with c:

@@ -26,7 +26,7 @@ If a photo reading hits its 1,100-token limit or fails field validation, Crumbs 
 
 An interrupted answer can contain valid-looking JSON. Crumbs discards it and leaves the photo eligible for a later run. A complete response can still omit text or misread it. Check the photo itself before relying on a name.
 
-To fill a missing reading without running another checkpoint across the archive, [select specific photos](pipeline.md#read-selected-photos). For hosted Shisa use `crumbs-shisa read-photos 12 17` after checking those IDs in the Shisa store.
+For a [selected classification](pipeline.md#classify-selected-photos) or [selected reading](pipeline.md#read-selected-photos) on hosted Shisa, verify the store with `crumbs-shisa status` and check the photo IDs there. Then use `crumbs-shisa classify-photos 12 17` for missing or recovered decisions or `crumbs-shisa read-photos 12 17` for missing text and dish readings. Both send images to the configured provider. Neither starts a full checkpoint batch.
 
 ## Use Shisa API
 

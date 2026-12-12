@@ -36,7 +36,7 @@ def _publish(run, total, saved, failed):
 
 def progress(stage, stats):
     """Expose counts only, including when reading an older or imported run."""
-    if stage not in {"classify", "classify-labeled", "extract", "read-photos", "reread-extractions",
+    if stage not in {"classify", "classify-labeled", "classify-photos", "extract", "read-photos", "reread-extractions",
                      "describe", "read-documents"} or not stats:
         return None
     try:

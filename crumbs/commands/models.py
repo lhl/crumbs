@@ -13,6 +13,8 @@ def register(add):
     add("embed", embed, "compute DINOv3 embeddings for imported photos")
     cls = add("classify", classify, "classify photos missing this checkpoint. Check standalone_pending in crumbs status first")
     cls.add_argument("--workers", type=int, default=4)
+    selected = add("classify-photos", classify_photos, "classify selected photos with missing or recovered labels")
+    selected.add_argument("photos", metavar="ID", nargs="+", help="individual photo IDs only")
     labeled = add("classify-labeled", classify, "evaluate the decision model on owner-labeled photos only")
     labeled.add_argument("--workers", type=int, default=4)
     labeled.add_argument("--cue", choices=labels.EVIDENCE,
@@ -69,6 +71,14 @@ def classify(conn, args):
 
     return _batch(conn, args, "decision", classify_all, labeled_only=args.cmd == "classify-labeled",
                   cue=getattr(args, "cue", None))
+
+
+def classify_photos(conn, args):
+    from ..classify import classify_selected
+
+    report = classify_selected(conn, args.photos)
+    print(json.dumps(report, indent=2))
+    return int(bool(report["failed"] or report["unattempted"]))
 
 
 def extract(conn, args):

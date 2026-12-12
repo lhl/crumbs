@@ -29,7 +29,7 @@ Open **Status → Processing** for the server’s pending photo counts. When the
 
 Individual commands can select thousands of photos even if `run` has nothing left to do. Comparison results never satisfy production work. Check again after a scan or classification pass, which can change the extraction count. These figures count photos. Retries and multiple prompts can increase requests. In `batch`, a positive `remote` count means a batch can send photos off the server.
 
-**Recovered classifications** in Status (`counts.recovered_classifications` in the CLI) counts active results explicitly marked as recovered from partial replies by an older reader. Some evidence labels may be missing, which can affect which photos get a text reading. These classifications remain active and don't trigger new model requests. See the individual photo under **History → See evidence**. When shown, classification confidence is the model's own estimate.
+**Recovered classifications** in Status (`counts.recovered_classifications` in the CLI) counts active results explicitly marked as recovered from partial replies by an older reader. Some evidence labels may be missing, which can affect which photos get a text reading. They remain active until superseded. You can [classify individual photos](#classify-selected-photos) without starting the full checkpoint batch. When shown, classification confidence is the model's own estimate.
 
 While photos are processing, refresh **Status** or check `unfinished_runs` in `crumbs status`. The latest unfinished classification, extraction, caption or document batch for each stage shows how many photos were saved and how many failed, with the time of the last update in UTC. Cached results do not count toward the batch. An interrupted process can leave a run marked `running`. Check the original terminal before restarting. For a failed batch, `crumbs runs` lists the recorded error.
 
@@ -212,6 +212,21 @@ Grouping, candidate search and ranking temporarily request a 96 MiB SQLite page 
 In the owner app, open **Status** and review the list under **Processing**. **Rebuild locally** runs the same stale stages as `crumbs run --no-inference`, using only stored evidence. It never scans a folder or contacts a provider. The **Refresh** button just rereads status. Close and reopen Status to check progress. When processing finishes, reload the app for the updated map, trip IDs and review questions.
 
 `POST /v1/rebuild` takes `{"scope":"derived"}` and waits for the result. `GET /v1/rebuild` reports the active stage and completed stages for this server process. Both are owner-only. A rebuild and a web sync cannot run at the same time in one server. A competing request returns 409. Avoid changing the store from the terminal during a rebuild. If a stage fails, check `crumbs runs` and retry when other writes finish. Earlier completed stages can be reused.
+
+## Classify selected photos
+
+Use **History → Photos → Recovered labels** to find partial classifications. `classify-photos` accepts individual photo IDs, including photos that have no active classification. Check the store and [decision endpoint](model-endpoints.md) first. A hosted model receives image pixels.
+
+```sh
+crumbs status
+crumbs classify-photos 12 17
+crumbs run --no-inference
+crumbs status
+```
+
+The command checks the full selection before inference, collapses duplicate IDs and skips existing classifications unless explicitly marked as recovered. An earlier checkpoint for the same model counts. Comparator rows do not. The command rejects `all`. Check `selected`, `cached`, `recovered_before`, `pending_before`, `classified`, `failed` and `unattempted` in its JSON output. `pending_before` counts selected photos that need a decision, including `recovered_before`.
+
+Successful decisions append one at a time. A failure leaves the old record active. A concurrent change to the selected classification stops the write. Repeat the selection to resume. Check the method and run under **See evidence**. A new classification can change the category or which photos qualify for [reading](#read-selected-photos). The command leaves existing readings and owner labels intact. Rebuild locally and check the new counts before sending more photos.
 
 ## Read selected photos
 

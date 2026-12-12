@@ -16,6 +16,7 @@ const stages = {
 
 const batchNames = {
   classify: 'Photo classification', 'classify-labeled': 'Labeled photo comparison',
+  'classify-photos': 'Selected photo classification',
   extract: 'Photo reading', describe: 'Photo descriptions', 'read-documents': 'Document reading',
   'read-photos': 'Selected photo reading', 'reread-extractions': 'Rechecking photo readings',
 };
@@ -201,7 +202,7 @@ function report(body, data, reload, saved) {
   }
   if (counts.recovered_classifications) {
     body.append(metric('Recovered classifications', amount(counts.recovered_classifications),
-      'Older results from partial replies. Some evidence labels may be missing.'));
+      'Older results from partial replies. Inspect Recovered labels in History → Photos.'));
   }
   if (compare) {
     const note = element('p', '', 'archive-warning batch-scope');

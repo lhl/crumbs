@@ -742,6 +742,8 @@ def main(root):
         conn.execute("UPDATE runs SET stats_json=? WHERE id=?", (json.dumps({"progress": progress}), run))
         conn.execute("INSERT INTO runs(stage,created_by,status,stats_json) VALUES('read-photos','test','failed',?)",
                      (json.dumps({"progress": progress}),))
+        conn.execute("INSERT INTO runs(stage,created_by,status,stats_json) VALUES('classify-photos','test','failed',?)",
+                     (json.dumps({"progress": progress}),))
         conn.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
                         VALUES (1,?,?,?,?,?)""", (*descriptions.active_key(), json.dumps(analysis), run))
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('read-documents','test')").lastrowid
@@ -797,6 +799,7 @@ def main(root):
         expect(page.locator("#archive-content")).to_contain_text("Models and privacy")
         expect(page.locator("#archive-content")).to_contain_text("Photo descriptions · running · 1 of 3 saved · 1 failed")
         expect(page.locator("#archive-content")).to_contain_text("Selected photo reading · failed · 1 of 3 saved · 1 failed")
+        expect(page.locator("#archive-content")).to_contain_text("Selected photo classification · failed · 1 of 3 saved · 1 failed")
         expect(page.locator("#archive-content")).to_contain_text("Last update 2025-11-24 12:34:56 UTC")
         expect(page.locator("#archive-content")).to_contain_text("read-documents · running · check crumbs runs")
         expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 3 with classify")

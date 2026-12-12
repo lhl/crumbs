@@ -147,6 +147,7 @@ def _inspect(conn, vid, ex):
                       m.captured_precision AS precision,m.captured_at_source AS time_source,
                       c.model AS classifier,c.checkpoint AS triage,
                       c.created_by AS classification_method,c.run_id AS classification_run,
+                      CASE WHEN cr.stage IN ('classify','classify-photos') THEN cr.stage END AS classification_stage,
                       c.recovered_prefix,
                       json_extract(c.labels_json,'$.confidence') AS classification_confidence,
                       json_extract(c.labels_json,'$.category') AS category,
@@ -156,6 +157,7 @@ def _inspect(conn, vid, ex):
                FROM visit_media vm JOIN media_items m ON m.id=vm.media_id
                LEFT JOIN visit_times t ON t.media_id=m.id
                LEFT JOIN current_classification c ON c.media_id=m.id
+               LEFT JOIN runs cr ON cr.id=c.run_id
                LEFT JOIN current_extraction e ON e.media_id=m.id
                LEFT JOIN runs r ON r.id=e.run_id
                WHERE vm.visit_id=?1 ORDER BY coalesce(t.utc,t.local),m.id""", (vid,)):

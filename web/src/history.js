@@ -26,6 +26,11 @@ function modelSource(label, model, checkpoint, method, run) {
   return [label, model, checkpoint, method, run ? `run #${run}` : null].filter(Boolean).join(' · ');
 }
 
+function classificationSource(photo) {
+  const label = photo.classification_stage === 'classify-photos' ? 'Classification by request' : 'Classification';
+  return modelSource(label, photo.classifier, photo.triage, photo.classification_method, photo.classification_run);
+}
+
 function extractionSource(photo) {
   const label = photo.extraction_stage === 'read-photos' ? 'Extraction by request' :
     photo.extraction_stage === 'reread-extractions' ? 'Replacement for an invalid reading' : 'Extraction';
@@ -309,7 +314,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         ${(p.directory || []).map(directoryClue).join('')}
         ${descriptionMarkup(p.description, esc)}
         ${p.text ? `<details><summary>Visible text</summary><p>${esc(p.text)}</p></details>` : ''}
-        <small>${esc(modelSource('Classification', p.classifier, p.triage, p.classification_method, p.classification_run))}${p.classification_confidence ? ` · model confidence ${esc(p.classification_confidence)}` : ''}</small>
+        <small>${esc(classificationSource(p))}${p.classification_confidence ? ` · model confidence ${esc(p.classification_confidence)}` : ''}</small>
         ${p.classification_recovered ? '<small>Recovered from a partial reply. Some evidence labels may be missing.</small>' : ''}
         <small>${esc(extractionSource(p))}</small></div>`;
       row.querySelector('button').onclick = () => showPhotos(stop, i);

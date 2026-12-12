@@ -207,8 +207,15 @@ The `overlap_reasons` in `crumbs checkin-stops` and the API count each check-in 
 | `repeat` | Another check-in at the same venue is the representative observation |
 | `competing` | Another check-in at the same venue could belong to several stops |
 | `rejected` | The owner rejected the available association |
+| `confirmed` | A different link for this check-in or stop is already confirmed |
 | `pending` | A unique possible association has no current link |
 
 Use `GET /v1/checkins?photos=overlap` for the owner timeline. Each result has an `overlap` with the reason, total possible photo stops and up to ten stops in order of time gap, distance and local stop ID. Each stop shows the camera times, photo count, direction and gap from the check-in, distance, competing venue count and whether the owner rejected that pair. Search and date filters hide observations from the list but keep their effect on ambiguity.
 
 The owner detail `GET /v1/history?visit={id}` includes `evidence.other_checkins` with the observations near that stop outside its current link. Check-in times use the source offset or UTC when the offset is missing. The API presents these overlaps as evidence only. It does not use them to name the stop or change evaluation results.
+
+### Keep a check-in decision after syncing
+
+Confirming a check-in preserves the specific observation you reviewed with that set of photos. A later sync may add a different venue nearby or update that same check-in. History keeps the confirmed version on the stop and labels it when a newer version exists. The check-in timeline shows current records. A new version never inherits your confirmation. The old distance and time gap can be unavailable for older answers.
+
+A rejection excludes that provider check-in from the same photo stop, even if the provider revises the venue. A different check-in at that venue remains eligible. [Reopen the review](history.md#revise-an-answer-or-a-skip) to reconsider the answer using current evidence. Neither action edits the provider record or the independent evaluation.

@@ -1050,6 +1050,44 @@ def m57_venue_preferences(conn):
     _track_revisions(conn, "venue_preferences")
 
 
+def m58_checkin_decisions(conn):
+    """Keep reviewed observations independent of the replaceable automatic links."""
+    # Start the inferred branch with the smaller link table. For each
+    # observed version of the same check-in, +o.id strips integer affinity
+    # so SQLite can probe the partial expression index on JSON IDs.
+    # Cast the output back to INTEGER for indexed joins from the timeline.
+    _script(conn, """
+    CREATE INDEX owner_named_stops ON visit_resolutions(json_extract(reasons_json,'$.checkin_id'))
+        WHERE created_by='user' AND status='named' AND json_extract(reasons_json,'$.confirmed_checkin')=1;
+    CREATE VIEW confirmed_checkin_links AS
+        SELECT u.visit_id,json_extract(u.reasons_json,'$.checkin_id') AS checkin_id,
+               json_extract(u.reasons_json,'$.distance_m') AS distance_m,
+               json_extract(u.reasons_json,'$.gap_s') AS gap_s
+        FROM visit_resolutions u
+        WHERE u.created_by='user' AND u.status='named'
+          AND json_extract(u.reasons_json,'$.confirmed_checkin')=1;
+    CREATE VIEW rejected_checkin_links AS
+        SELECT q.visit_id,c.provider,c.external_id
+        FROM review_questions q JOIN checkin_observations c
+          ON c.id=json_extract(q.answer,'$.rejected_checkin');
+    CREATE VIEW current_visit_checkins AS
+        SELECT u.visit_id,CAST(u.checkin_id AS INTEGER) AS checkin_id,l.place_id,
+               coalesce(u.distance_m,l.distance_m) AS distance_m,
+               coalesce(u.gap_s,l.gap_s) AS gap_s,'user' AS provenance
+        FROM confirmed_checkin_links u LEFT JOIN visit_checkins l
+          ON l.visit_id=u.visit_id AND l.checkin_id=u.checkin_id
+        UNION ALL
+        SELECT l.visit_id,l.checkin_id,l.place_id,l.distance_m,l.gap_s,l.provenance
+        FROM visit_checkins l CROSS JOIN checkins c ON c.id=l.checkin_id
+        WHERE NOT EXISTS (SELECT 1 FROM confirmed_checkin_links u WHERE u.visit_id=l.visit_id)
+          AND NOT EXISTS (SELECT 1 FROM checkin_observations o
+                          CROSS JOIN confirmed_checkin_links u ON u.checkin_id=+o.id
+                          WHERE o.provider=c.provider AND o.external_id=c.external_id)
+          AND NOT EXISTS (SELECT 1 FROM rejected_checkin_links q
+                          WHERE q.visit_id=l.visit_id AND q.provider=c.provider AND q.external_id=c.external_id)
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1107,6 +1145,7 @@ MIGRATIONS = [
     (55, "owner judgments on exact lodging plans", m55_plan_stay_reviews),
     (56, "owner photo UTC offsets", m56_clock_edits),
     (57, "explicit venue shortlists and likes", m57_venue_preferences),
+    (58, "project owner check-in choices separately from inferred associations", m58_checkin_decisions),
 ]
 
 

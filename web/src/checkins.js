@@ -366,8 +366,9 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       }
       if (item.visit_id != null) {
         const link = document.createElement('button');
-        link.textContent = 'Related photo stop';
-        link.title = 'Matched by time and distance. Check the visit evidence.';
+        const confirmed = item.link_source === 'user';
+        link.textContent = confirmed ? 'Confirmed photo stop' : 'Related photo stop';
+        link.title = confirmed ? 'You confirmed this link.' : 'Matched by time and distance. Check the visit evidence.';
         link.onclick = () => push('visit', item.visit_id, `Photo evidence · ${item.time.slice(0, 10)}`);
         row.append(link);
       }

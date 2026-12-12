@@ -208,7 +208,8 @@ def visit_place(conn, visit_id):
             return {"name": label or _place_name(conn, user["top_place_id"]), "place_id": user["top_place_id"],
                     "source": "you confirmed", "status": "confirmed", "rejected": None}
         if user["status"] == "named":
-            return {"name": why.get("name"), "place_id": None, "source": "you named it",
+            source = "check-in you confirmed" if why.get("confirmed_checkin") else "you named it"
+            return {"name": why.get("name"), "place_id": None, "source": source,
                     "status": "confirmed", "rejected": None}
         if user["status"] == "rejected":
             rejected = user["top_place_id"]
@@ -384,8 +385,8 @@ def venue_cards(conn, query, ex=None, *, fragment=False, area=None, window=None)
            FROM visits v LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'
            LEFT JOIN visit_resolutions r ON r.visit_id=v.id AND r.created_by LIKE 'reconcile-%'
                 AND r.status IN ('candidate-strong','candidate-weak')
-           LEFT JOIN visit_checkins l ON l.visit_id=v.id
-           LEFT JOIN checkins c ON c.id=l.checkin_id
+           LEFT JOIN current_visit_checkins l ON l.visit_id=v.id
+           LEFT JOIN checkin_observations c ON c.id=l.checkin_id
            LEFT JOIN places p ON p.id=COALESCE(u.top_place_id,l.place_id,r.top_place_id)
            WHERE u.id IS NOT NULL OR r.id IS NOT NULL OR l.visit_id IS NOT NULL
            ORDER BY COALESCE(v.started_utc,v.started_at) DESC""")

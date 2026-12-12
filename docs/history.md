@@ -281,7 +281,7 @@ Choose **See day** for the source timeline on the displayed date. **Back** retur
 
 | Filter | API value | Includes |
 |---|---|---|
-| Linked to a photo stop | `linked` | A current, unrejected link to a stop |
+| Linked to a photo stop | `linked` | A current link to a stop, inferred or confirmed |
 | No photo stop link | `unlinked` | No such link, including rejected or ambiguous associations |
 | Near a stop, no link | `overlap` | Unlinked check-ins within 150 m and 30 minutes of a photo stop |
 | Photos on date, no link | `same-day` | Unlinked observations with an imported photo dated that day |

@@ -68,3 +68,48 @@ def photo_overlaps(browser, root, web, errors):
         expect(view).to_have_value("")
         expect(rows).to_have_count(1)
         page.close()
+
+
+def revised_checkin(browser, root, web, errors):
+    from crumbs import reconcile
+
+    store = root / "provider-change.db"
+    with closing(fixture()) as c, closing(db.connect(store)) as target:
+        add(c, name="Old <Hall>")
+        reconcile.reconcile_all(c)
+        c.backup(target)
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+        page.set_default_timeout(8000)
+        page.goto(web)
+        page.locator("#btn-review").click()
+        page.locator("#review-kind").select_option("checkin")
+        expect(page.locator("#inbox-focus")).to_contain_text("Old <Hall>")
+        page.locator("#inbox [data-answer=confirm]").click()
+        expect(page.locator("#inbox-history")).to_contain_text("confirmed check-in · Old <Hall>")
+        page.locator("#review-close").click()
+        page.locator("#btn-history").click()
+        tab = page.locator("[data-section=checkins]")
+        tab.click()
+        page.get_by_text("Confirmed photo stop", exact=True).click()
+        card = page.locator("#history .ask-card")
+        expect(card).to_contain_text("Confirmed check-in · Old <Hall>")
+        with closing(db.connect(store)) as c:
+            add(c, name="Revised Hall", venue="changed")
+            reconcile.reconcile_all(c)
+        page.locator("#history-close").click()
+        page.locator("#btn-history").click()
+        page.locator("[data-section=places]").click()
+        page.locator(".history-tile").filter(has_text="Old <Hall>").click()
+        page.get_by_text("See evidence", exact=True).click()
+        expect(card).to_contain_text("Earlier check-in version you confirmed · Old <Hall>")
+        expect(card.locator("hall")).to_have_count(0)
+        expect(page.locator("article .checkin-overlap")).to_contain_text("Revised Hall")
+        expect(page.locator("article .checkin-overlap")).to_contain_text("A different link is already confirmed")
+        tab.click()
+        expect(page.locator(".checkin-row")).to_contain_text("Revised Hall")
+        expect(page.locator(".checkin-row")).not_to_contain_text("Confirmed photo stop")
+        expect(page.locator(".checkin-row")).not_to_contain_text("Related photo stop")
+        page.close()

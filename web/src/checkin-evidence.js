@@ -15,6 +15,7 @@ export const reasons = {
   repeat: 'Another check-in represents this venue',
   competing: 'A second check-in here overlaps several stops',
   rejected: 'You rejected this link',
+  confirmed: 'A different link is already confirmed',
   pending: 'Possible link pending a rebuild',
 };
 
@@ -48,7 +49,8 @@ export function possibleStops(parent, overlap, push) {
     text(row, 'strong', camera);
     text(row, 'small', `Camera time · ${item.photo_count} photo${item.photo_count === 1 ? '' : 's'}`);
     text(row, 'small', [relation(item), item.venues > 1 ? `${item.venues} venues` : '',
-      item.rejected && overlap.reason !== 'rejected' ? 'You rejected this link' : ''].filter(Boolean).join(' · '));
+      item.rejected && overlap.reason !== 'rejected' ? reasons.rejected : '',
+      item.reserved && overlap.reason !== 'confirmed' ? reasons.confirmed : ''].filter(Boolean).join(' · '));
     const go = text(row, 'button', 'Inspect photo stop');
     go.setAttribute('aria-label', `Inspect photo stop · ${camera}`);
     go.onclick = () => push('visit', item.visit_id, date ? `Photo evidence · ${date}` : 'Photo evidence');

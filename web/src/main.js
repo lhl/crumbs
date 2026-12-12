@@ -423,6 +423,14 @@ function placeHtml(c) {
   return '<span class="unnamed">unnamed place</span>';
 }
 
+function checkinLine(item) {
+  const source = item.provenance !== 'user' ? 'Check-in' :
+    item.superseded ? 'Earlier check-in version you confirmed' : 'Confirmed check-in';
+  const distance = item.distance_m == null ? '' : `${Math.round(item.distance_m)} m away`;
+  const timing = item.gap_s == null ? '' : item.gap_s ? `${Math.ceil(item.gap_s / 60)} min from stop` : 'during stop';
+  return [source, item.name, distance, timing].filter(Boolean).map(esc).join(' · ');
+}
+
 function cardHtml(c) {
   const clues = Object.entries(c.visual_clues || {}).map(([key, value]) =>
     `${esc(key.replaceAll('_', ' '))} · ${esc(value)}`).join(' · ');
@@ -443,7 +451,7 @@ function cardHtml(c) {
   }
   return `<div class="ask-card" data-visit="${c.visit_id}">
     <div class="ask-head"><b>${esc(c.date || 'undated')}</b>${c.moment ? ` <span class="src">${esc(c.moment)}</span>` : ''} · ${placeHtml(c)}</div>
-    ${c.checkin ? `<div class="muted">Check-in · ${esc(c.checkin.name)} · ${Math.round(c.checkin.distance_m)} m away · ${c.checkin.gap_s ? Math.ceil(c.checkin.gap_s / 60) + ' min from stop' : 'during stop'}</div>` : ''}
+    ${c.checkin ? `<div class="muted">${checkinLine(c.checkin)}</div>` : ''}
     ${thumbs ? `<div class="thumbs">${thumbs}</div>` : ''}
     ${clues ? `<div class="muted visual-clues">Model clues · ${clues}</div>` : ''}
     ${dishes ? `<div class="dishes">${dishes}</div>` : ''}

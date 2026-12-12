@@ -39,7 +39,7 @@ def _stops(conn, titles, kind="", value=None, on=None):
                     (SELECT min(media_id) FROM visit_media WHERE visit_id=v.id) AS cover
              FROM visits v LEFT JOIN trip_visits tv ON tv.visit_id=v.id
              LEFT JOIN trips t ON t.id=tv.trip_id
-             LEFT JOIN visit_checkins l ON l.visit_id=v.id LEFT JOIN checkins c ON c.id=l.checkin_id
+             LEFT JOIN current_visit_checkins l ON l.visit_id=v.id LEFT JOIN checkin_observations c ON c.id=l.checkin_id
              LEFT JOIN current_place_links pl ON pl.provider=c.provider AND pl.venue_id=c.venue_id AND pl.state='linked'
              LEFT JOIN places p ON p.id=pl.place_id
              LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'"""

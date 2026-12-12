@@ -16,7 +16,7 @@ def _edge(item):
 
 
 class Overlaps:
-    REASONS = ("venues", "stops", "both", "repeat", "competing", "rejected", "pending")
+    REASONS = ("venues", "stops", "both", "repeat", "competing", "rejected", "confirmed", "pending")
 
     def __init__(self, conn, *, around_visit=None):
         self.conn = conn
@@ -28,13 +28,25 @@ class Overlaps:
             for r in rows:
                 self.by_id[r["id"]].append((vid, r))
         self.rejected = {tuple(row) for row in conn.execute("""
-            SELECT visit_id,json_extract(answer,'$.rejected_checkin') FROM review_questions
-            WHERE json_extract(answer,'$.rejected_checkin') IS NOT NULL""")}
+            SELECT q.visit_id,c.id FROM rejected_checkin_links q
+            JOIN checkins c ON c.provider=q.provider AND c.external_id=q.external_id""")}
+        self.claimed_visits = set()
+        self.claimed_checkins = set()
+        for vid, provider, key in conn.execute("""
+                SELECT u.visit_id,c.provider,c.external_id FROM confirmed_checkin_links u
+                JOIN checkin_observations c ON c.id=u.checkin_id"""):
+            self.claimed_visits.add(vid)
+            self.claimed_checkins.add((provider, key))
+
+    def reserved(self, vid, row):
+        return vid in self.claimed_visits or (row["provider"], row["external_id"]) in self.claimed_checkins
 
     def reason(self, cid):
         candidates = self.by_id[cid]
         if all((vid, cid) in self.rejected for vid, _ in candidates):
             return "rejected"
+        if all(self.reserved(vid, row) for vid, row in candidates):
+            return "confirmed"
         venues = any(self.venues[vid] > 1 for vid, _ in candidates)
         if len(candidates) > 1:
             return "both" if venues else "stops"
@@ -53,7 +65,7 @@ class Overlaps:
         for vid, item in rows[:10]:
             visit = self.conn.execute("SELECT started_at,ended_at,photo_count FROM visits WHERE id=?", (vid,)).fetchone()
             stops.append({"visit_id": vid, **dict(visit), **_edge(item), "venues": self.venues[vid],
-                          "rejected": (vid, cid) in self.rejected})
+                          "rejected": (vid, cid) in self.rejected, "reserved": self.reserved(vid, item)})
         return {"reason": self.reason(cid), "total": len(rows), "stops": stops}
 
 
@@ -73,8 +85,12 @@ def for_visit(conn, vid):
                 stamp = local.replace(tzinfo=None).isoformat(" ")
             except OverflowError:
                 offset = None
+        reason = overlaps.reason(cid)
+        if (vid, cid) in overlaps.rejected:
+            reason = "rejected"
+        elif overlaps.reserved(vid, row):
+            reason = "confirmed"
         items.append({"id": cid, "name": row["venue_name"], "category": row["category"],
                       "time": stamp, "offset_min": offset, **_edge(row),
-                      "stops": len(overlaps.by_id[cid]),
-                      "reason": "rejected" if (vid, cid) in overlaps.rejected else overlaps.reason(cid)})
+                      "stops": len(overlaps.by_id[cid]), "reason": reason})
     return sorted(items, key=lambda item: (item["gap_s"], item["distance_m"], item["id"]))

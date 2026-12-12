@@ -82,6 +82,8 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
             if not ref or ref["id"] != q["checkin_id"] or ref["name"] != q["subject"]:
                 raise ValueError("check-in changed, refresh review")
             record["checkin_id"] = ref["id"]
+            if answer == "confirm":
+                record.update(distance_m=ref["distance_m"], gap_s=ref["gap_s"])
         if q["kind"] in ("sign", "checkin") and answer == "confirm":
             answer, name = "name", q["subject"]
             record["confirmed_" + q["kind"]] = True
@@ -229,7 +231,11 @@ def inbox(conn, *, kind=None):
             answer = json.loads(r["answer_json"])
             editable = _editable(conn, r)
             status = "rejected sign" if answer.get("rejected_sign") else r["status"]
-            history.append({"status": "rejected check-in" if answer.get("rejected_checkin") else status,
+            if answer.get("confirmed_checkin"):
+                status = "confirmed check-in"
+            elif answer.get("rejected_checkin"):
+                status = "rejected check-in"
+            history.append({"status": status,
                             "name": answer.get("name") or answer.get("subject") or r["name"],
                             "question": r["question"], "created_at": r["created_at"],
                             "reopen": editable[1] if editable else None})

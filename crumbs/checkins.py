@@ -145,14 +145,13 @@ def link(conn):
 def evidence(conn, visit_id):
     row = conn.execute(
         """SELECT c.id, c.venue_name AS name, l.place_id, l.distance_m, l.gap_s,
-                  p.name AS alternative
-           FROM visit_checkins l JOIN checkins c ON c.id=l.checkin_id
+                  p.name AS alternative, l.provenance,
+                  NOT EXISTS(SELECT 1 FROM checkins latest WHERE latest.id=c.id) AS superseded
+           FROM current_visit_checkins l JOIN checkin_observations c ON c.id=l.checkin_id
            LEFT JOIN visit_resolutions r ON r.visit_id=l.visit_id AND r.created_by LIKE 'reconcile-%'
                 AND r.status IN ('candidate-strong', 'candidate-weak')
            LEFT JOIN places p ON p.id=r.top_place_id AND p.id IS NOT l.place_id
-           WHERE l.visit_id=? AND NOT EXISTS (
-              SELECT 1 FROM review_questions q WHERE q.visit_id=l.visit_id
-              AND json_extract(q.answer,'$.rejected_checkin')=c.id)""", (visit_id,)).fetchone()
+           WHERE l.visit_id=?""", (visit_id,)).fetchone()
     return dict(row) if row else None
 
 
@@ -328,10 +327,9 @@ def _timeline(conn, params, first):
     total = 0
     for r in conn.execute(
             """SELECT c.id,c.venue_id,c.venue_name,c.category,c.offset_min,c.checked_utc,c.lat,c.lon,l.visit_id,
+                      l.provenance AS link_source,
                       datetime(c.checked_utc,printf('%+d minutes',coalesce(c.offset_min,0))) AS displayed
-               FROM checkins c LEFT JOIN visit_checkins l ON l.checkin_id=c.id AND NOT EXISTS (
-                  SELECT 1 FROM review_questions q WHERE q.visit_id=l.visit_id
-                  AND json_extract(q.answer,'$.rejected_checkin')=c.id)
+               FROM checkins c LEFT JOIN current_visit_checkins l ON l.checkin_id=c.id
                WHERE c.provider='foursquare' ORDER BY """ +
             ("c.checked_utc,c.id" if first and view == "timeline" else "c.checked_utc DESC,c.id DESC")):
         if view == "stops":
@@ -393,6 +391,8 @@ def _timeline(conn, params, first):
                         "offset_min": r["offset_min"] if r["displayed"] else None,
                         "at_venue": venues.get(r["venue_id"]), "visit_id": r["visit_id"],
                         "directory": _directory(conn, r["venue_id"]), "earlier_names": old})
+        if r["link_source"] == "user":
+            results[-1]["link_source"] = "user"
         if evidence:
             results[-1]["observations"] = evidence[r["id"]]
         if photos == "overlap" and overlaps and not grouped:

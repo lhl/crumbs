@@ -693,6 +693,22 @@ def m39_import_control(conn):
                          BEGIN UPDATE import_control SET checkins=checkins+1; END""")
 
 
+def m40_batch_guards(conn):
+    """Do not let a stale writer attach data to an erased source batch."""
+    for table in ("media_items", "media_locations", "location_records", "checkin_observations",
+                  "itinerary_observations", "flight_observations", "place_sources", "region_scans"):
+        for event, command in (("insert", "INSERT"), ("move", "UPDATE OF import_id")):
+            conn.execute(f"""CREATE TRIGGER guard_{table}_{event} BEFORE {command} ON {table}
+                WHEN EXISTS(SELECT 1 FROM source_imports WHERE id=NEW.import_id AND kind='removed')
+                BEGIN SELECT RAISE(ABORT,'This source import was removed'); END""")
+    conn.execute("DROP TRIGGER revision_checkin_observations_delete")
+    conn.execute("""CREATE TRIGGER revision_checkin_observations_delete AFTER DELETE ON checkin_observations
+                    WHEN OLD.historical=0 BEGIN
+                        UPDATE revisions SET revision=revision+1 WHERE dataset='checkin_observations';
+                    END""")
+    _track_revisions(conn, "lodging_reviews")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -732,6 +748,7 @@ MIGRATIONS = [
     (37, "refresh similar shot groups after labeling or embedding", m37_burst_revisions),
     (38, "evidence by source import", m38_import_indexes),
     (39, "archive-specific import previews and check-in generation", m39_import_control),
+    (40, "guard removed batches and preserve history-only sync revisions", m40_batch_guards),
 ]
 
 

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from crumbs import cli, config, db, flighty, foursquare, itinerary, pipeline
+from crumbs import cli, config, current, db, flighty, foursquare, itinerary, locations, pipeline
 from crumbs.sources import ledger, removal
 from test_ask_review import build_store
 from test_flighty import flight, write_csv
@@ -38,7 +38,9 @@ class RemovalTests(TestCase):
     def remove(self, batch_id):
         plan = removal.remove(self.c, batch_id)
         result = removal.remove(self.c, batch_id, plan["confirmation"])
-        self.assertEqual(result, {"removed": batch_id, "effects": plan["effects"]})
+        self.assertEqual(result["removed"], batch_id)
+        self.assertEqual(result["effects"], plan["effects"])
+        self.assertTrue(set(result["rebuilt"]) <= set(plan["effects"]["may_rebuild"]))
         self.assertEqual(list(self.c.execute("PRAGMA foreign_key_check")), [])
         return plan
 
@@ -117,7 +119,8 @@ class RemovalTests(TestCase):
         self.assertEqual(plan["effects"]["open_questions"], 1)
         self.assertEqual(plan["effects"]["visit_links"], 1)
         self.assertFalse(self.c.execute("SELECT 1 FROM review_questions WHERE checkin_id IS NOT NULL").fetchone())
-        self.assertEqual(list(pipeline.run(self.c, inference=False)), ["place-links", "reconcile"])
+        self.assertEqual(plan["effects"]["may_rebuild"], ["place-links", "reconcile"])
+        self.assertEqual(pipeline.run(self.c, inference=False), {})
 
     def test_history_only_does_not_clear_sync_or_displace_primary(self):
         self.sync(checkin(1))
@@ -128,6 +131,7 @@ class RemovalTests(TestCase):
         plan = self.remove(2)
         self.assertEqual(plan["batch"]["events"], 0)
         self.assertFalse(plan["effects"]["clear_sync_cursor"])
+        self.assertEqual(plan["effects"]["may_rebuild"], [])
         self.assertEqual(foursquare.coverage(self.c), before)
         self.assertEqual(foursquare.import_file(self.c, path, historical=True)["historical"], 1)
         self.assertTrue(path.is_file())
@@ -167,3 +171,47 @@ class RemovalTests(TestCase):
         plan = removal.remove(self.c, 1)
         self.assertIn("another source", plan["blocked"][0])
         self.assertNotIn("confirmation", plan)
+
+    def test_gps_removal_rebuilds_affected_stages_and_keeps_other_source(self):
+        path = self.root / "omit.geojson"
+        points = [{"type": "Feature", "properties": {"ts": 1735689600000 + i * 600000},
+                   "geometry": {"type": "Point", "coordinates": [135, 35]}} for i in range(5)]
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": points}))
+        locations.import_wanderings(self.c, path)
+        current.record(self.c, 40, 140)
+        with patch("crumbs.tz.zone_at", return_value="UTC"):
+            pipeline.run(self.c, inference=False)
+            self.assertEqual(len(list(self.c.execute("SELECT * FROM stays"))), 1)
+            preview = self.call(1)
+            self.assertFalse(preview["effects"]["affects_current_position"])
+            self.assertIn("group", preview["effects"]["may_rebuild"])
+            self.assertIn("stays", preview["effects"]["may_rebuild"])
+            result = self.call(1, "--confirm", preview["confirmation"])
+            self.assertIn("stays", result["rebuilt"])
+            self.assertEqual(pipeline.status(self.c)["stale"], [])
+            self.assertIsNotNone(current.latest(self.c))
+            self.assertEqual(self.c.execute("SELECT count(*) FROM stays").fetchone()[0], 0)
+            self.assertTrue(self.remove(2)["effects"]["affects_current_position"])
+            self.assertIsNone(current.latest(self.c))
+            self.assertEqual(locations.import_wanderings(self.c, path)["new_points"], 5)
+            current.record(self.c, 35, 135)
+            self.assertEqual([b["id"] for b in ledger.read(self.c)["items"]], [4, 3])
+            self.assertIsNotNone(current.latest(self.c))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "removed"), self.c:
+            self.c.execute("UPDATE location_records SET import_id=2 WHERE source='owner-device'")
+
+    def test_rebuild_failure_restores_source_and_previous_history(self):
+        with self.c:
+            build_store(self.c)
+        current.record(self.c, 35, 135)
+        pipeline.run(self.c, inference=False)
+        plan = removal.remove(self.c, 2)
+        before = list(self.c.iterdump())
+        with patch.object(pipeline.reconcile, "_reconcile", side_effect=RuntimeError("stop")):
+            with self.assertRaisesRegex(RuntimeError, "stop"):
+                removal.remove(self.c, 2, plan["confirmation"])
+        self.assertEqual(before, list(self.c.iterdump()))
+        self.assertIsNotNone(current.latest(self.c))
+        current.record(self.c, 35.1, 135)
+        with self.assertRaisesRegex(ValueError, "Confirmation"):
+            removal.remove(self.c, 2, plan["confirmation"])

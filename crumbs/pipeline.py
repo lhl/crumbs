@@ -68,6 +68,19 @@ def _pending_vectors(conn):
                         (embed.MODEL_LABEL,)).fetchone()[0]
 
 
+def stale_stages(conn, changed=()):
+    """Include downstream effects, optionally simulating changes to source tables."""
+    changes = set(changed)
+    state = dict(conn.execute("SELECT stage,signature FROM pipeline_state"))
+    revs = dict(conn.execute("SELECT dataset,revision FROM revisions"))
+    stale = []
+    for stage in stages():
+        if changes.intersection(stage.inputs) or state.get(stage.name) != _signature(stage, revs):
+            stale.append(stage.name)
+            changes.update(stage.outputs)
+    return stale
+
+
 def status(conn):
     """Read-only plan, including downstream work caused by an earlier stale stage."""
     from . import descriptions
@@ -86,20 +99,12 @@ def status(conn):
     for table in ("classifications", "extractions"):
         counts["comparator_" + table] = conn.execute(
             f"SELECT count(*) FROM {table} WHERE role='comparator'").fetchone()[0]
-    changes = set()
-    state = dict(conn.execute("SELECT stage,signature FROM pipeline_state"))
-    revs = dict(conn.execute("SELECT dataset,revision FROM revisions"))
-    stale = []
-    for stage in stages():
-        if changes.intersection(stage.inputs) or state.get(stage.name) != _signature(stage, revs):
-            stale.append(stage.name)
-            changes.update(stage.outputs)
     failures = [dict(r) for r in conn.execute(
         """SELECT stage,status,finished_at FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY stage)
            AND status!='ok' ORDER BY id DESC""")]
     return {"models": models, "batch": model_endpoints.batch_summary(), "selected_evidence": model_endpoints.production_models(),
             "embedding_configured": bool(config.DINOV3_MODEL), "counts": counts, "pending": pending,
-            "stale": stale, "unfinished_runs": failures, "foursquare": foursquare.coverage(conn)}
+            "stale": stale_stages(conn), "unfinished_runs": failures, "foursquare": foursquare.coverage(conn)}
 
 
 def run(conn, root=None, workers=4, inference=True, *, progress=None):

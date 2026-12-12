@@ -3,7 +3,7 @@ import hmac
 import json
 
 from . import ledger
-from .. import runs
+from .. import pipeline, runs
 
 OWNERS = {
     "foursquare": {"checkin_versions"},
@@ -11,6 +11,8 @@ OWNERS = {
     "tripit": {"plan_versions"},
     "sam": {"scans", "boxes"},
     "photo-locations": {"alternate_paths"},
+    "wanderings": {"gps_points"},
+    "device": {"gps_points"},
 }
 
 
@@ -31,12 +33,29 @@ def _checkins(conn, batch, effects, blockers):
         SELECT 1 FROM checkin_observations b WHERE b.provider=a.provider AND b.external_id=a.external_id
         AND b.import_id!=a.import_id AND b.historical=0)""", i)
     effects["directory_links"] = _count(conn, """place_links WHERE provider='foursquare' AND venue_id IN (
-        SELECT venue_id FROM checkin_observations WHERE import_id=?)""", i)
+        SELECT venue_id FROM checkin_observations WHERE import_id=? AND historical=0)""", i)
     live = conn.execute("SELECT source_ref='users/self/checkins' FROM source_imports WHERE id=?", (i,)).fetchone()[0]
     effects["clear_sync_cursor"] = bool(batch["events"] or live) and bool(
         conn.execute("SELECT 1 FROM sync_state WHERE provider='foursquare'").fetchone())
-    if batch["retained"]:
-        effects["refresh"] = ["place-links", "reconcile"]
+    if _count(conn, "checkin_observations WHERE import_id=? AND historical=0", i):
+        effects["may_rebuild"] = pipeline.stale_stages(conn, ["checkin_observations"])
+
+
+def _track(conn, batch, kind, effects, blockers):
+    source = "owner-device" if kind == "device" else "wanderings"
+    if conn.execute("SELECT 1 FROM location_records WHERE import_id=? AND source!=? LIMIT 1",
+                    (batch["id"], source)).fetchone():
+        blockers.append("This batch includes positions attributed to another GPS source.")
+    if not batch["retained"]:
+        return
+    effects["may_rebuild"] = pipeline.stale_stages(conn, ["location_records"])
+    latest = conn.execute("""
+        SELECT import_id=? FROM location_records WHERE source='owner-device'
+        ORDER BY ts_ms DESC,id DESC LIMIT 1""", (batch["id"],)).fetchone()
+    effects["affects_current_position"] = bool(latest and latest[0])
+    effects["stays_before"] = conn.execute("SELECT count(*) FROM stays").fetchone()[0]
+    effects["stored_night_decisions"] = conn.execute("""
+        SELECT count(*) FROM current_lodging_reviews WHERE decision!='clear'""").fetchone()[0]
 
 
 def _replacement_versions(conn, kind, batch_id):
@@ -58,7 +77,7 @@ def _plan(conn, batch_id):
         raise ValueError("Invalid import ID")
     batch = ledger.batch(conn, batch_id)
     kind = conn.execute("SELECT kind FROM source_imports WHERE id=?", (batch_id,)).fetchone()[0]
-    effects = {"refresh": []}
+    effects = {"may_rebuild": []}
     blockers = []
     if kind not in OWNERS:
         blockers.append("Removal is unavailable for this source.")
@@ -66,6 +85,8 @@ def _plan(conn, batch_id):
         blockers.append("The batch contains unexpected evidence from another source.")
     elif kind == "foursquare":
         _checkins(conn, batch, effects, blockers)
+    elif kind in ("wanderings", "device"):
+        _track(conn, batch, kind, effects, blockers)
     elif kind in ("tripit", "flighty", "sam"):
         effects["current_replacements"] = _replacement_versions(conn, kind, batch_id)
     report = {"batch": batch, "effects": effects, "blocked": blockers}
@@ -75,7 +96,9 @@ def _plan(conn, batch_id):
         key = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
         path = next(r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main")
         revs = dict(conn.execute("SELECT dataset,revision FROM revisions"))
-        message = json.dumps([1, path, kind, report, revs], sort_keys=True).encode()
+        selectors = [r[0] for r in conn.execute("""SELECT sql FROM sqlite_temp_master
+                     WHERE name IN ('current_classification','current_extraction') ORDER BY name""")]
+        message = json.dumps([2, path, kind, report, revs, selectors], sort_keys=True).encode()
         report["confirmation"] = hmac.digest(key, message, "sha256").hex()[:20]
     return kind, report
 
@@ -88,7 +111,7 @@ def _delete(conn, kind, plan):
         conn.execute(f"DELETE FROM review_questions WHERE status='open' AND checkin_id IN {ids}", args)
         conn.execute(f"DELETE FROM visit_checkins WHERE checkin_id IN {ids}", args)
         conn.execute("""DELETE FROM place_links WHERE provider='foursquare' AND venue_id IN (
-                      SELECT venue_id FROM checkin_observations WHERE import_id=?)""", args)
+                      SELECT venue_id FROM checkin_observations WHERE import_id=? AND historical=0)""", args)
         if plan["effects"]["clear_sync_cursor"]:
             conn.execute("DELETE FROM sync_state WHERE provider='foursquare'")
     if kind == "sam":
@@ -114,4 +137,5 @@ def remove(conn, batch_id, confirm=None):
         if not confirm.isascii() or not hmac.compare_digest(confirm, plan.pop("confirmation")):
             raise ValueError("Confirmation does not match this archive and revision. Preview the import again.")
         _delete(batch, kind, plan)
-        return {"removed": batch_id, "effects": plan["effects"]}
+        done = pipeline.run(batch, inference=False) if plan["effects"]["may_rebuild"] else {}
+        return {"removed": batch_id, "effects": plan["effects"], "rebuilt": list(done)}

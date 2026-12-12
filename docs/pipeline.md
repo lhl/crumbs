@@ -41,14 +41,16 @@ The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` an
 
 ## Remove an import
 
-Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command currently handles Foursquare, TripIt, Flighty, saved SAM scans and relocated photo paths.
+Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command currently handles Foursquare, TripIt, Flighty, saved SAM scans, relocated photo paths, Wanderings and device locations.
 
 **Applying a preview removes data from the selected database.** Check your private backup and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
 
 - Only rows attributed to that batch are removed, including superseded versions. Original files and credentials remain on disk. Removing a relocated path detaches it from the photo. A saved scan removal also deletes that scan’s region boxes.
 - `current_replacements` counts earlier or competing versions that become selected. This can reveal a previously canceled plan or flight. Historical-only Foursquare versions never become primary. A saved check-in judgment prevents removal of its evidence.
 - Removing a live sync batch or current check-ins clears saved sync coverage and the incremental cursor if present. A future sync will read available history again and can restore removed check-ins. Rebuilding alone never contacts Foursquare.
-- Run `crumbs run --no-inference` or use **Rebuild locally** when `effects.refresh` lists affected stages. Reopen History after the change.
+- Wanderings and device positions are separate sources. A device batch can include **all positions posted to the API**. `affects_current_position` indicates whether this batch owns the most recent device point. Removing it can clear or change the current location. Future posts can add new points.
+- `effects.may_rebuild` lists potentially affected local stages, including any already stale. When necessary the command refreshes the archive within the removal transaction without network requests or model inference. `rebuilt` lists the stages that ran. An error rolls back both the removal and the rebuild. Removing history-only check-in versions leaves the active matches alone.
+- GPS changes can change inferred offsets, stops, home periods, trips and overnight candidates. Owner decisions are retained, including decisions that no longer match a reconstructed night. Reload the app after removal.
 
 The import ID stays reserved as an empty marker so run history cannot point to a different batch later. The marker drops the old source reference, kind, time and scope. Backups, SQLite journals, run logs and exported files can retain older information. This operation provides no secure erasure guarantee.
 

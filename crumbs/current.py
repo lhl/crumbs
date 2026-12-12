@@ -26,6 +26,9 @@ def record(conn, lat: float, lon: float, accuracy_m: float | None = None, now: d
     """Store one posted location; returns its UTC time (ISO, 'Z')."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
     with conn:
+        # Select the device import and write the point under one lock.
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         conn.execute(
             "INSERT OR IGNORE INTO location_records (source, recorded_at, ts_ms, lat, lon, accuracy_m, import_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",

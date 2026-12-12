@@ -1,0 +1,18 @@
+# Foursquare and Swarm
+
+`crumbs sync-foursquare` reads your own history through the [Foursquare user check-ins API](https://docs.foursquare.com/developer/reference/get-user-checkins). It works independently of the old sync service and its database. There is no background polling.
+
+Provide an authorized user access token in the `FOURSQUARE_ACCESS_TOKEN` environment variable or as an unquoted assignment in the ignored repository `.env` file. The environment takes precedence. Only this variable is read from the file. Keep the file owner-readable only. The sync does not need the application's client credentials.
+
+```sh
+crumbs sync-foursquare
+crumbs sync-foursquare --full
+crumbs import-foursquare data/exports/checkins.json
+```
+
+- First sync reads from newest to oldest, up to 250 check-ins per page. Later syncs stop after the page containing the most recent check-in from the last completed run. Use `--full` after historical edits or to recover an older gap.
+- The provider may report a total larger than the history it returns. After a short page followed by an empty page the command reports the difference as `reported_but_unavailable`. It never manufactures missing entries. An unexpected empty first page or an empty page after a full batch while more entries are expected is an error.
+- Each completed page is committed. If a request fails, rerun the command. Already imported records are deduplicated, and a failed sync never advances the completion marker. Respect rate limits if the provider returns HTTP 429.
+- The offline command reads a local array of check-in objects or the API's `response.checkins.items` structure. Keep exports under ignored local storage.
+- A check-in records the provider ID, UTC instant, supplied offset in minutes, and available venue identity, category and coordinates. Venue coordinates describe the venue. They are not a device GPS fix. Missing data stays unknown. A changed observation appends a new version. Missing upstream entries do not delete local history.
+- The sync requests only the owner's check-in endpoint. It sends the OAuth token to Foursquare over HTTPS, disables redirects and does not print request URLs. It discards unrelated response fields, including comments and photos. Use one account per database.

@@ -278,6 +278,33 @@ def m13_place_index(conn):
     END""")
 
 
+def m14_checkins(conn):
+    """Append changed provider observations, keeping each earlier version."""
+    _script(conn, """
+    CREATE TABLE checkin_observations (
+        id INTEGER PRIMARY KEY,
+        provider TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        checked_utc TEXT NOT NULL,
+        offset_min INTEGER,
+        venue_id TEXT, venue_name TEXT, category TEXT,
+        lat REAL, lon REAL,
+        import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        provenance TEXT NOT NULL DEFAULT 'observed'
+    );
+    CREATE INDEX checkin_by_source ON checkin_observations(provider, external_id, id);
+    CREATE INDEX checkin_by_time ON checkin_observations(checked_utc);
+    CREATE VIEW checkins AS SELECT o.* FROM checkin_observations o WHERE o.id=(
+        SELECT max(i.id) FROM checkin_observations i
+        WHERE i.provider=o.provider AND i.external_id=o.external_id);
+    CREATE TABLE sync_state (
+        provider TEXT PRIMARY KEY,
+        newest_id TEXT NOT NULL,
+        completed_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -291,6 +318,7 @@ MIGRATIONS = [
     (11, "durable review question IDs", m11_review_identity),
     (12, "connection-local model views", m12_local_views),
     (13, "spatial place index and import attribution", m13_place_index),
+    (14, "observed check-ins and completed sync cursors", m14_checkins),
 ]
 
 

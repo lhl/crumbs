@@ -1,0 +1,130 @@
+"""Synthetic owner check-ins. No live API calls or legacy code dependencies."""
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+from unittest import TestCase
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from crumbs import db, foursquare as fs
+
+
+def checkin(uid, name="Synthetic Tea"):
+    return {"id": str(uid), "createdAt": 1735689600, "timeZoneOffset": 345,
+            "venue": {"id": "synthetic", "name": name, "location": {"lat": 35, "lng": 135},
+                      "categories": [{"name": "Cafe", "primary": True}]}}
+
+
+class CheckinTests(TestCase):
+    def setUp(self):
+        self.c = sqlite3.connect(":memory:")
+        self.c.row_factory = sqlite3.Row
+        db.init_schema(self.c)
+        self.addCleanup(self.c.close)
+        env = patch.dict(os.environ, {fs.TOKEN: "synthetic"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_pages_replay_edits_and_incomplete_run(self):
+        def first(token, offset):
+            if offset:
+                raise ValueError("outage")
+            return [checkin(3), checkin(2)], 3
+
+        with self.assertRaisesRegex(ValueError, "outage"):
+            fs.sync(self.c, fetch=first)
+        self.assertIsNone(self.c.execute("SELECT * FROM sync_state").fetchone())
+        pages = [[checkin(3), checkin(2)], [checkin(1)]]
+
+        def fetch(token, offset):
+            return pages[offset // 2], 3
+
+        self.assertEqual(fs.sync(self.c, fetch=fetch), {"pages": 2, "read": 3, "new": 1, "changed": 0})
+        self.assertEqual(fs.sync(self.c, fetch=fetch), {"pages": 1, "read": 2, "new": 0, "changed": 0})
+        pages[1] = [checkin(1, "A new name")]
+        self.assertEqual(fs.sync(self.c, full=True, fetch=fetch)["changed"], 1)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM checkin_observations").fetchone()[0], 4)
+        row = self.c.execute("SELECT * FROM checkins WHERE external_id='1'").fetchone()
+        self.assertEqual((row["checked_utc"], row["offset_min"]), ("2025-01-01 00:00:00", 345))
+        self.assertEqual((row["venue_name"], row["category"]), ("A new name", "Cafe"))
+
+    def test_missing_venue_and_offline_replay(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "checkins.json"
+            path.write_text(json.dumps({"response": {"checkins": {"items": [{"id": "x", "createdAt": 0}]}}}))
+            self.assertEqual(fs.import_file(self.c, path)["new"], 1)
+            self.assertEqual(fs.import_file(self.c, path)["new"], 0)
+            row = self.c.execute("SELECT * FROM checkins").fetchone()
+            self.assertIsNone(row["venue_id"])
+            self.assertIsNone(row["lat"])
+            self.assertIsNone(row["offset_min"])
+            path.write_text(json.dumps([checkin(2), {"id": "missing-time"}]))
+            with self.assertRaises(ValueError):
+                fs.import_file(self.c, path)
+            self.assertEqual(self.c.execute("SELECT count(*) FROM checkins").fetchone()[0], 1)
+
+    def test_unknown_count_repeated_pages_and_http_errors(self):
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            fs.sync(self.c, fetch=lambda token, offset: ([checkin(4)], None))
+        with patch.object(fs.urllib.request, "build_opener") as opener:
+            opener.return_value.open.side_effect = HTTPError("synthetic", 429, "synthetic", {}, None)
+            with self.assertRaisesRegex(ValueError, "429") as err:
+                fs.page("synthetic", 0)
+            self.assertNotIn("synthetic", str(err.exception))
+            self.assertIsInstance(opener.call_args.args[0], fs._NoRedirect)
+
+    def test_incremental_boundary_passed_after_multiple_pages(self):
+        fs.sync(self.c, fetch=lambda token, offset: ([checkin(3)], 1))
+        pages = [[checkin(6), checkin(5)], [checkin(4), checkin(3)]]
+        out = fs.sync(self.c, fetch=lambda token, offset: (pages[offset // 2], 10))
+        self.assertEqual(out, {"pages": 2, "read": 4, "new": 3, "changed": 0})
+        self.assertEqual(self.c.execute("SELECT newest_id FROM sync_state").fetchone()[0], "6")
+
+    def test_env_precedence_and_missing_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("FOURSQUARE_ACCESS_TOKEN=fixture\n")
+            self.assertEqual(fs.access_token(env), "synthetic")
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(fs.access_token(env), "fixture")
+                with self.assertRaisesRegex(ValueError, fs.TOKEN):
+                    fs.access_token(Path(tmp) / "missing")
+
+    def test_partial_page_errors_do_not_advance(self):
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            fs.sync(self.c, fetch=lambda token, offset: ([], 5))
+        self.assertIsNone(self.c.execute("SELECT * FROM sync_state").fetchone())
+
+    def test_sync_request_paginates_only_the_owner_endpoint(self):
+        import io
+        from urllib.parse import parse_qs, urlsplit
+
+        body = {"meta": {"code": 200}, "response": {"checkins": {"count": 1, "items": [checkin(1)]}}}
+        with patch.object(fs.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(json.dumps(body).encode())
+            items, count = fs.page("synthetic", 250)
+            url = urlsplit(opener.return_value.open.call_args.args[0])
+            self.assertEqual((url.scheme, url.hostname, url.path),
+                             ("https", "api.foursquare.com", "/v2/users/self/checkins"))
+            self.assertEqual(parse_qs(url.query)["offset"], ["250"])
+            self.assertEqual(parse_qs(url.query)["limit"], ["250"])
+            self.assertEqual((items, count), ([checkin(1)], 1))
+
+    def test_newest_first_run_never_imports_unrelated_private_fields(self):
+        row = checkin(1)
+        row.update(shout="omit-message", user={"name": "omit-user"}, photos=[{"id": "omit-photo"}])
+        row["venue"]["location"]["address"] = "omit-address"
+        fs.sync(self.c, fetch=lambda token, offset: ([row], 1))
+        self.assertNotIn("omit-", "\n".join(self.c.iterdump()))
+
+    def test_report_count_mismatch_only_after_short_terminal_page(self):
+        def page(token, offset):
+            return ([checkin(1)] if not offset else [], 3)
+
+        out = fs.sync(self.c, fetch=page)
+        self.assertEqual((out["read"], out["reported_total"], out["reported_but_unavailable"]), (1, 3, 2))
+        self.assertEqual(self.c.execute("SELECT newest_id FROM sync_state").fetchone()[0], "1")
+        with patch.object(fs, "PAGE_SIZE", 1), self.assertRaisesRegex(ValueError, "Incomplete"):
+            fs.sync(self.c, full=True, fetch=page)

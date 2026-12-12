@@ -45,6 +45,10 @@ def main(argv=None) -> int:
     p_nb.add_argument("--kind", default=None)
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
+    p_check = sub.add_parser("import-foursquare", help="read local Foursquare check-in JSON")
+    p_check.add_argument("path", type=Path)
+    p_sync = sub.add_parser("sync-foursquare", help="ONLINE: read your own Foursquare check-ins")
+    p_sync.add_argument("--full", action="store_true", help="revisit older pages to capture edits")
     p_loc = sub.add_parser("import-locations", help="import a Wanderings locations export (GeoJSON)")
     p_loc.add_argument("path")
     sub.add_parser("stays", help="derive dwell stays from location history")
@@ -175,6 +179,21 @@ def main(argv=None) -> int:
 
         for p in search_name(conn, args.text):
             print(f"{p['kind'] or '?':10} {p['name']}  ({p['lat']:.5f}, {p['lon']:.5f}) [{p['source']}]")
+    elif args.cmd in ("import-foursquare", "sync-foursquare"):
+        from . import foursquare, runs
+
+        def progress(count, total):
+            print(f"Read {count} of {total if total is not None else 'unknown'} check-ins", flush=True)
+
+        try:
+            if args.cmd == "sync-foursquare":
+                with runs.run(conn, args.cmd, "foursquare-v1", {"full": args.full}) as run:
+                    stats = run.stats = foursquare.sync(conn, full=args.full, progress=progress)
+            else:
+                stats = foursquare.import_file(conn, args.path)
+        except (OSError, ValueError) as e:
+            ap.error(str(e))
+        print(args.cmd, stats)
     elif args.cmd == "import-locations":
         from .locations import import_wanderings
 

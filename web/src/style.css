@@ -161,6 +161,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 :is(#inbox, #history) .candidate button { color: #14523f; border-color: #95bdae; }
 :is(#inbox, #history) .candidate [role=status] { flex-basis: 100%; color: #9a3518; }
 .candidate [role=status]:empty { display: none; }
+.reading-warning { margin-top: 6px; padding: 6px 9px; background: #fff4e7; color: #794310; border-radius: 6px; font-size: 14px; line-height: 1.45; }
 .directory-review { margin-top: 16px; border-top: 1px solid #dae5de; font-size: 14px; overflow-wrap: anywhere; }
 .directory-review summary { padding: 14px 0 4px; color: #14523f; font-weight: 650; cursor: pointer; }
 .directory-review form:not([hidden]), .directory-pages { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

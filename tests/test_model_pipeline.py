@@ -135,6 +135,14 @@ class PipelineTests(unittest.TestCase):
                 self.assertFalse(any(key.startswith("dry_") for key in body))
                 self.assertEqual(body["messages"][0]["content"][1]["text"], extract.PROMPT)
 
+    def test_indeterminate_without_clues_is_an_abstention(self):
+        blank = {**EVIDENCE, "visible_text": " \n ", "cannot_determine": True}
+        self.assertFalse(extract.uncertain_reading(blank))
+        self.assertFalse(extract.uncertain_reading(EVIDENCE))
+        self.assertFalse(extract.uncertain_reading({"visible_text": "Synthetic"}))
+        self.assertTrue(extract.uncertain_reading({**blank, "dish_candidates": [{"name": "Soup", "basis": "seen"}]}))
+        self.assertTrue(extract.uncertain_reading({**blank, "place_name_candidates": [{"name": "Demo", "basis": "menu"}]}))
+
     def test_verify_repairs_only_invalid_active_extractions_and_keeps_originals(self):
         c = self.conn
         old = {**EVIDENCE, "place_name_candidates": [{"name": "Example", "basis": "unrecognized"}]}
@@ -143,7 +151,8 @@ class PipelineTests(unittest.TestCase):
         c.execute("UPDATE classifications SET labels_json='{}' WHERE media_id=1")
         for mid, model, role, data in (
             (1, classify.MODEL, "production", old), (2, classify.MODEL, "production", {}),
-            (2, classify.MODEL, "production", EVIDENCE), (3, classify.MODEL, "comparator", old),
+            (2, classify.MODEL, "production", {**EVIDENCE, "cannot_determine": True}),
+            (3, classify.MODEL, "comparator", old),
             (4, "different", "production", old),
         ):
             c.execute("INSERT INTO extractions(media_id,model,checkpoint,role,data_json) VALUES(?,?,'old',?,?)",
@@ -151,7 +160,7 @@ class PipelineTests(unittest.TestCase):
         c.commit()
         before = c.execute("SELECT * FROM extractions ORDER BY id").fetchall()
         with patch.object(extract, "extract_one", return_value={"parsed": EVIDENCE, "content": "test"}) as reader:
-            self.assertEqual(extract.verify(c), {"checked": 2, "invalid_before": 1, "remaining": 1})
+            self.assertEqual(extract.verify(c), {"checked": 2, "uncertain_before": 1, "invalid_before": 1, "remaining": 1})
             reader.assert_not_called()
             with patch.dict(os.environ, {"CRUMBS_VISION_BASE_URL": "http://127.0.0.1", "CRUMBS_VISION_MODEL": "different"}), \
                     self.assertRaisesRegex(ValueError, "differ from the writer"):
@@ -160,7 +169,8 @@ class PipelineTests(unittest.TestCase):
             result = extract.verify(c, reread=True)
             self.assertEqual(result["remaining"], 0)
             self.assertEqual(result["reread"]["extracted"], 1)
-            self.assertEqual(extract.verify(c, reread=True), {"checked": 2, "invalid_before": 0, "remaining": 0})
+            self.assertEqual(extract.verify(c, reread=True),
+                             {"checked": 2, "uncertain_before": 1, "invalid_before": 0, "remaining": 0})
             self.assertEqual(reader.call_count, 1)
             self.assertEqual(reader.call_args.args[0].name, "hash1.jpg")
         after = c.execute("SELECT * FROM extractions ORDER BY id").fetchall()

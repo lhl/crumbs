@@ -1,6 +1,13 @@
 import { apiFetch } from './api.js';
 import { nearbyCheckins } from './checkin-evidence.js';
 
+export function readingWarning({ reading_flags: flags }) {
+  if (!flags) return '';
+  const which = flags.matched === 1 ? 'the matching photo' :
+    `${Number(flags.flagged)} of ${Number(flags.matched)} matching photos`;
+  return `<div class="reading-warning">The reader marked ${which} uncertain. Check the original text.</div>`;
+}
+
 function listing(p, choose, esc, directory = false) {
   const row = document.createElement('div');
   row.className = 'candidate';
@@ -8,7 +15,7 @@ function listing(p, choose, esc, directory = false) {
   const info = [p.evidence, p.sector, p.kind?.replaceAll('_', ' '), p.source].filter(Boolean).join(' · ');
   row.innerHTML = `<div><b>${esc(p.name)}</b>${distance}
     ${p.alias ? `<div>Also listed as ${esc(p.alias)}</div>` : ''}
-    <div class="muted">${esc(info)}</div></div>`;
+    <div class="muted">${esc(info)}</div>${readingWarning(p)}</div>`;
   if (p.choice) {
     const pick = document.createElement('button');
     pick.type = 'button';

@@ -106,6 +106,19 @@ def match_photos(conn) -> dict:
     return stats
 
 
+def reading_flags(conn, visit_id) -> dict:
+    """Count uncertain photos among each listing's sign matches, using the exact matched readings."""
+    rows = conn.execute(
+        """SELECT pm.place_id, count(*) AS matched,
+                  sum(CASE WHEN json_valid(e.data_json) THEN json_type(e.data_json,'$.cannot_determine')='true' END) AS flagged
+           FROM visit_media vm JOIN photo_place_matches pm ON pm.media_id=vm.media_id
+           JOIN extractions e ON e.id=pm.extraction_id AND e.media_id=pm.media_id
+           JOIN visit_place_candidates c ON c.visit_id=vm.visit_id AND c.place_id=pm.place_id
+               AND c.created_by=pm.created_by AND c.evidence='signage-text'
+           WHERE vm.visit_id=? AND pm.created_by=? GROUP BY pm.place_id HAVING flagged>0""", (visit_id, ALGO))
+    return {row["place_id"]: {"flagged": row["flagged"], "matched": row["matched"]} for row in rows}
+
+
 def project_onto_visits(conn) -> int:
     """Rebuild `signage-text` candidates for the current visits (no commit)."""
     conn.execute("DELETE FROM visit_place_candidates WHERE created_by LIKE ? OR created_by IN (%s)"

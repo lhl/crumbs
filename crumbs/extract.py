@@ -133,9 +133,16 @@ def extract_one(image_path, *, target=None) -> dict:
         return {"parsed": parsed, "content": content, "timings": resp.get("timings", {}), "created_by": method}
 
 
+def uncertain_reading(data: dict) -> bool:
+    """The reader returned clues even though it marked the photo unusable."""
+    text = data.get("visible_text")
+    return data.get("cannot_determine") is True and bool(
+        (isinstance(text, str) and text.strip()) or data.get("dish_candidates") or data.get("place_name_candidates"))
+
+
 def verify(conn, *, reread=False) -> dict:
     """Check the active readings, including older photos outside today's routing."""
-    checked = 0
+    checked = uncertain = 0
     invalid = []
     for row in conn.execute("""
         SELECT m.id, m.content_hash, e.id AS reading, e.model, e.data_json
@@ -143,10 +150,12 @@ def verify(conn, *, reread=False) -> dict:
     """):
         checked += 1
         try:
-            validate_extraction(json.loads(row["data_json"]))
+            data = validate_extraction(json.loads(row["data_json"]))
+            uncertain += uncertain_reading(data)
         except (ValueError, TypeError, RecursionError):
             invalid.append(row)
-    report: dict = {"checked": checked, "invalid_before": len(invalid), "remaining": len(invalid)}
+    report: dict = {"checked": checked, "uncertain_before": uncertain,
+                    "invalid_before": len(invalid), "remaining": len(invalid)}
     if reread and invalid:
         model = model_endpoints.endpoint("vision").storage_model
         if any(row["model"] != model for row in invalid):

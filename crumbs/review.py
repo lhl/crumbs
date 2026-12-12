@@ -16,7 +16,7 @@ and answered questions alone. Each question accepts one answer. A fresh question
 import hmac
 import json
 
-from . import calibrate, checkin_overlaps, checkins, corrections, directory_review, reconcile
+from . import calibrate, checkin_overlaps, checkins, corrections, directory_review, reconcile, signage
 from .ask import _latest_extractions, visit_card
 
 ANSWERS = ("confirm", "reject", "name", "skip", "select", "link")
@@ -35,11 +35,17 @@ def _candidates(conn, visit_id, question_id, top):
         return []
     secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
     media = corrections.visit_media_ids(conn, visit_id)
+    flags = signage.reading_flags(conn, visit_id)
     result = []
     for row in rows:
         item = {k: row[k] for k in ("id", "name", "source", "distance_m", "evidence")}
+        if row["id"] in flags:
+            item["reading_flags"] = flags[row["id"]]
         if row["id"] != top:
-            payload = json.dumps([visit_id, question_id, top, media, list(row)], separators=(",", ":"))
+            binding = [visit_id, question_id, top, media, list(row)]
+            if "reading_flags" in item:
+                binding.append(item["reading_flags"])
+            payload = json.dumps(binding, separators=(",", ":"))
             item["choice"] = hmac.digest(secret, b"review-choice:" + payload.encode(), "sha256").hex()
         result.append(item)
     return result

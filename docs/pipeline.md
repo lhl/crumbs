@@ -211,7 +211,9 @@ In the owner app, open **Status** and review the list under **Processing**. **Re
 
 ## Check stored photo readings
 
-`crumbs verify-extractions` checks active readings against the current extraction schema, offline. This can catch older results saved before validation was added, including photos which no longer qualify for a new read. It skips historical versions and comparison models. The report counts checked photos and invalid records. Exit code 1 means issues remain. Passing this check says nothing about transcription accuracy.
+`crumbs verify-extractions` checks active readings against the current extraction schema, offline. This can catch older results saved before validation was added, including photos which no longer qualify for a new read. It skips historical versions and comparison models. Exit code 1 means invalid readings remain. Passing this check says nothing about transcription accuracy.
+
+`uncertain_before` counts valid readings that returned text, dishes or place names despite `cannot_determine: true`. This count is advisory. It doesn't trigger a reread or a failure. An empty reading with the same flag is a normal abstention. See the photo and any matched listings in [History](history.md).
 
 After checking the count and [vision endpoint](model-endpoints.md), `crumbs verify-extractions --reread` sends just the photos with invalid active readings to that model, one at a time. A hosted endpoint receives image pixels. The writer must match the selected vision model. Each successful response appends a validated reading and preserves the old record. Failures leave the earlier reading active. If a different process changes the reading, the replacement stops. Check again before retrying.
 

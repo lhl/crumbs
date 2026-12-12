@@ -10,7 +10,7 @@ from hashlib import sha256
 import json
 
 from . import ask, descriptions, events, flight_links, itinerary, lodging, moments, names, places, review, segments
-from . import checkin_overlaps, stop_boundaries
+from . import checkin_overlaps, extract, signage, stop_boundaries
 from . import trip_days, trip_names, venue_history
 
 PAGE_SIZE = 16
@@ -157,6 +157,8 @@ def _inspect(conn, vid, ex):
                WHERE vm.visit_id=?1 ORDER BY coalesce(t.utc,t.local),m.id""", (vid,)):
         data = ex.get(r["id"]) or {}
         photo = dict(r)
+        if extract.uncertain_reading(data):
+            photo["uncertain_reading"] = True
         readings = data.get("place_name_candidates") or []
         clues = directory_clues(conn, photo.pop("gps_lat"), photo.pop("gps_lon"), readings)
         photos.append({**photo, "text": data.get("visible_text"), "dishes": data.get("dish_candidates") or [],
@@ -169,7 +171,10 @@ def _inspect(conn, vid, ex):
            WHERE visit_id=? AND created_by LIKE 'reconcile-%' ORDER BY id DESC LIMIT 1""", (vid,)).fetchone()
     reasons = json.loads(score["reasons_json"]) if score else {}
     ranking = reasons.get("ranked", []) if isinstance(reasons, dict) else []
+    flags = signage.reading_flags(conn, vid)
     for candidate in ranking:
+        if candidate["place_id"] in flags:
+            candidate["reading_flags"] = flags[candidate["place_id"]]
         place = conn.execute("SELECT name,source FROM places WHERE id=?", (candidate["place_id"],)).fetchone()
         if place:
             candidate.update(dict(place))

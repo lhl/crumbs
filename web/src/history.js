@@ -8,7 +8,7 @@ import { dayCell, drawEvents, legend } from './events.js';
 import { photoBrowser, descriptionMarkup } from './photo-search.js';
 import { tripNameEditor, unmatchedNames } from './trip-names.js';
 import { homeReview } from './home-review.js';
-import { stopReview } from './review.js';
+import { readingWarning, stopReview } from './review.js';
 import { documentBrowser } from './documents.js';
 import { boundaryReview } from './boundaries.js';
 import { videoBrowser } from './videos.js';
@@ -258,8 +258,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
 
   function inspect(box, stop) {
     const e = stop.evidence;
-    const ranking = e.ranking.map((p) => `<li><b>${esc(p.name)}</b> · ${esc(p.source)} · ${esc(p.score)} points
-      <div>${p.why.map(esc).join(' · ')}</div></li>`).join('');
+    const ranking = e.ranking.map((p) => `<li><b>${esc(p.name)}</b> · ${esc(p.source)}${p.score == null ? '' : ` · ${esc(p.score)} points`}
+      <div>${p.why.map(esc).join(' · ')}</div>${readingWarning(p)}</li>`).join('');
     box.innerHTML = `<h2>Place evidence</h2>
       <p>Map ranking · ${esc(e.score_status || 'not scored')}${e.notes.length ? ' · ' + e.notes.map(esc).join(', ') : ''}</p>
       ${ranking ? `<ol>${ranking}</ol>` : ''}
@@ -298,6 +298,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       row.innerHTML = `<button aria-label="Open photo ${i + 1}"><img alt=""></button>
         <div><b>${esc(time(p.captured_local))} · ${esc(p.category || 'unclassified')}</b>
         <small>${esc(clockEvidence(p))}</small>
+        ${p.uncertain_reading ? '<div class="reading-warning">The reader marked this photo uncertain. Check the clues against the image.</div>' : ''}
         ${labels.length ? `<p>${labels.join(' · ')}</p>` : ''}
         ${(p.directory || []).map(directoryClue).join('')}
         ${descriptionMarkup(p.description, esc)}

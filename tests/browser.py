@@ -31,7 +31,7 @@ from test_foursquare import checkin
 from test_group import Store
 from test_google_timeline import example as timeline_export
 from test_swarm import item as swarm_item, package as swarm_zip, part as swarm_part
-from test_history import add_trip
+from test_history import add_trip, uncertain_sign
 from test_lodging import add_night
 from test_msgvault import booking, html, send, vault
 from test_place_links import attribute, source
@@ -46,6 +46,8 @@ def directory_options(browser, root, web, errors):
 
     store = root / "choices.db"
     with closing(fixture()) as source, closing(db.connect(store)) as c:
+        with source:
+            uncertain_sign(source)
         source.backup(c)
         with c:
             c.execute("UPDATE visits SET center_lat=NULL WHERE id=2")
@@ -61,6 +63,10 @@ def directory_options(browser, root, web, errors):
         page.locator("#btn-history").click()
         page.locator(".history-tile").click()
         page.get_by_text("See evidence", exact=True).click()
+        expect(page.locator("#history .evidence-row .reading-warning")).to_contain_text("this photo uncertain")
+        expect(page.locator("#history ol .reading-warning")).to_contain_text("matching photo uncertain")
+        expect(page.locator("#history ol")).not_to_contain_text("points")
+        expect(page.locator("#history .candidate .reading-warning")).to_contain_text("matching photo uncertain")
         history = page.locator("#history .directory-review")
         history.locator("summary").click()
         expect(history.locator(".candidate")).to_have_count(10)
@@ -81,6 +87,7 @@ def directory_options(browser, root, web, errors):
         expect(inbox.locator("form")).to_be_hidden()
         kind.select_option("place")
         expect(page.locator("#inbox .review")).to_have_attribute("data-q", "10")
+        expect(page.locator("#inbox .candidate .reading-warning")).to_contain_text("matching photo uncertain")
         inbox.locator("summary").click()
         expect(inbox.locator(".candidate")).to_have_count(10)
         inbox.get_by_label("Listing category").select_option("shop")

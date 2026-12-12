@@ -4,7 +4,7 @@ import json
 from unittest import TestCase
 from unittest.mock import patch
 
-from crumbs import checkins, history, reconcile, review
+from crumbs import checkins, history, reconcile, review, signage
 from test_checkins import add, fixture
 
 
@@ -15,7 +15,62 @@ def add_trip(c):
         c.execute("INSERT INTO trip_visits VALUES (5,1),(5,2)")
 
 
+def uncertain_sign(c):
+    c.execute("UPDATE media_items SET gps_lat=35.0116,gps_lon=135.7681 WHERE id=1")
+    c.execute("UPDATE extractions SET data_json=json_set(data_json,'$.cannot_determine',json('true')) WHERE media_id=1")
+    signage.match_photos(c)
+    signage.project_onto_visits(c)
+
+
 class HistoryTests(TestCase):
+    def test_review_choices_expire_when_the_uncertainty_warning_changes(self):
+        c = self.c
+        with c:
+            uncertain_sign(c)
+            c.execute("UPDATE review_questions SET place_id=NULL,kind='unknown-food' WHERE id=10")
+        choice = review.stop_controls(c, 1)["candidates"][0]["choice"]
+        with c:
+            c.execute("INSERT INTO extractions(media_id,model,checkpoint,data_json) "
+                      "SELECT 1,model,'new',json_set(data_json,'$.cannot_determine',json('false')) "
+                      "FROM extractions WHERE media_id=1")
+            signage.match_photos(c)
+            signage.project_onto_visits(c)
+        with self.assertRaisesRegex(ValueError, "candidate changed"):
+            review.answer_question(c, 10, "select", choice=choice)
+        fresh = review.stop_controls(c, 1)["candidates"][0]
+        self.assertNotIn("reading_flags", fresh)
+        self.assertTrue(review.answer_question(c, 10, "select", choice=fresh["choice"])["ok"])
+
+    def test_uncertain_sign_matches_keep_the_reading_used_for_the_ranking(self):
+        c = self.c
+        with c:
+            uncertain_sign(c)
+            c.execute("UPDATE review_questions SET priority=10 WHERE id=10")
+        before = c.total_changes
+        stop = history.read(c, {"visit": ["1"]})["stops"][0]
+        self.assertTrue(stop["evidence"]["photos"][0]["uncertain_reading"])
+        flags = {"flagged": 1, "matched": 1}
+        self.assertEqual(stop["evidence"]["ranking"][0]["reading_flags"], flags)
+        self.assertEqual(stop["place_review"]["candidates"][0]["reading_flags"], flags)
+        self.assertEqual(review.inbox(c)["question"]["candidates"][0]["reading_flags"], flags)
+        self.assertEqual(c.total_changes, before)
+        with c:
+            c.execute("UPDATE visit_media SET visit_id=1 WHERE media_id=2")
+            c.execute("UPDATE media_items SET gps_lat=35.0116,gps_lon=135.7681 WHERE id=2")
+            c.execute("UPDATE extractions SET data_json=json_set(data_json,'$.place_name_candidates[0].name',"
+                      "'Synthetic Grill','$.cannot_determine',json('false')) WHERE media_id=2")
+            signage.match_photos(c)
+            signage.project_onto_visits(c)
+            c.execute("INSERT INTO extractions(media_id,model,checkpoint,data_json) "
+                      "SELECT 1,model,'new',data_json FROM extractions WHERE media_id=2")
+        evidence = history.read(c, {"visit": ["1"]})["stops"][0]["evidence"]
+        self.assertNotIn("uncertain_reading", evidence["photos"][0])
+        self.assertEqual(evidence["ranking"][0]["reading_flags"], {"flagged": 1, "matched": 2})
+        with c:
+            signage.match_photos(c)
+            signage.project_onto_visits(c)
+        self.assertEqual(signage.reading_flags(c, 1), {})
+
     def test_request_a_review_even_when_the_stop_is_outside_the_queue(self):
         c = self.c
         def detail():

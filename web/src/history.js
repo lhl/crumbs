@@ -9,7 +9,7 @@ import { tripNameEditor, unmatchedNames } from './trip-names.js';
 import { homeReview } from './home-review.js';
 import { stopReview } from './review.js';
 import { documentBrowser } from './documents.js';
-import { boundaryReview } from './trip-boundaries.js';
+import { boundaryReview } from './boundaries.js';
 import { videoBrowser } from './videos.js';
 import { tripMap } from './trip-map.js';
 import { tripDates, dateNav } from './trip-days.js';
@@ -78,6 +78,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     const days = data.days;
     const months = [...new Set(days.map((d) => d.key.slice(0, 7)))].sort();
     if (!months.length) {
+      tools.append(boundaries.stop());
       status.textContent = 'No dated sources yet.';
       return;
     }
@@ -92,6 +93,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     tools.querySelector('select').onchange = (e) => jump(e.target.value);
     tools.firstElementChild.onclick = () => jump(months[pos - 1]);
     tools.lastElementChild.onclick = () => jump(months[pos + 1]);
+    tools.append(boundaries.stop());
     const here = new Map(days.filter((d) => d.key.startsWith(month)).map((d) => [d.key, d]));
     const missing = ['photos', 'videos'].filter(k => data.undated[k])
       .map(k => count(data.undated[k], 'undated ' + k.slice(0, -1)));
@@ -147,7 +149,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
 
   const showCheckins = checkinBrowser({ tools, content, panel, status, read, push, esc, openTrip });
   const showHomes = homeReview();
-  const boundaryButton = boundaryReview();
+  const boundaries = boundaryReview();
   const showSearch = photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos });
 
   async function browse(restore) {
@@ -200,7 +202,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       button.setAttribute('aria-haspopup', 'dialog');
       button.setAttribute('aria-controls', 'home-periods');
       button.onclick = showHomes;
-      tools.append(button, boundaryButton());
+      tools.append(button, boundaries.trip());
     }
     results(restore?.tiles);
     if (restore) panel.scrollTop = restore.top;
@@ -376,7 +378,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     }
     if (page.trip_name) {
       editTitle(page.trip_name);
-      tools.append(boundaryButton(page.trip_name.key, page.boundary_source));
+      tools.append(boundaries.trip(page.trip_name.key, page.boundary_source));
       if (page.checkins_in_window) {
         const button = document.createElement('button');
         button.textContent = `${count(page.checkins_in_window, 'check-in')} during trip`;
@@ -436,6 +438,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       content.append(row);
       renderCards(card, [s.card], s);
       if (s.evidence) {
+        if (s.stop_key) nav.append(boundaries.stop(s));
         stopReview(card, s.place_review, refresh);
         const box = document.createElement('section');
         row.append(box);

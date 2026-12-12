@@ -133,6 +133,10 @@ Ask returns up to six matching trips. The date range uses the first and last pho
 
 ## Stop boundaries
 
+Choose **History → See evidence → Split or join stops**. On an edited stop the button says **Review edited boundaries**. Compare the photos around each gap. Filter by date, time or an exact photo ID such as `#42`. Choose **Split here**, **Join stops** or **Undo edit**, read the effect, then choose **Cancel** or **Apply and rebuild stops**. Close the dialog to reload the app.
+
+**History → Calendar → Stop edits** lists active and unmatched decisions. You can clear an edit there even if the original stop is no longer visible.
+
 Crumbs orders timed photos by UTC, then by local photo ID for identical timestamps. An owner can separate two consecutive photos or join two neighboring photo stops. A shared timestamp does not establish which photo was taken first. The original clocks and positions stay unchanged.
 
 The owner-only `GET /v1/stop-boundaries?visit=ID` shows internal and adjacent boundaries. Compare `stop_key` with the key on the single stop returned by `GET /v1/history?visit=ID`. Each option has a pair of camera-local times and photo IDs, elapsed seconds measured in UTC, a distance when both positions are known, and an action. A large gap or a jump in location deserves a closer look before joining.

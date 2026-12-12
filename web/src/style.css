@@ -375,8 +375,8 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 
 /* Private archive status is fetched on demand. */
 #btn-status { color: #14523f; border-color: #95bdae; font-weight: 600; }
-#archive, #home-periods, #trip-boundaries { width: min(620px, 96vw); max-height: 90dvh; border: 0; border-radius: 18px; padding: 0; color: #192925; font-size: 14px; }
-#archive::backdrop, #home-periods::backdrop, #trip-boundaries::backdrop { background: #10221e77; }
+#archive, #home-periods, #boundaries { width: min(620px, 96vw); max-height: 90dvh; border: 0; border-radius: 18px; padding: 0; color: #192925; font-size: 14px; }
+#archive::backdrop, #home-periods::backdrop, #boundaries::backdrop { background: #10221e77; }
 .archive-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; position: sticky; top: 0; padding: 16px; background: white; border-bottom: 1px solid #dbe4df; }
 .archive-bar h1 { flex: 1; margin: 0; font-size: 20px; }
 #archive-close, #home-close, #boundary-close { color: white; background: #14523f; border-color: #14523f; }
@@ -393,6 +393,8 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #boundary-content input { width: 100%; font: inherit; padding: 10px; border: 1px solid #b0c6be; border-radius: 12px; margin-bottom: 10px; }
 .boundary-stop { display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 12px; align-items: center; }
 .boundary-stop img { width: 58px; height: 58px; border-radius: 9px; object-fit: cover; }
+.boundary-photo { display: grid; grid-template-columns: min(35%, 124px) minmax(0,1fr); gap: 12px; align-items: center; }
+.boundary-photo img { width: 100%; height: 96px; object-fit: contain; background: #eef3f1; border-radius: 9px; }
 .boundary-gap { display: block; padding: 5px 9px; margin: 8px 0; border-left: 3px solid #52826f; background: #e8f4ed; color: #14523f; }
 .boundary-actions p { width: 100%; }
 #archive h2 { font-size: 16px; margin: 20px 0 8px; }

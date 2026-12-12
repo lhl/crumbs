@@ -26,6 +26,7 @@ from test_checkins import add as add_checkin
 from test_flight_links import airport_stops
 from test_flighty import flight, write_csv
 from test_foursquare import checkin
+from test_group import Store
 from test_google_timeline import example as timeline_export
 from test_swarm import item as swarm_item, package as swarm_zip, part as swarm_part
 from test_history import add_trip
@@ -34,6 +35,7 @@ from test_msgvault import booking, html, send, vault
 from test_place_links import attribute, source
 from test_plan_checkins import observation
 from test_similarity import add_vectors, put
+from test_stop_boundaries import sample as stop_sample
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -51,6 +53,76 @@ def serve(handler):
         finally:
             server.shutdown()
             thread.join()
+
+
+def stop_edits(browser, root, web, errors):
+    store = root / "stops.db"
+    seed = Store()
+    with closing(seed.c), closing(db.connect(store)) as c:
+        stop_sample(seed)
+        seed.c.backup(c)
+    for i, color in enumerate(("teal", "navy", "orange", "gold", "purple", "green"), 1):
+        subprocess.run([MAGICK, "-size", "160x120", "xc:" + color, str(root / f"h{i}.jpg")], check=True)
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+        page.goto(web)
+        page.set_default_timeout(8000)
+
+        def calendar_page():
+            page.locator("#btn-history").click()
+            page.locator("[data-section=days]").click()
+            expect(page.locator("[data-day='2025-06-01']")).to_be_visible()
+
+        calendar_page()
+        page.locator("[data-day='2025-06-01']").click()
+        page.get_by_text("See evidence", exact=True).first.click()
+        page.route("**/v1/stop-boundaries?visit=*", lambda r: r.fulfill(json={"stop_key": "stale"}), times=1)
+        open_edits = page.get_by_text("Split or join stops", exact=True)
+        open_edits.press("Enter")
+        edits = page.locator("#boundaries")
+        expect(edits).to_contain_text("photos in this stop changed")
+        expect(edits.locator("article")).to_have_count(0)
+        edits.get_by_text("Refresh", exact=True).click()
+        expect(edits.locator("article")).to_have_count(3)
+        expect(edits).to_contain_text("5m apart · 0 m · same stop")
+        page.wait_for_function("document.querySelector('#boundary-content img')?.naturalWidth > 0")
+        search = edits.get_by_label("Filter by date, time or #photo")
+        search.fill("#2")
+        expect(edits.locator("article")).to_have_count(2)
+        search.fill("13:00")
+        expect(edits.locator("article")).to_have_count(1)
+        edits.get_by_text("Join stops", exact=True).click()
+        expect(edits).to_contain_text("Check the gap and distance")
+        edits.get_by_text("Cancel", exact=True).click()
+        expect(edits.get_by_text("Join stops", exact=True)).to_be_focused()
+        search.fill("11:30")
+        edits.get_by_text("Split here", exact=True).click()
+        expect(edits).to_contain_text("Place answers may return to review")
+        assert edits.evaluate("el => el.scrollWidth <= el.clientWidth")
+        edits.get_by_text("Apply and rebuild stops", exact=True).click()
+        expect(edits).to_contain_text("Stop split. Your archive has 4 stops")
+        with page.expect_navigation():
+            edits.get_by_text("Close and reload app", exact=True).click()
+        calendar_page()
+        page.locator("[data-day='2025-06-01']").click()
+        expect(page.locator("#history-status")).to_contain_text("4 visits")
+        page.get_by_text("See evidence", exact=True).first.click()
+        page.get_by_text("Review edited boundaries", exact=True).click()
+        expect(edits).to_contain_text("Stop split · active")
+        page.keyboard.press("Escape")
+        expect(edits).to_be_hidden()
+        page.locator("[data-section=days]").click()
+        page.get_by_text("Stop edits", exact=True).click()
+        expect(edits).to_contain_text("3 photos in original groups")
+        edits.get_by_text("Undo edit", exact=True).click()
+        edits.get_by_text("Apply and rebuild stops", exact=True).click()
+        expect(edits).to_contain_text("Your archive has 3 stops")
+        expect(edits).to_contain_text("No saved boundary edits")
+        with page.expect_navigation():
+            page.keyboard.press("Escape")
+        page.close()
 
 
 def main(root):
@@ -778,7 +850,7 @@ def main(root):
         expect(page.locator(".history-tile")).to_have_count(2)
         page.locator(".history-tile").last.click()
         page.get_by_text("Split or join trips", exact=True).click()
-        edits = page.locator("#trip-boundaries")
+        edits = page.locator("#boundaries")
         expect(edits.locator("article")).to_have_count(2)
         expect(edits).to_contain_text("near Taipei")
         filters = edits.get_by_label("Filter by date, place or trip")
@@ -790,7 +862,7 @@ def main(root):
         filters.fill("")
         edits.get_by_text("Split here", exact=True).click()
         expect(edits).to_contain_text("Saved names stay with their original photo groups")
-        assert page.evaluate("document.querySelector('#trip-boundaries').scrollWidth <= innerWidth")
+        assert page.evaluate("document.querySelector('#boundaries').scrollWidth <= innerWidth")
         edits.get_by_text("Apply and rebuild trips", exact=True).click()
         expect(edits).to_contain_text("Your archive has 3 trips")
         with page.expect_navigation():
@@ -1043,6 +1115,7 @@ def main(root):
             assert route_page.locator("#history").evaluate("el => el.scrollWidth <= el.clientWidth")
             route_page.close()
 
+        stop_edits(browser, root, web, errors)
         quick = root / "quick.db"
         conn = db.connect(quick)
         db.init_schema(conn)

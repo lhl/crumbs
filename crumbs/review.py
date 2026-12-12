@@ -93,6 +93,9 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
             current = reconcile.current_candidate(conn, q["visit_id"])
             if not current or current[0] != top or (q["subject"] and current[1] != q["subject"]):
                 raise ValueError("candidate changed, refresh review")
+            # Older questions can lack a subject. Keep the label the owner
+            # judged even if a later import renames this directory entry.
+            record["subject"] = current["name"]
         if answer == "select":
             options = _candidates(conn, q["visit_id"], question_id, top)
             selected = next((p for p in options if p.get("choice") == choice), None)

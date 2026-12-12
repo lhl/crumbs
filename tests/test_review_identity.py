@@ -98,6 +98,32 @@ class ReviewIdentityTests(TestCase):
         corrections.reproject(c, reconcile.ALGO)
         self.assertEqual(ask.visit_place(c, 1), saved["visit"]["place"])
 
+    def test_directory_refresh_preserves_the_label_that_was_judged(self):
+        for action in ("confirm", "reject", "select"):
+            with self.subTest(action=action):
+                c = fixture()
+                self.addCleanup(c.close)
+                reconcile.reconcile_all(c)
+                q = review.inbox(c, kind="place")["question"]
+                pid = 2 if action == "select" else 1
+                picked = q["candidates"][pid - 1]
+                if action == "reject":
+                    # Simulate a question written before subjects were stored.
+                    c.execute("UPDATE review_questions SET subject=NULL WHERE id=?", (q["question_id"],))
+                result = review.answer_question(c, q["question_id"], action, choice=picked.get("choice"))
+                with c:
+                    c.execute("UPDATE places SET name='Another name', names_json='[]' WHERE id=?", (pid,))
+                    c.execute("DELETE FROM review_questions")
+                    c.execute("DELETE FROM visit_resolutions WHERE created_by='user'")
+                    corrections.reproject(c, reconcile.ALGO)
+                self.assertEqual(ask.visit_place(c, 1), result["visit"]["place"])
+                self.assertEqual(review.inbox(c)["history"][0]["name"], picked["name"])
+                if action == "reject":
+                    self.assertEqual(ask.visit_place(c, 1)["rejected"], picked["name"])
+                else:
+                    cards, _ = ask.venue_cards(c, picked["name"])
+                    self.assertIn(1, [card["visit_id"] for card in cards])
+
     def test_choice_must_still_be_offered_for_the_same_question_and_photos(self):
         c = fixture()
         self.addCleanup(c.close)

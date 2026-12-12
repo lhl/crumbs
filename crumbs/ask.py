@@ -199,17 +199,20 @@ def visit_place(conn, visit_id):
     user = conn.execute(
         "SELECT top_place_id, status, reasons_json FROM visit_resolutions WHERE visit_id = ? AND created_by = 'user'",
         (visit_id,)).fetchone()
-    rejected = None
+    rejected = rejected_name = None
     if user:
         why = json.loads(user["reasons_json"] or "{}")
+        # Keep the reviewed label separate from today's mutable directory.
+        label = why.get("name") or why.get("subject")
         if user["status"] == "confirmed":
-            return {"name": _place_name(conn, user["top_place_id"]), "place_id": user["top_place_id"],
+            return {"name": label or _place_name(conn, user["top_place_id"]), "place_id": user["top_place_id"],
                     "source": "you confirmed", "status": "confirmed", "rejected": None}
         if user["status"] == "named":
             return {"name": why.get("name"), "place_id": None, "source": "you named it",
                     "status": "confirmed", "rejected": None}
         if user["status"] == "rejected":
             rejected = user["top_place_id"]
+            rejected_name = label or _place_name(conn, rejected)
     ref = checkins.evidence(conn, visit_id)
     if ref and not user:
         source = "nearby check-in"
@@ -226,9 +229,9 @@ def visit_place(conn, visit_id):
         why = " ".join(ranked[0]["why"]) if ranked else ""
         source = "sign text + GPS" if "signage" in why else "nearby (GPS)"
         return {"name": _place_name(conn, algo["top_place_id"]), "place_id": algo["top_place_id"],
-                "source": source, "status": algo["status"], "rejected": _place_name(conn, rejected) if rejected else None}
+                "source": source, "status": algo["status"], "rejected": rejected_name}
     return {"name": None, "place_id": None, "source": None, "status": "unknown",
-            "rejected": _place_name(conn, rejected) if rejected else None}
+            "rejected": rejected_name}
 
 
 def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
@@ -374,7 +377,9 @@ def venue_cards(conn, query, ex=None, *, fragment=False, area=None, window=None)
     # Search the small set of linked names, including aliases. Consult the
     # canonical choice before showing any result so rejections stay effective.
     rows = conn.execute(
-        """SELECT v.*,p.id AS pid,p.name,p.names_json,json_extract(u.reasons_json,'$.name') AS own_name,
+        """SELECT v.*,p.id AS pid,p.name,p.names_json,
+                  COALESCE(json_extract(u.reasons_json,'$.name'),
+                           json_extract(u.reasons_json,'$.subject')) AS own_name,
                   c.venue_name
            FROM visits v LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'
            LEFT JOIN visit_resolutions r ON r.visit_id=v.id AND r.created_by LIKE 'reconcile-%'

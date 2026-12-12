@@ -49,6 +49,8 @@ History → Plans shows uncancelled flights alongside TripIt plans. A provider a
 - Raw booking references, seats, tails, notes and provider IDs stay out of the store. A hashed flight ID identifies versions when available. Otherwise the key uses the scheduled departure day, carrier, flight number and airport pair. Without an ID a schedule or route change can appear as a new flight. The CSV has no authoritative revision clock. The most recently **first seen** distinct version wins. Import old exports first. Replaying a known version leaves the current one intact. Cancelled versions remain in the observation history.
 - Format checks used a [published export example](https://www.reddit.com/r/flighty/comments/1m1bgts/example_csv_format/) and [field reference](https://github.com/SSARCandy/flighty-web-viewer#csv-format). Different app versions may produce different headers. Tests use synthetic records.
 
+For a separate local archive of selected booking messages, see [msgvault setup](msgvault.md).
+
 ## Compare documents
 
 After [reading an individual document](model-endpoints.md#read-selected-documents), use `crumbs documents 12` with its photo ID. Comparisons run offline each time you inspect the photo. Revisions and cancellations take effect immediately. Each candidate lists the provider, local record IDs and the basis of the comparison.

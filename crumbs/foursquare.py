@@ -169,6 +169,7 @@ def _record(item):
 
 
 def _store(conn, rows, import_id, *, archive=False, historical=False):
+    """File imports supply their digest batch. Live pages share a batch from the first write."""
     new = changed = recovered = 0
     for row in rows:
         prior = conn.execute(
@@ -183,6 +184,8 @@ def _store(conn, rows, import_id, *, archive=False, historical=False):
                AND category IS ? AND lat IS ? AND lon IS ? LIMIT 1""", row).fetchone():
             continue  # the same old version may also occur in an overlapping export
         earlier = historical and prior is not None
+        if import_id is None:
+            import_id = _start(conn, "users/self/checkins")
         conn.execute("INSERT INTO checkin_observations(provider,external_id,checked_utc,offset_min,"
                      "venue_id,venue_name,category,lat,lon,import_id,historical) VALUES ('foursquare',?,?,?,?,?,?,?,?,?,?)",
                      (*row, import_id, earlier))
@@ -192,7 +195,7 @@ def _store(conn, rows, import_id, *, archive=False, historical=False):
             changed += 1
         else:
             new += 1
-    return new, changed, recovered
+    return new, changed, recovered, import_id
 
 
 def _start(conn, source):
@@ -228,7 +231,7 @@ def import_bytes(conn, data, *, historical=False):
     with runs.atomic(conn) as conn:
         if conn.execute("SELECT 1 FROM source_imports WHERE kind='foursquare' AND source_ref=?", (ref,)).fetchone():
             return stats
-        new, changed, recovered = _store(conn, rows.values(), _start(conn, ref), archive=True, historical=historical)
+        new, changed, recovered, _ = _store(conn, rows.values(), _start(conn, ref), archive=True, historical=historical)
         if historical:
             stats["historical"] = recovered
     return {**stats, "new": new, "changed": changed}
@@ -273,8 +276,14 @@ def sync(conn, full=False, fetch=page, progress=None):
     a run, a repeated row is harmless and the next run picks up newer records.
     """
     token = access_token()
-    generation = _generation(conn)
-    last = conn.execute("SELECT newest_id FROM sync_state WHERE provider='foursquare'").fetchone()
+    # Even a refresh with no new observations can advance the cursor. Claim
+    # its generation independently of the first import and release the lock
+    # before the network call.
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("UPDATE import_control SET checkins=checkins+1")
+        generation = _generation(conn)
+        last = conn.execute("SELECT newest_id FROM sync_state WHERE provider='foursquare'").fetchone()
     boundary = last[0] if last and not full else None
     stats = {"pages": 0, "read": 0, "new": 0, "changed": 0}
     seen = set()
@@ -306,10 +315,8 @@ def sync(conn, full=False, fetch=page, progress=None):
         newest = newest or rows[0][0]
         with conn:
             _begin_page(conn, generation)
-            if import_id is None:
-                import_id = _start(conn, "users/self/checkins")
-                generation = _generation(conn)
-            new, changed, _ = _store(conn, rows, import_id)
+            new, changed, _, import_id = _store(conn, rows, import_id)
+            generation = _generation(conn)  # Creating a batch also advances the counter.
         stats["pages"] += 1
         stats["read"] += len(rows)
         stats["new"] += new
@@ -321,8 +328,6 @@ def sync(conn, full=False, fetch=page, progress=None):
             break
     with conn:
         _begin_page(conn, generation)
-        if import_id is None:
-            _start(conn, "users/self/checkins")
         conn.execute("""INSERT INTO sync_state(provider,newest_id,latest_reported) VALUES ('foursquare',?,?)
                      ON CONFLICT(provider) DO UPDATE SET newest_id=excluded.newest_id,
                      completed_at=excluded.completed_at,latest_reported=excluded.latest_reported""",

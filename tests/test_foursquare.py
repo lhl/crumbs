@@ -1,4 +1,5 @@
 """Synthetic owner check-ins. No live API calls or legacy code dependencies."""
+from email.message import Message
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,11 @@ class CheckinTests(TestCase):
         env = patch.dict(os.environ, {fs.TOKEN: "synthetic"})
         env.start()
         self.addCleanup(env.stop)
+
+    def _coverage(self):
+        info = fs.coverage(self.c)
+        assert info is not None
+        return info
 
     def test_pages_replay_edits_and_incomplete_run(self):
         def first(token, offset):
@@ -119,15 +125,60 @@ class CheckinTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Another Foursquare"):
             fs.sync(self.c, fetch=lambda *_: ([checkin(2)], 1), progress=interrupted)
         self.assertEqual(self.c.execute("SELECT newest_id FROM sync_state").fetchone()[0], "3")
-        self.assertEqual(fs.coverage(self.c)["latest_reported"], 2)
-        self.assertEqual(fs.coverage(self.c)["last_full"]["readable"], 2)
+        self.assertEqual(self._coverage()["latest_reported"], 2)
+        self.assertEqual(self._coverage()["last_full"]["readable"], 2)
+
+    def test_unchanged_sync_updates_coverage_and_runs_without_empty_imports(self):
+        from crumbs.sources import ledger
+
+        with patch.object(fs, "page", return_value=([checkin(2)], 1)):
+            fs.record_sync(self.c)
+            first = ledger.read(self.c)
+            self.assertEqual(len(first["items"]), 1)
+            self.assertEqual(fs.record_sync(self.c, full=True)["new"], 0)
+        with patch.object(fs, "page", return_value=([checkin(2)], 3)):
+            self.assertEqual(fs.record_sync(self.c)["changed"], 0)
+        self.assertEqual(self._coverage()["latest_reported"], 3)
+        self.assertEqual(self._coverage()["last_full"]["reported"], 1)
+        self.assertEqual(ledger.read(self.c), first)
+        self.assertEqual(self.c.execute(
+            "SELECT count(*) FROM runs WHERE stage='sync-foursquare' AND status='ok'").fetchone()[0], 3)
+
+    def test_live_batch_begins_at_first_change_and_spans_later_pages(self):
+        from crumbs.sources import ledger
+
+        fs.sync(self.c, fetch=lambda *_: ([checkin(3), checkin(2)], 2))
+        pages = [[checkin(3)], [checkin(2, "Updated")], [checkin(1)]]
+
+        def fetch(token, offset):
+            self.assertFalse(self.c.in_transaction)
+            self.assertEqual(len(ledger.read(self.c)["items"]), 1 if offset < 2 else 2)
+            return pages[offset], 3
+
+        self.assertEqual(fs.sync(self.c, full=True, fetch=fetch),
+                         {"pages": 3, "read": 3, "new": 1, "changed": 1})
+        self.assertEqual([b["retained"]["checkin_versions"] for b in ledger.read(self.c)["items"]], [2, 2])
+
+    def test_no_change_sync_still_prevents_a_stale_write(self):
+        fs.sync(self.c, fetch=lambda *_: ([checkin(2)], 1))
+
+        def late_page(*_):
+            fs.sync(self.c, fetch=lambda *_: ([checkin(2)], 4))
+            return [checkin(2, "Stale name")], 1
+
+        with self.assertRaisesRegex(ValueError, "Another Foursquare"):
+            fs.sync(self.c, fetch=late_page)
+        self.assertEqual(self._coverage()["latest_reported"], 4)
+        self.assertEqual(self.c.execute("SELECT venue_name FROM checkins").fetchone()[0], "Synthetic Tea")
+        self.assertEqual(self.c.execute("SELECT count(*) FROM source_imports").fetchone()[0], 1)
 
     def test_empty_history_requires_an_explicit_zero(self):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             fs.sync(self.c, fetch=lambda *_: ([], None))
         self.assertIsNone(fs.coverage(self.c))
         fs.sync(self.c, fetch=lambda *_: ([], 0))
-        info = fs.coverage(self.c)
+        self.assertFalse(self.c.execute("SELECT 1 FROM source_imports").fetchone())
+        info = self._coverage()
         self.assertEqual((info["latest_reported"], info["last_full"]["readable"]), (0, 0))
         self.assertEqual(fs.sync(self.c, fetch=lambda *_: ([checkin(2)], 1))["new"], 1)
 
@@ -135,7 +186,7 @@ class CheckinTests(TestCase):
         with self.assertRaisesRegex(ValueError, "repeated"):
             fs.sync(self.c, fetch=lambda token, offset: ([checkin(4)], None))
         with patch.object(fs.urllib.request, "build_opener") as opener:
-            opener.return_value.open.side_effect = HTTPError("synthetic", 429, "synthetic", {}, None)
+            opener.return_value.open.side_effect = HTTPError("synthetic", 429, "synthetic", Message(), None)
             with self.assertRaisesRegex(ValueError, "429") as err:
                 fs.page("synthetic", 0)
             self.assertNotIn("synthetic", str(err.exception))
@@ -201,17 +252,17 @@ class CheckinTests(TestCase):
         pages = {0: [4, 3], 2: [3, 2], 4: [1], 5: []}
         out = fs.sync(self.c, fetch=lambda _, offset: ([checkin(n) for n in pages[offset]], 5))
         self.assertEqual((out["read"], out["new"], out["reported_but_unavailable"]), (5, 4, 1))
-        full = fs.coverage(self.c)["last_full"]
+        full = self._coverage()["last_full"]
         self.assertEqual((full["readable"], full["reported"], full["reported_but_unavailable"]), (4, 5, 1))
         self.assertTrue(full["completed_at"])
         fs.sync(self.c, fetch=lambda *_: ([checkin(5), checkin(4)], 6))
-        self.assertEqual(fs.coverage(self.c)["last_full"], full)
-        self.assertEqual(fs.coverage(self.c)["latest_reported"], 6)
+        self.assertEqual(self._coverage()["last_full"], full)
+        self.assertEqual(self._coverage()["latest_reported"], 6)
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             fs.sync(self.c, full=True, fetch=lambda *_: ([], 6))
-        self.assertEqual(fs.coverage(self.c)["last_full"], full)
+        self.assertEqual(self._coverage()["last_full"], full)
         fs.sync(self.c, full=True, fetch=lambda *_: ([checkin(6)], 1))
-        updated = fs.coverage(self.c)
+        updated = self._coverage()
         self.assertNotIn("newest_id", updated)
         self.assertEqual(updated["last_full"]["reported_but_unavailable"], 0)
         self.assertEqual(self.c.execute("SELECT count(*) FROM checkins").fetchone()[0], 6)
@@ -219,9 +270,9 @@ class CheckinTests(TestCase):
     def test_unknown_count_and_old_cursor_have_no_invented_gap(self):
         self.c.execute("INSERT INTO sync_state(provider,newest_id) VALUES ('foursquare','old')")
         self.c.commit()
-        self.assertIsNone(fs.coverage(self.c)["last_full"])
+        self.assertIsNone(self._coverage()["last_full"])
         fs.sync(self.c, fetch=lambda _, offset: ([] if offset else [checkin(3)], None))
-        full = fs.coverage(self.c)["last_full"]
+        full = self._coverage()["last_full"]
         self.assertEqual(full["readable"], 1)
         self.assertIsNone(full["reported"])
         self.assertIsNone(full["reported_but_unavailable"])

@@ -362,10 +362,15 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   }
 
   async function timeline(offset = 0) {
-    const { kind, key, heading } = stack.at(-1);
+    const { kind, key, heading, expectedTrip } = stack.at(-1);
     if (!offset) reset(heading);
     const page = await read({ [kind]: key, offset });
     if (!page) return;
+    if (expectedTrip && (page.trip_key || page.trip_name?.key) !== expectedTrip) {
+      reset(heading);
+      status.textContent = 'This trip changed since you asked. Return to Trips to find its current stops.';
+      return;
+    }
     if (page.trip_name) {
       editTitle(page.trip_name);
       tools.append(boundaryButton(page.trip_name.key, page.boundary_source));
@@ -437,6 +442,10 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     toggle.setAttribute('aria-expanded', 'true');
     index = null;
     stack = visitId == null ? [] : [{ kind: 'visit', key: visitId, heading: 'Visit evidence' }];
+    if (restore?.trip) {
+      const trip = restore.trip;
+      stack = [{ kind: 'trip', key: trip.id, heading: trip.name, expectedTrip: trip.key }];
+    }
     reset('History');
     refresh(restore);
   }
@@ -451,6 +460,12 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     open(null, { night });
   }
 
+  function openTrip(trip) {
+    section = 'trips';
+    query = '';
+    open(null, { trip });
+  }
+
   for (const tab of tabs) tab.onclick = () => {
     section = tab.dataset.section;
     query = '';
@@ -463,5 +478,5 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   };
   toggle.onclick = () => panel.hidden ? open() : close();
   get('history-close').onclick = close;
-  return { open, close, refresh, openCheckins, openNight };
+  return { open, close, refresh, openCheckins, openNight, openTrip };
 }

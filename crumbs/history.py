@@ -209,6 +209,8 @@ def read(conn, params):
                "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}
         if daily:
             out["events"] = daily
+        if kind == "trip":
+            out["trip_key"] = (titles.get(stops[0]["trip_id"]) or {}).get("key")
         if kind == "trip" and not offset:
             trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
             out["trip_name"] = titles.get(trip["id"])

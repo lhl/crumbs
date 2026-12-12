@@ -2,7 +2,7 @@
 
 import re
 
-from . import areas, checkins, flighty, itinerary, lodging, names
+from . import areas, checkins, flighty, itinerary, lodging, names, trip_questions
 
 _FLIGHT = re.compile(r"\bflights?\b", re.I)
 _ROUTE = re.compile(r"(?:#?([A-Z0-9]{2,3}\s?\d{1,5}[A-Z]?)\b\s*)?"
@@ -18,6 +18,8 @@ def intent(question):
         return "checkin", match
     if match := _STAY.search(question) or _HOTEL.search(question):
         return "stay", match
+    if match := trip_questions.INTENT.search(question):
+        return "trip", match
     return None
 
 
@@ -31,6 +33,8 @@ def answer(conn, question):
         return (result, "Local Foursquare lookup") if result else None
     if kind == "flight":
         return _flights(conn, question[:match.start()], question[match.end():]), "Local flight records"
+    if kind == "trip":
+        return trip_questions.answer(conn, question[:match.start()], question[match.end():]), "Local trip history"
     return _stays(conn, question[:match.start()], question[match.end():]), "Local overnight lookup"
 
 

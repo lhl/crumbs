@@ -110,6 +110,21 @@ The first page of `GET /v1/history?trip=5` includes `trip_name` with `name`, `su
 
 Names follow the exact photo set across rebuilds. A split, merge or other membership change can leave a saved name unmatched. `GET /v1/history` lists these under `detached_trip_names`. To clear one, send its `key` and `revision` with `trip_id: null` and `name: null`. Changes append to local history. An active owner name protects its photos from import removal, even while unmatched.
 
+## Ask about trips
+
+Try an explicit trip question in the owner app or CLI. These questions stay local with or without agent mode. The read-only agent token cannot access them.
+
+```sh
+crumbs ask "Show my trips in 2025"
+crumbs ask "My latest trip to Kyoto in March 2025"
+crumbs ask "Trip timeline called Tea trail"
+crumbs ask "Trip #5"
+```
+
+Search the current title after “called” or “named”. For geographic searches use “to” or “in” followed by an approximate offline area. An optional year, month and year, `YYYY-MM` or `YYYY-MM-DD` at the end filters by the local date of a photo stop. A combined search needs a stop matching both the area and date. Missing observations can leave a trip out.
+
+Ask returns up to six matching trips. A single result includes the first six recorded days of the whole trip, preserving the order of the stops across time zones. The displayed areas come from available trip legs. Choose **Open trip** for the complete History view. Trip numbers can change after a rebuild. A button from an old answer checks the photo set before showing the current trip.
+
 ## Trip boundaries
 
 In **History → Trips**, open a trip and choose **Split or join trips**. If you've changed the trip, choose **Review edited boundaries**. Filter by date, place or trip name. Compare the photos, local times and elapsed gap. Select **Split here**, **Join trips** or **Undo edit** to see the effect. **Cancel** leaves everything as it was. **Apply and rebuild trips** saves the change. Close the dialog to reload the app and its map.

@@ -490,6 +490,10 @@ function renderCards(container, cards, stop) {
 }
 
 function evidencePhoto(id, visitId, tripId, row) {
+  if (row?.precision === 'day') return {
+    ...(byMedia(id) || {}), id: `m${id}`, mediaId: id, title: `photo ${id}`, capturedAt: row.captured_local,
+    category: row.category || 'unclassified', offsetMin: null, visitId, tripId: 'unassigned',
+  };
   return byMedia(id) || {
     id: `m${id}`, mediaId: id, title: `photo ${id}`, capturedAt: row?.captured_local,
     category: row?.category || 'unclassified', offsetMin: row?.offset_min, visitId,
@@ -513,7 +517,7 @@ const archive = createHistory({
     gallery.open([evidencePhoto(p.media_id, p.visit_id, tripId, p)], 0);
   },
   showPhotos(stop, i) {
-    const list = stop.evidence.photos.map((r) => evidencePhoto(r.id, stop.visit_id, stop.trip_id, r));
+    const list = stop.evidence.photos.map((r) => evidencePhoto(r.id ?? r.media_id, r.visit_id ?? stop.visit_id, stop.trip_id, r));
     gallery.open(list, i);
   },
 });

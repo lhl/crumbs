@@ -3,7 +3,7 @@
 Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**. This view needs the local API and owner access. It works with stored results while the model server is offline.
 
 - **Places** groups visits by registry record, check-in venue, or the same owner-entered label. Inferred registry matches and check-ins can share a group when a [shared venue ID](foursquare.md#link-venues-across-sources) and location connect the two records. The title retains the first name, and alternate names for the group are searchable. A name hint alone keeps the two sources separate. Repeated labels can refer to different branches. Groups can include suggested visits, with owner confirmations counted separately. Visits without a name remain on the calendar.
-- **Calendar** shows stop counts on the local date recorded for each visit. The month controls move between months with visits. Photos without usable times remain outside the stop timeline.
+- **Calendar** shows stops alongside [source dates](#source-dates). The month controls skip empty months. A day can open without any photo visits.
 - **Trips** shows the inferred away-from-home runs. Local outings can appear only on the calendar and place pages. Stop order uses the UTC instant when available. Dates and clock times are local.
 - **See evidence** shows the ranking and reasons, linked dwell stays, and individual photos grouped into moments. Photos without GPS can still appear here. Readings include the model and checkpoint. Dish labels distinguish what looks visible from names read on a menu or receipt. They do not prove an order.
 
@@ -14,6 +14,24 @@ Use the review form on a stop to confirm, reject, skip, or name the place when a
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.
 
 The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop, trip and segment IDs can change on regrouping.
+
+## Source dates
+
+In Calendar, dots mark photos, check-ins, travel records and GPS history. Choose a date for details. Stops appear by the local date of the first photo in each visit. Photos taken after midnight also appear on their own dates, with the visit date shown. Photos outside visits have their own viewer, including ones dated only by folder. Completely undated photos are counted separately.
+
+The calendar preserves the clock each source provides. Dates can differ across sources for the same instant.
+
+| Source | Calendar date |
+| --- | --- |
+| Photos | Camera, filename or folder date. A folder date has no time of day. |
+| Foursquare | Provider offset applied to UTC when known. Otherwise UTC, labeled accordingly. |
+| Wanderings and owner device | UTC. Separate counts and time spans for each source. No coordinates in the day response. |
+| TripIt | Start date as recorded in the active plan. Floating clocks stay unresolved. |
+| Flighty | Exported departure day. The detail separates scheduled and actual airport clocks. |
+
+The `source_events` view links each current fact to its source record and import. It excludes superseded check-in versions and canceled travel records. Travel records alone cannot establish attendance. Days with GPS observations alone can be browsed.
+
+Use `crumbs events` for an aggregate inventory or `crumbs events 2025-03-01` for private details. The owner’s `GET /v1/events` adds the daily counts. The first page of `GET /v1/history?day=2025-03-01` includes `events` alongside the paged visits. Refresh Calendar after an import. Source records appear before any model processing.
 
 ## Trip legs
 

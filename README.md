@@ -17,7 +17,7 @@ For simpler questions like "where did I have soup dumplings in Taipei?", the bui
 ## Explore and correct your history
 
 - **Map and gallery** show geotagged photos, clusters, trip trails and a heatmap. Open a photo to see its stop, inspect evidence or find visually similar images using stored DINOv3 embeddings.
-- **History** groups photos into stops, days and trips. Explore a trip by approximate area, browse repeat places, search synced check-ins, or review overnight evidence and travel plans. Confirm or dismiss individual stays. TripIt and Flighty records remain separate from observed travel.
+- **History** groups photos into stops, days and trips. Browse the [calendar](docs/history.md#source-dates), including dates without a photo visit. Explore a trip by approximate area, search synced check-ins, or review overnight evidence and travel plans. Confirm or dismiss individual stays. TripIt and Flighty records remain separate from observed travel.
 - **Review places** presents ranked questions, supporting photos and alternate candidates. Confirm, reject or supply a name. Answers are preserved across regrouping. Photo labels for model evaluation are separate.
 
 The local SQLite store keeps observed records, model output, map lookups, inferred links and owner corrections distinct. Camera offsets and GPS-derived time estimates support UTC comparisons. Crumbs infers home periods from overnight locations, groups away days into trips and uses offline geographic names. A nearby hotel or a single check-in can suggest a stay. It cannot establish one.

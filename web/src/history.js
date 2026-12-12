@@ -3,6 +3,7 @@
 import { checkinBrowser } from './checkins.js';
 import { apiFetch, setImg } from './api.js';
 import { drawLodging, drawPlans } from './itinerary.js';
+import { dayCell, drawEvents, legend } from './events.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -58,11 +59,11 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     }
   }
 
-  function calendar() {
-    const days = index.days;
+  function calendar(data) {
+    const days = data.days;
     const months = [...new Set(days.map((d) => d.key.slice(0, 7)))].sort();
     if (!months.length) {
-      status.textContent = 'No dated visits yet.';
+      status.textContent = 'No dated sources yet.';
       return;
     }
     if (!months.includes(month)) month = months.at(-1);
@@ -72,21 +73,21 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     tools.innerHTML = `<button aria-label="Earlier month" ${pos ? '' : 'disabled'}>‹</button>
       <select aria-label="Month">${months.map((m) => `<option value="${esc(m)}" ${m === month ? 'selected' : ''}>${esc(fmt.format(first(m)))}</option>`).join('')}</select>
       <button aria-label="Later month" ${pos === months.length - 1 ? 'disabled' : ''}>›</button>`;
-    function jump(m) { month = m; calendar(); }
+    function jump(m) { month = m; calendar(data); }
     tools.querySelector('select').onchange = (e) => jump(e.target.value);
     tools.firstElementChild.onclick = () => jump(months[pos - 1]);
     tools.lastElementChild.onclick = () => jump(months[pos + 1]);
     const here = new Map(days.filter((d) => d.key.startsWith(month)).map((d) => [d.key, d]));
-    status.textContent = `${count(here.size, 'day')} with visits · camera local time`;
+    status.textContent = `${count(here.size, 'day')} with records · source dates` +
+      (data.undated.photos ? ` · ${count(data.undated.photos, 'undated photo')} outside the calendar` : '');
     const date = first(month);
     const cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<b>${d}</b>`);
     cells.push('<span></span>'.repeat((date.getUTCDay() + 6) % 7));
     for (let day = 1; date.toISOString().startsWith(month); day++, date.setUTCDate(day)) {
       const d = here.get(date.toISOString().slice(0, 10));
-      cells.push(d ? `<button data-day="${esc(d.key)}"><b>${day}</b> <small>${count(d.count, 'stop')}</small></button>`
-        : `<span>${day}</span>`);
+      cells.push(dayCell(d, day, esc));
     }
-    content.innerHTML = `<div class="calendar">${cells.join('')}</div>`;
+    content.innerHTML = `${legend()}<div class="calendar">${cells.join('')}</div>`;
     for (const b of content.querySelectorAll('[data-day]')) b.onclick = () => push('day', b.dataset.day, b.dataset.day);
   }
 
@@ -126,7 +127,11 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     stack = [];
     reset('History');
     if (!index) return;
-    if (section === 'days') return calendar();
+    if (section === 'days') {
+      const data = await read({}, '/v1/events');
+      if (data) calendar(data);
+      return;
+    }
     if (section === 'checkins') return showCheckins(restore);
     if (section === 'plans') {
       status.textContent = index.plans.length
@@ -255,7 +260,8 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (!offset) reset(heading);
     const page = await read({ [kind]: key, offset });
     if (!page) return;
-    status.textContent = `${count(page.total, 'visit')} · camera local time`;
+    status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' ? 'source dates' : 'camera local time'}`;
+    if (page.events) drawEvents(content, page.events, { esc, showPhotos });
     const onReview = page.segments?.length ? outline(page.segments) : null;
     if (kind === 'segment' && page.lodging) {
       drawLodging(content, page.lodging, { esc, push, showPhoto, inTrip: true });

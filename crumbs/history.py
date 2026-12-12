@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, itinerary, lodging, moments, segments
+from . import ask, events, itinerary, lodging, moments, segments
 
 PAGE_SIZE = 16
 
@@ -144,7 +144,8 @@ def read(conn, params):
             if segment is None:
                 raise LookupError("No matching trip segment")
         stops = list(_stops(conn, kind, value))
-        if not stops and segment is None:
+        daily = events.on_day(conn, value) if kind == "day" and not offset else None
+        if not stops and segment is None and not (daily and any(daily.values())):
             raise LookupError("No matching visits")
         page = stops[offset:offset + PAGE_SIZE]
         ex = ask._latest_extractions(conn, [s["visit_id"] for s in page])
@@ -158,6 +159,8 @@ def read(conn, params):
                 stop["evidence"] = _inspect(conn, vid, ex)
         out = {"total": len(stops), "offset": offset, "stops": page,
                "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}
+        if daily:
+            out["events"] = daily
         if kind == "trip" and not offset:
             trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
             out["plans"] = [event for event in itinerary.events(conn) if itinerary.overlaps(event, trip)]

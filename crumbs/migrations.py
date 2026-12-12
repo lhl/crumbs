@@ -556,6 +556,34 @@ def m29_trip_segments(conn):
     _track_revisions(conn, "trip_segments", "segment_visits", "segment_nights")
 
 
+def m30_source_events(conn):
+    """Current source records, one per observation. Keep private payloads in their own tables."""
+    conn.execute("""CREATE VIEW source_events(
+        source,record_id,import_id,kind,day,local_time,utc,precision,time_source,zone_source,role
+    ) AS
+        SELECT 'photos',m.id,m.import_id,'photo',substr(t.local,1,10),
+               CASE WHEN t.precision='second' THEN t.local END,t.utc,t.precision,
+               m.captured_at_source,t.tz_source,'observation'
+          FROM media_items m LEFT JOIN current_media_time t ON t.media_id=m.id
+        UNION ALL
+        SELECT source,id,import_id,'gps_point',substr(recorded_at,1,10),NULL,recorded_at,
+               'instant','recorded','UTC','observation' FROM location_records
+        UNION ALL
+        SELECT provider,id,import_id,'checkin',
+               coalesce(date(checked_utc,printf('%+d minutes',coalesce(offset_min,0))),substr(checked_utc,1,10)),
+               CASE WHEN offset_min IS NOT NULL THEN datetime(checked_utc,printf('%+d minutes',offset_min)) END,
+               checked_utc,'second','recorded',CASE WHEN offset_min IS NULL THEN 'UTC' ELSE 'provider-offset' END,
+               'observation' FROM checkins
+        UNION ALL
+        SELECT provider,id,import_id,kind,substr(starts_at,1,10),
+               CASE WHEN time_kind!='date' THEN starts_at END,starts_utc,
+               CASE WHEN time_kind='date' THEN 'day' ELSE 'second' END,'calendar',time_kind,'plan'
+          FROM itinerary_events
+        UNION ALL
+        SELECT 'flighty',id,import_id,'flight',departure_day,NULL,NULL,'day','departure-day',NULL,'flight-record'
+          FROM flights WHERE cancelled IS NOT 1""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -585,6 +613,7 @@ MIGRATIONS = [
     (27, "non-displacing check-in history", m27_checkin_history),
     (28, "owner lodging judgments per inferred night", m28_lodging_reviews),
     (29, "approximate trip areas from stops and local nights", m29_trip_segments),
+    (30, "current source events by recorded date", m30_source_events),
 ]
 
 

@@ -49,6 +49,8 @@ def main(argv=None) -> int:
     sub.add_parser("evaluate-names", help="compare offline name variants against check-ins without changing scores")
     sub.add_parser("evaluate-places", help="compare offline place guesses against check-in references")
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
+    p_events = sub.add_parser("events", help="summarize source history or inspect one calendar day")
+    p_events.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     sub.add_parser("lodging", help="summarize overnight evidence and owner answers away from home")
     p_creds = sub.add_parser("import-foursquare-credentials", help="import the owner token from legacy credentials")
     p_creds.add_argument("path", type=Path)
@@ -217,6 +219,16 @@ def main(argv=None) -> int:
             Path(args.out).write_text(text)
             print(f"wrote {args.out}: {len(data['features'])} features, "
                   f"{len(data['visits'])} visits, {len(data['trips'])} trips")
+    elif args.cmd == "events":
+        import json
+        from .events import calendar, on_day
+
+        try:
+            result = on_day(conn, args.day) if args.day else calendar(conn)
+        except ValueError:
+            ap.error("Expected a day in YYYY-MM-DD format.")
+        result.pop("days", None)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
     elif args.cmd == "itinerary":
         import json
         from .itinerary import events

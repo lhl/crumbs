@@ -168,6 +168,22 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .calendar span, #history .calendar button { padding: 12px 0; border-radius: 10px; }
 .calendar span { color: #667; }
 #history .calendar button { color: #14523f; background: #e2f0e8; min-height: 60px; }
+.day-key, .day-dots { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px; margin: 14px 0; }
+.day-dots { gap: 3px; justify-content: center; margin: 5px 0 0; }
+.day-key i, .day-dots i { display: inline-block; width: 7px; height: 7px; border-radius: 10px; }
+.day-photos { background: #16644e; }
+.day-checkins { background: #aa4770; }
+.day-gps { background: #3364ad; }
+.day-travel { background: #b2600f; }
+.day-events article > div { margin: 10px 0; }
+.day-photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); gap: 8px; }
+#history .day-photo-grid button { padding: 6px; border-radius: 10px; max-width: 180px; }
+.day-photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; }
+@media (max-width: 540px) {
+  #history .calendar button { padding: 6px 1px; font-size: 12px; }
+  .day-dots { gap: 2px; }
+  .day-dots i { width: 5px; height: 5px; }
+}
 #history article { max-width: 720px; margin: 14px auto; padding: 18px; background: white; border: 1px solid #e1e6e2; border-radius: 14px; }
 #history .ask-card { margin: 0; padding: 0; border: 0; }
 #history .ask-head { margin-bottom: 12px; }

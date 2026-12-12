@@ -298,6 +298,12 @@ def create_app(conn) -> FastAPI:
         except sqlite3.Error:
             return error(503, "Could not save the answer. Please try again.")
 
+    @owner.get("/events")
+    def source_events():
+        from ..events import calendar
+
+        return calendar(conn)
+
     @owner.get("/history")
     def history(request: Request):
         from ..history import read

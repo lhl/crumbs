@@ -26,6 +26,8 @@ export CRUMBS_ALLOW_REMOTE_MODELS=1
 
 The profile uses `https://api.shisa.ai/openai/v1`. Shisa DE uses typed image decisions, not generated JSON; its SDK downloads a tokenizer on first use. Triage can make several billed reads per photo. Test on a small, separate store before running an entire library. Set the same environment for the CLI and API, and restart the API after changing settings.
 
+Model requests retry a failed HTTP 502, 503 or 504 once after one second unless the service specifies a different wait. A 429 retries only with a short numeric `Retry-After`. Waits over ten seconds or unrecognized delays stop that request. Shisa DE retries the failed subrequest and can retry a connection attempt once. Repeated requests can incur charges. Authentication errors stop the batch after in-flight requests. Resolve access or rate limits and repeat the command to resume missing work.
+
 Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines. Rerun `crumbs classify`, `crumbs extract`, `crumbs candidates`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
 
 ## Use your own endpoints

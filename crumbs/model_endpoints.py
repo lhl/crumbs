@@ -3,6 +3,8 @@
 import ipaddress
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -91,6 +93,37 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def retry_delay(status, headers):
+    """Retry a transient rejection once. Never shorten a provider's requested wait."""
+    if status not in (429, 502, 503, 504):
+        return None
+    delay = headers.get("Retry-After") if headers else None
+    if delay is None:
+        return None if status == 429 else 1
+    if delay.isascii() and delay.isdigit() and len(delay) <= 2 and int(delay) <= 10:
+        return int(delay)
+    return None
+
+
+class ModelRequestError(urllib.error.URLError):
+    """A failed provider request with no raw body, URL, path or credentials."""
+
+    def __init__(self, error):
+        status = getattr(error, "status", None)
+        self.diagnostic = f"HTTP {status}" if type(status) is int and 100 <= status <= 599 else type(error).__name__
+        super().__init__(self.diagnostic)
+
+
+def failure(error) -> tuple[str, bool]:
+    """Only emit trusted summaries to the batch log."""
+    unavailable = isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
+    if isinstance(error, ModelRequestError):
+        return error.diagnostic, unavailable
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTP {error.code}", unavailable
+    return type(error).__name__, unavailable
+
+
 def _json_request(target, suffix, timeout, body=None):
     headers = {"Accept": "application/json"}
     if body is not None:
@@ -105,7 +138,16 @@ def _json_request(target, suffix, timeout, body=None):
     if target.local:
         handlers.append(urllib.request.ProxyHandler({}))
     send = urllib.request.build_opener(*handlers).open
-    with send(req, timeout=timeout) as response:
+    try:
+        response = send(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        delay = retry_delay(e.code, e.headers) if body is not None else None
+        if delay is None:
+            raise
+        e.close()
+        time.sleep(delay)
+        response = send(req, timeout=timeout)
+    with response:
         return json.load(response)
 
 
@@ -116,7 +158,12 @@ def models(target, timeout):
 def chat(target, body, timeout):
     if target.model:
         body = {**body, "model": target.model}
-    return _json_request(target, "/chat/completions", timeout, body)
+    data = _json_request(target, "/chat/completions", timeout, body)
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if (not isinstance(choices, list) or not choices or not isinstance(choices[0], dict)
+            or not isinstance(choices[0].get("message"), dict)):
+        raise ModelRequestError(ValueError("invalid chat response"))
+    return data
 
 
 def structured_body(target, messages, max_tokens, schema):

@@ -206,7 +206,7 @@ class PipelineTests(unittest.TestCase):
             failed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(failed.returncode, 1, failed.stderr)
             self.assertIn("'unattempted': 3", failed.stdout)
-            self.assertEqual(len(ModelHandler.bodies), 2)
+            self.assertEqual(len(ModelHandler.bodies), 4)  # two workers, one retry each
             ModelHandler.unavailable = False
             passed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(passed.returncode, 0, passed.stderr)

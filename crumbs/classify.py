@@ -8,7 +8,6 @@ the parsed labels so every inference stays auditable and re-parseable.
 """
 
 import json
-import urllib.error
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -142,8 +141,8 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False) ->
         try:
             return r["id"], read(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg"), None, False
         except Exception as e:  # keep the run alive; failures are counted and resumable
-            lost = isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
-            return r["id"], None, f"{type(e).__name__}: {e}", lost
+            reason, lost = model_endpoints.failure(e)
+            return r["id"], None, reason, lost
 
     done, failed = 0, 0
     from .decision import client, classify_photo

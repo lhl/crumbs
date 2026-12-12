@@ -12,7 +12,6 @@ still does not confirm anything by itself.
 """
 
 import json
-import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
 from .images import model_image
@@ -129,8 +128,8 @@ def extract_all(conn, workers: int = 4, *, pending=None) -> dict:
             result = extract_one(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg")
             return r["id"], result, None, False
         except Exception as e:
-            unavailable = isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
-            return r["id"], None, f"{type(e).__name__}: {e}", unavailable
+            reason, lost = model_endpoints.failure(e)
+            return r["id"], None, reason, lost
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         # Bound queued requests: a lost server must not fail the entire corpus.

@@ -75,6 +75,37 @@ class AskReviewTests(unittest.TestCase):
         self.assertEqual([c["visit_id"] for c in ask(self.conn, "where did I have dumplings in Taipei?")["results"]], [3])
         self.assertEqual(ask(self.conn, "where did I have dumplings in Kyoto?")["status"], "unknown")
 
+    def test_registry_words_cannot_steal_dish_and_area_queries(self):
+        for word in ("Have", "Grilled Fish", "Kyoto", "Taipei", "Eat", "Tea"):
+            self.conn.execute("INSERT INTO places(external_id,name,lat,lon,source) VALUES (?,?,0,1,'synthetic')",
+                              (word, word))
+        fish = ask(self.conn, "where did I have grilled fish?")
+        self.assertEqual([c["visit_id"] for c in fish["results"]], [1])
+        self.assertIn("dishes", fish["answer"])
+        self.assertEqual(len(ask(self.conn, "What did I eat in Kyoto?")["results"]), 2)
+        self.assertEqual(ask(self.conn, "Have I been to Taipei?")["evidence"]["visits"], [3])
+        self.assertEqual(ask(self.conn, "Have I been to Taipei in 2025?")["status"], "unknown")
+        self.assertEqual(len(ask(self.conn, "What did I eat near Synthetic Grill?")["results"]), 2)
+        self.assertEqual(ask(self.conn, "Have I been to an unknown Tea House?")["status"], "unknown")
+
+    def test_explicit_venue_alias_branches_area_and_rejection(self):
+        from crumbs.agent import Tools
+
+        self.conn.execute("UPDATE places SET names_json='[\"試験食堂\"]'")
+        self.conn.execute("INSERT INTO places(id,external_id,name,lat,lon,source) "
+                          "VALUES (2,'second','Synthetic Grill',25,121,'synthetic')")
+        self.conn.execute("INSERT INTO visit_resolutions(visit_id,top_place_id,status,tier,reasons_json,created_by) "
+                          "VALUES (3,2,'candidate-strong','strong','{}','reconcile-other')")
+        self.assertEqual(len(ask(self.conn, "What did I order at Synthetic Grill?")["results"]), 2)
+        self.assertEqual(Tools(self.conn).visits_at_place("Grill")["total_found"], 2)
+        self.assertEqual(ask(self.conn, "What did I eat near Synthetic Grill?")["status"], "unknown")
+        local = ask(self.conn, "What did I order at Synthetic Grill in Taipei?")
+        self.assertEqual([v["visit_id"] for v in local["results"]], [3])
+        self.assertEqual(ask(self.conn, "Have I been to 試験食堂?")["results"][0]["visit_id"], 1)
+        answer_question(self.conn, 10, "reject")
+        self.assertEqual(ask(self.conn, "What did I have at Synthetic Grill in Kyoto?")["status"], "unknown")
+        self.assertEqual(Tools(self.conn).visits_at_place("Synthetic Grill")["total_found"], 1)
+
     def test_area_food_visits_and_text_names(self):
         r = ask(self.conn, "what did I eat in Kyoto?")
         self.assertEqual(sorted(c["visit_id"] for c in r["results"]), [1, 2])

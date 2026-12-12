@@ -32,9 +32,9 @@ import urllib.error
 
 from . import config, model_endpoints
 from .ask import (AREAS, _dish_search, _find_area, _latest_extractions, _terms, ask as parse_ask,
-                  food_visit_cards, named_visits, place_visit_cards, visit_card)
+                  food_visit_cards, venue_cards, visit_card)
 from .moments import day_visits, find_photos, moment_card, moment_line, visit_moments
-from .places import haversine_m, search_name
+from .places import haversine_m
 
 MAX_ROUNDS = 5
 MAX_CARDS = 6
@@ -160,24 +160,20 @@ class Tools:
         name = (name or "").strip()
         if len(name) < 2:
             return {"error": "name required"}
-        named = named_visits(self.conn, name, self.ex, fragment=True)
-        if named:
-            return self._keep(named) | {"note": "Owner names or nearby check-ins. Check-in links are inferred."}
-        hits = search_name(self.conn, name)
-        if hits:
-            primary, near = place_visit_cards(self.conn, hits[0], self.ex)
-            if primary or near:
-                out = self._keep(primary or near)
-                out["matched_place"] = hits[0]["name"]
-                out["note"] = None if primary else "no visit resolves to this place; these visits have it as a close candidate"
-                return out
+        primary, near = venue_cards(self.conn, name, self.ex, fragment=True)
+        if primary or near:
+            out = self._keep(primary or near)
+            out["note"] = ("Check-in and map links are inferred unless confirmed by the owner." if primary else
+                           "No visit resolves to this place. These visits have it as a close candidate.")
+            return out
         # Names read from signs/menus in the user's own photos (unverified).
         needle = name.lower()
         media_visit = dict(self.conn.execute("SELECT media_id, visit_id FROM visit_media").fetchall())
+        settled = {r[0] for r in self.conn.execute("SELECT visit_id FROM visit_resolutions WHERE created_by='user'")}
         vids = []
         for mid, data in self.ex.items():
             names = " ".join((p.get("name") or "") for p in data.get("place_name_candidates", []) or []).lower()
-            if needle in names and media_visit.get(mid) not in vids and mid in media_visit:
+            if needle in names and mid in media_visit and media_visit[mid] not in settled and media_visit[mid] not in vids:
                 vids.append(media_visit[mid])
         if not vids:
             return {"visits": [], "total_found": 0, "note": f"no visit or photo text matches '{name}'"}

@@ -332,6 +332,12 @@ def m16_pipeline(conn):
             END""")
 
 
+def m17_place_lookup(conn):
+    """Look up close visits for a named place without scanning every candidate."""
+    conn.execute("CREATE INDEX places_name_nocase ON places(name COLLATE NOCASE)")
+    conn.execute("CREATE INDEX candidates_by_place ON visit_place_candidates(place_id,visit_id)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -348,6 +354,7 @@ MIGRATIONS = [
     (14, "observed check-ins and completed sync cursors", m14_checkins),
     (15, "inferred visit check-in evidence", m15_visit_checkins),
     (16, "incremental stage revisions", m16_pipeline),
+    (17, "reverse place and candidate lookup", m17_place_lookup),
 ]
 
 

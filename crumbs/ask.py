@@ -31,7 +31,7 @@ Families, in order:
 import json
 import re
 
-from . import checkins
+from . import checkins, names
 from .places import haversine_m
 
 # Public city/area centers and radii (geography, not personal data) for name
@@ -72,16 +72,6 @@ def _window_from_query(q: str):
     if m:
         return (f"{m.group(1)}-01-01", f"{m.group(1)}-12-31")
     return None
-
-
-def _find_place_in_query(conn, q: str):
-    """Longest registry place name appearing in the query (if any)."""
-    best = None
-    for p in conn.execute("SELECT id, name, lat, lon, kind FROM places"):
-        name = p["name"]
-        if len(name) >= 3 and name.lower() in q and (best is None or len(name) > len(best["name"])):
-            best = dict(p)
-    return best
 
 
 def _find_area(q: str):
@@ -319,49 +309,74 @@ def _dish_search(conn, terms, area, window, ex):
     return [(vid, media) for _, _, vid, media in ranked]
 
 
-def named_visits(conn, query, ex, *, fragment=False):
-    """Owner-provided and check-in names need not exist in the map registry."""
-    needle = query.casefold().strip()
-    selected = []
-    best = 0
-    for vid, name in conn.execute(
-            """SELECT v.id, COALESCE(json_extract(u.reasons_json,'$.name'), c.venue_name) AS name
-               FROM visits v LEFT JOIN visit_checkins l ON l.visit_id=v.id
-               LEFT JOIN checkins c ON c.id=l.checkin_id
-               LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'
-               WHERE u.status='named' OR (u.id IS NULL AND c.id IS NOT NULL)
-               ORDER BY v.started_utc DESC"""):
-        word = (name or "").casefold().strip()
-        if fragment:
-            if needle not in word:
-                continue
-        elif len(word) < max(3, best) or word not in needle or not re.search(
-                r"(?<!\w)" + re.escape(word) + r"(?!\w)", needle):
-            continue
-        place = visit_place(conn, vid)
-        if place["status"] not in ("confirmed", "candidate-checkin"):
-            continue
-        if not fragment and len(word) > best:
-            selected.clear()
-            best = len(word)
-        selected.append(visit_card(conn, vid, ex))
-    return selected
+def _venue_query(q):
+    """A registry can contain names like 'Have', 'Grilled Fish' and 'Taipei'.
+    Only an explicit venue phrase is eligible for matching against it."""
+    match = re.search(r"\b(?:at|been to|visit|visited)\s+(.+)", q.strip())
+    if not match:
+        return None
+    text = match.group(1).strip(" ?!.")
+    suffix = re.search(r"\s+(?:in|during)\s+(.+)", text)
+    if suffix and (_find_area(suffix[1]) or _window_from_query(suffix[1])):
+        text = text[:suffix.start()]
+    return text or None
 
 
-def place_visit_cards(conn, place, ex):
-    """(visits whose best place is `place`, close-candidate food visits)."""
-    vids = [r[0] for r in conn.execute(
-        """SELECT DISTINCT v.id FROM visits v
-           WHERE v.id IN (SELECT visit_id FROM visit_place_candidates WHERE place_id = ?)
-              OR v.id IN (SELECT visit_id FROM visit_resolutions WHERE top_place_id = ?)
-           ORDER BY v.started_at""", (place["id"], place["id"]))]
-    close = {r[0] for r in conn.execute(
-        "SELECT visit_id FROM visit_place_candidates WHERE place_id = ? AND (distance_m <= 120 OR evidence != 'gps')",
-        (place["id"],))}
-    cards = [visit_card(conn, vid, ex) for vid in vids]
-    primary = [c for c in cards if c["place"]["place_id"] == place["id"]]
-    near = [c for c in cards if c["place"]["place_id"] != place["id"] and c["visit_id"] in close and c["food_photos"]]
-    return primary, near
+def venue_cards(conn, query, ex=None, *, fragment=False, area=None, window=None):
+    """Prefer the best supported name across all branches. Only fall back to
+    literal nearby candidates in the absence of a linked stop. An owner
+    rejection or different confirmed venue rules out that fallback."""
+    needle = names.normalize(query)
+    if len(needle) < 2:
+        return [], []
+    # Search the small set of linked names, including aliases. Consult the
+    # canonical choice before showing any result so rejections stay effective.
+    rows = conn.execute(
+        """SELECT v.*,p.id AS pid,p.name,p.names_json,json_extract(u.reasons_json,'$.name') AS own_name,
+                  c.venue_name
+           FROM visits v LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'
+           LEFT JOIN visit_resolutions r ON r.visit_id=v.id AND r.created_by LIKE 'reconcile-%'
+                AND r.status IN ('candidate-strong','candidate-weak')
+           LEFT JOIN visit_checkins l ON l.visit_id=v.id
+           LEFT JOIN checkins c ON c.id=l.checkin_id
+           LEFT JOIN places p ON p.id=COALESCE(u.top_place_id,l.place_id,r.top_place_id)
+           WHERE u.id IS NOT NULL OR r.id IS NOT NULL OR l.visit_id IS NOT NULL
+           ORDER BY COALESCE(v.started_utc,v.started_at) DESC""")
+    exact, partial = [], []
+    for v in rows:
+        if not _in_scope(v, area, window):
+            continue
+        aliases = names.place_names(v) if v["pid"] is not None else []
+        possible = [v["own_name"], v["venue_name"], *aliases]
+        if not any(needle in names.normalize(n) for n in possible if n):
+            continue
+        place = visit_place(conn, v["id"])
+        if not place["name"]:
+            continue
+        valid = [names.normalize(place["name"])]
+        if place["place_id"] and place["place_id"] == v["pid"]:
+            valid.extend(names.normalize(n) for n in aliases)
+        if needle in valid:
+            exact.append(v["id"])
+        elif fragment and any(needle in text for text in valid):
+            partial.append(v["id"])
+    primary = exact or partial
+    if primary:
+        return [visit_card(conn, vid, ex) for vid in primary], []
+    if not names.specific(names.core(query)):
+        return [], []
+    nearby = []
+    for v in conn.execute(
+            """SELECT DISTINCT v.* FROM places p JOIN visit_place_candidates vc ON vc.place_id=p.id
+               JOIN visits v ON v.id=vc.visit_id
+               WHERE p.name=? COLLATE NOCASE AND (vc.distance_m<=120 OR vc.evidence!='gps')
+               AND NOT EXISTS (SELECT 1 FROM visit_resolutions u WHERE u.visit_id=v.id AND u.created_by='user')
+               ORDER BY v.started_at DESC""", (query,)):
+        if _in_scope(v, area, window):
+            card = visit_card(conn, v["id"], ex)
+            if card["food_photos"]:
+                nearby.append(card)
+    return [], nearby
 
 
 def food_visit_cards(conn, scope, window, ex):
@@ -379,8 +394,6 @@ def food_visit_cards(conn, scope, window, ex):
 
 def ask(conn, question: str, lat=None, lon=None) -> dict:
     q = " " + question.lower().strip() + " "
-    ex = _latest_extractions(conn)
-
     # Family C: last time I was here (needs the owner's current location)
     if ("last time" in q or "was here" in q or "near me" in q) and lat is not None:
         rows = []
@@ -391,32 +404,47 @@ def ask(conn, question: str, lat=None, lon=None) -> dict:
                     break
         if not rows:
             return _unknown("No past visits found within 1 km of your current location.")
-        return _answer("Your past visits near here:", [visit_card(conn, vid, ex) for vid in rows])
+        return _answer("Your past visits near here:", [visit_card(conn, vid) for vid in rows])
 
-    if any(w in q for w in (" at ", " been to ", " visit ", " visited ")):
-        named = named_visits(conn, q, ex)
-        if named:
-            return _answer("Stops matching an owner name or nearby check-in:", named[:8])
-
-    place = _find_place_in_query(conn, q)
     area = _find_area(q)
     window = _window_from_query(q)
+    been_to = re.search(r"\bbeen (?:to|in)\s+(.+?)[ ?!.]*$", q.strip())
+    venue = _venue_query(q)
+    if been_to and area and (venue or been_to[1]) == area["name"].lower():
+        visits = [v["id"] for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL")
+                  if _in_scope(v, area, window)]
+        if not visits:
+            return _unknown(f"No visits{_scope_text(area, window)} in your history.")
+        return {"status": "answered", "answer": f"Yes — {len(visits)} visits{_scope_text(area, window)}.",
+                "evidence": {"visits": visits[:10], "places": [], "media": []}, "results": []}
 
-    # Family A: what did I have at <place>
-    if place and any(w in q for w in (" have ", " had ", " order", " eat ", " ate ")):
-        primary, close = place_visit_cards(conn, place, ex)
+    # Family A: explicit venue lookup. Never scan the registry for ordinary
+    # query words or pick the first alphabetical branch.
+    if venue:
+        scope = area if area and area["name"].casefold() not in venue.casefold() else None
+        primary, close = venue_cards(conn, venue, area=scope, window=window)
         if primary:
-            return _answer(f"Your visits to {place['name']} (✓ = you confirmed; ? = best candidate):", primary[:8],
-                           {"places": [place["id"]]})
-        if not close:
-            return _unknown(f"No visits are linked to {place['name']} yet.")
-        return _answer(f"No visit resolves to {place['name']}, but it is a close candidate for these food visits:",
-                       close[:8], {"places": [place["id"]]})
+            return _answer("Matching stops (✓ confirmed, ? suggested):", primary[:8])
+        if close:
+            return _answer(f"No visit resolves to {venue}. It is a close candidate for these food visits:", close[:8])
+        return _unknown(f"No visits are linked to {venue}{_scope_text(scope, window)} yet.")
+    if been_to:
+        return _unknown(f"No visits found for '{been_to[1]}' in your history.")
+
+    # A place as an area anchor needs a unique location. A chain's first
+    # registry row would put the radius around an arbitrary branch.
+    nearby = re.search(r"\bnear\s+(.+?)[ ?!.]*$", q.strip())
+    if nearby and not area:
+        anchors = conn.execute("SELECT name,lat,lon FROM places WHERE name=? COLLATE NOCASE LIMIT 2",
+                               (nearby[1],)).fetchall()
+        if len(anchors) != 1:
+            return _unknown("I need one known place or a current location to search nearby.")
+        area = {**dict(anchors[0]), "radius_m": 2000}
 
     # Family E: dish / menu-text search
-    terms = _terms(q, drop=[place["name"]] if place else [])
-    been_to = re.search(r"\bbeen (?:to|in)\s+([a-z][a-z .'-]+?)[ ?!.]*$", q.strip())
-    if terms and not been_to:
+    ex = _latest_extractions(conn)
+    terms = _terms(q, drop=[area["name"]] if nearby and area else [])
+    if terms:
         hits = _dish_search(conn, terms, area, window, ex)
         if hits:
             cards = [visit_card(conn, vid, ex, matched_media=media, match=terms) for vid, media in hits[:6]]
@@ -428,23 +456,11 @@ def ask(conn, question: str, lat=None, lon=None) -> dict:
                             "with readable menus or visible dishes are indexed.")
 
     # Family B: food visits in an area / window
-    if (area or place) and (window or any(w in q for w in FOOD_INTENT)):
-        scope = area or {"name": place["name"], "lat": place["lat"], "lon": place["lon"], "radius_m": 2000}
-        picked = food_visit_cards(conn, scope, window, ex)
+    if area and (window or any(w in q for w in FOOD_INTENT)):
+        picked = food_visit_cards(conn, area, window, ex)
         if not picked:
-            return _unknown(f"No food visits found{_scope_text(scope, window)}.")
-        return _answer(f"Food visits{_scope_text(scope, window)} ({len(picked)} found; best-evidenced first):", picked[:8])
-
-    # Family U: "have I been to X?" with nothing to anchor it
-    if been_to and not (area or place):
-        target = been_to.group(1).strip()
-        return _unknown(f"I have no visit, known place, or photo text matching '{target}' in your history.")
-    if been_to and area:
-        n = sum(1 for v in conn.execute("SELECT * FROM visits WHERE center_lat IS NOT NULL") if _in_scope(v, area, window))
-        if not n:
-            return _unknown(f"No visits{_scope_text(area, window)} in your history.")
-        return {"status": "answered", "answer": f"Yes — {n} visits{_scope_text(area, window)}.",
-                "evidence": {"visits": [], "places": [], "media": []}, "results": []}
+            return _unknown(f"No food visits found{_scope_text(area, window)}.")
+        return _answer(f"Food visits{_scope_text(area, window)} ({len(picked)} found; best-evidenced first):", picked[:8])
 
     # Family D: keyword fallback across extraction text
     words = [w for w in re.findall(r"[a-z]{4,}", q) if w not in STOP]

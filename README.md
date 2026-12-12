@@ -76,17 +76,19 @@ With `SHISA_API_KEY` in the environment, `crumbs-shisa check-models` exercises d
 
 | Model | Role | Parameters | Size (GB) | Precision | License |
 |---|---|---|---|---|---|
-| **Muse Glimmer 30B** | Classifies photos, reads menus & signs, plans Ask lookups | 30B | 19.8 | Q4_K_M GGUF (llama.cpp) | Apache 2.0 |
+| **Muse Glimmer 30B** | Classifies photos, reads menus & signs, plans Ask lookups | 30B | 18.2 with vision projector | Q4_K_M GGUF (llama.cpp) | Apache 2.0 |
 | **DINOv3 ViT-L/16** | Photo embeddings: near-duplicates, similarity | 303M | 1.21 | FP32 | DINOv3 License |
 | SAM 3.1 *(tested)* | Masks for signs, menus, receipts, dishes | 848M | 1.68 | BF16 | SAM License |
 | PE-Core L14 / G14 *(tested)* | Zero-shot photo labels | 0.32B / 1.88B vision | 2.6 / 9.1 | FP32 | Apache 2.0 |
 
-In the local archive, 53,652 photos have classifications and embeddings, with 17,720 selective extractions and 12 reads pending. Crumbs groups 51,518 photos into 6,638 stops and identifies 48 trips. Another 30 photos with local times lack reliable [UTC offsets](docs/pipeline.md#camera-clocks-and-gps) and remain in Calendar. Across 11,315 imported check-ins, 962 stops link to a single compatible venue under the [time and distance rules](docs/foursquare.md#compare-place-guesses). These are inferred matches. Among 562 food stops with a reference, the top-ranked guess agrees with the check-in name and location for 92. The [benchmark](docs/foursquare.md#compare-place-guesses) breaks out shared Foursquare data in the directory.
+In the local archive, 53,652 photos have classifications and embeddings. The 17,736 active readings include four [individually selected photos](docs/pipeline.md#read-selected-photos). All passed [format checks](docs/pipeline.md#check-stored-photo-readings), though 7,941 contain clues alongside an explicit model abstention. Crumbs groups 51,518 photos into 6,638 stops and identifies 48 trips. Another 30 photos with local times lack reliable [UTC offsets](docs/pipeline.md#camera-clocks-and-gps) and remain in Calendar.
+
+Across 11,315 imported check-ins, 962 stops link to a single compatible venue under the [time and distance rules](docs/foursquare.md#compare-place-guesses). These are inferred matches. Among 562 food stops with a reference, the top-ranked guess agrees with the check-in name and location for 92. The [benchmark](docs/foursquare.md#compare-place-guesses) breaks out shared Foursquare data in the directory.
 
 Earlier benchmarks used AMD Strix Halo (128 GB unified memory) and a 4× RTX PRO 6000 box for burst runs.
 
 - **Food routing** on 440 labeled photos with 61 individually verified food positives gave F1 of 0.976 for Glimmer Q4_K_M on Strix Halo and 0.898 for saved Shisa DE 2.1 API predictions. Many negative labels came from model suggestions. The comparison is provisional.
-- Classifying all 9,669 photos of the hackathon corpus took about 12 minutes on the PRO 6000 box. On Strix Halo it runs at 19.4 s per photo.
+- Classifying all 9,669 photos of the hackathon corpus took about 12 minutes on the PRO 6000 box. The [Strix Halo benchmark](MODELS.md) averaged 19.4 s per photo on 440 photos with the additional DFlash draft model (19.8 GB total).
 - DINOv3 took about 50 ms per photo.
 - As a decision model using [AnyJev](https://github.com/nokia-applied-research/AnyJev) restricted reads with no training, Glimmer scored 76.6% on JevBench and 32.60 on the Decision Index 0.3 skill index. These were experimental runs.
 

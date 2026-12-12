@@ -94,6 +94,11 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `820313a`, `04af048` | Restrict read-only Ask fields and stop distances to the selected privacy tier. |
 | `7bc58f0`, `14f383e`, `531958c`, `60eb9cf`, `9e49b33`, `98fc517` | Local multilingual retrieval over dish names and captions with precomputed recurring queries. Separate evaluation of fixed visual searches. Parts of FEAT-MDL-05. |
 | `269cb1b`, `1145f8c`, `8ac88eb`, `c327f39` | Browse repeated visible dish names by local date. Ask about a trip or period and open the supporting photos. Part of FEAT-AGT-04. |
+| `cb5eec6`, `cc25adc`, `0ac8de4`, `4846015`, `3cb7282` | Test full archive recovery and expose batch size, progress and failures in Status and the CLI. Parts of FEAT-UI-03/05. |
+| `74396cb`, `d1285d9`, `51194bc` | Reject incomplete replies and measure Ask context and prefill on Strix Halo. Part of FEAT-AGT-02. |
+| `43d554a`, `68738aa` | Compare calibrated place scores on held-out listings and report active weights. Part of FEAT-REC-02. |
+| `960dc60`, `4945c45`, `513329a`, `05e4b21`, `1c83130` | Validate readings, retain per-photo methods and batches, limit local retries and read selected photos. Part of FEAT-MDL-08. |
+| `656c058`, `fb47356`, `1e142d2` | Show uncertainty and recovered evidence in review, History, Ask and Status. Parts of FEAT-UI-02/05. |
 
 ### Current priorities
 
@@ -101,15 +106,18 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 
 #### 1. Close source gaps
 
-- [ ] Reconnect missing originals and finish the 12 pending reads when the local vision endpoint is available.
+- [x] Finish the 12 pending reads and check saved results against the pre-run backup.
+- [ ] [Reconnect the missing originals](pipeline.md#reconnect-moved-originals). Only 440 of 53,652 originals were reachable at the last check. Analysis copies still support browsing.
 - [ ] Compare the missing check-ins with a personal Swarm download when available.
-- The local archive has 53,652 classified and embedded photos, 17,720 active extractions and 12 pending with the local vision service offline. The original files for most photos are currently unavailable. Analysis copies still support browsing.
+- The local archive has 53,652 classified and embedded photos, 17,736 active extractions and no missing reads for [incremental processing](pipeline.md#check-batch-size-before-sending-photos). Of those readings, four were [selected individually](pipeline.md#read-selected-photos). One invalid earlier record got a new reading while retaining the original.
+- [Format checks](pipeline.md#check-stored-photo-readings) passed for every active reading. The model returned clues alongside an explicit abstention on 7,941 photos. Separately, 9,230 classifications came from partial replies recovered by an older process. Keep these caveats visible when reviewing a match.
 - The last full [Foursquare sync](foursquare.md) returned 11,313 of 11,376 reported check-ins. A second pagination method returned the same IDs. Incremental sync brought the totals to 11,315 of 11,378. Use [the Swarm comparison](foursquare.md#compare-a-personal-swarm-download) to investigate the difference of 63 records when a personal download is available. The cause is unknown.
 
 #### 2. Gather judgments before changing scoring
 
 - [ ] Collect at least 30 usable place judgments with confirmations and rejections.
-- There are 50 open questions (32 directory, 17 check-in, one sign) and zero owner place answers. The owner can [revise decisions](history.md#revise-an-answer-or-a-skip) or start a review from a stop.
+- There are 50 open questions (32 directory, 17 check-in, one sign) and zero owner place answers. The owner can [revise decisions](history.md#revise-an-answer-or-a-skip) or start a review from a stop. Keep the hand-set weights until there are usable answers for [held-out evaluation](history.md#calibrate-place-rankings).
+- Two new sign matches moved stops from unknown to strong candidates. Neither has a check-in link. There are 527 strong candidates, 982 weak candidates and 5,129 unknown stops. The new readings left all 962 inferred check-in links, 50 open questions and 40 itinerary events unchanged.
 - [Visible-name evaluation](model-endpoints.md#score-visible-venue-names) also needs explicit positive and negative labels.
 
 #### 3. Measure venue retrieval
@@ -134,7 +142,7 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 #### 5. Extend reconstruction
 
 - [ ] Compare trip boundaries to recorded transport when flight and rail history overlaps the photos.
-- The current archive has 8,314 moments, 6,638 photo stops, 48 trips and 678 approximate legs. [Meal inference](history.md#possible-meals) suggests a type for 674 of 2,807 food moments.
+- The current archive has 8,314 moments, 6,638 photo stops, 48 trips and 678 approximate legs. [Meal inference](history.md#possible-meals) suggests a type for 675 of 2,807 food moments.
 - [Repeated dishes](history.md#repeated-dish-names) found 264 names on at least two dates in 626 supporting photos. These are model readings, with no implication about taste.
 - Owners can [review home periods](history.md#private-home-periods), [name trips](history.md#trip-names), edit [stop](history.md#stop-boundaries) and [trip boundaries](history.md#trip-boundaries), [correct photo offsets](history.md#photo-offsets) and review each night.
 - Across 41 nonempty [trip windows](foursquare.md#browse-check-ins-during-a-trip), 1,955 check-ins fell within the photo timeline and 676 had a link to a stop in the same trip.
@@ -154,7 +162,7 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 - [ ] Measure new production candidates on Strix Halo before changing routing or weights.
 - [6,178 usable SAM boxes](regions.md) are available. [Crop comparison](regions.md#compare-venue-name-readings) and [captioning](model-endpoints.md#describe-selected-photos) ran on generated Shisa examples. The main store has no captions.
 - [Per-cue evaluation](model-endpoints.md#check-a-single-cue) supports 68 visual questions with independent and prediction-guided samples.
-- Requiring a hosted Shisa sign prediction alongside a [SAM sign box](regions.md#estimate-additional-extraction-reads) reduced extra extraction candidates on the 440 labeled photos from 105 to 60. Only one known missed target lacked an existing extraction.
+- Requiring a hosted Shisa sign prediction alongside a [SAM sign box](regions.md#estimate-additional-extraction-reads) reduced extra extraction candidates on the 440 labeled photos from 105 to 60. The active rule missed two of 71 targets marked for food or one of the five SAM cues. Both now have readings, as do all four additional targets marked for documents.
 - On 38 [repeat visits with competing venues](foursquare.md#compare-repeat-visits), nearest GPS agreed with the reference 29 times and DINOv3 agreed 28 times. A bounded NumPy index preserved the existing scores and outperformed the tested sqlite-vec setup.
 - [Local text retrieval](model-endpoints.md#index-dish-readings-and-captions) indexed 15,945 readings from 5,018 photos. In 97 translation probes with known target readings, 67 targets ranked within 24 nonliteral results. Indexing precomputes 1,392 recurring terms without saving searches.
 - On 440 labeled photos, [eight fixed visual queries](model-endpoints.md#evaluate-visual-search-on-labeled-photos) retrieved 42 of 91 marks within the first 24 results per query. Six of these marks were absent in saved hosted Shisa DE tags and four in local Shisa DE tags. This remains an offline experiment.

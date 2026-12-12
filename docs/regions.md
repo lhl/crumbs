@@ -20,7 +20,7 @@ Each valid box records the mask dimensions, pixel bounds (right and bottom exclu
 
 A box is an inference. The geometry checks cannot establish what the pixels represent. A sign may be unreadable, and a menu need not belong to the place visited. Importing regions leaves normal extraction, ranking and the set of model requests unchanged.
 
-For the original 9,669-photo collection, three overlapping saved batches yielded 6,178 current boxes on 4,327 photos. Of the 3,478 photos with sign, menu or receipt evidence, 1,602 had an active extraction. These counts measure overlap, with no judgment of reading quality or the value of additional calls.
+For the original 9,669-photo collection, three overlapping saved batches yielded 6,178 current boxes on 4,327 photos. Of the 3,478 photos with sign, menu or receipt evidence, 1,606 had an active extraction. These counts measure overlap, with no judgment of reading quality or the value of additional calls.
 
 ## Estimate additional extraction reads
 
@@ -37,16 +37,16 @@ Each prompt counts every scanned photo once. A positive detection without a usab
 - In each threshold row, `added` counts photos outside the active rule and `marked` counts known targets among those additions. `unread` excludes those with an existing active extraction. `unread_marked` is the remaining known target count.
 - `common_sign` compares boxes alone with additionally requiring the sign cue from a classifier. It covers category-labeled photos shared by participating classifiers with a sign scan and an active classification. `sample_sign` restricts this to independent sample labels when available. The numbers exclude the cost of obtaining classifier and segmentation results.
 
-On 9,669 scanned photos, the current rule selected 3,169. Adding every usable sign box would add 1,795 eligible photos, of which 1,794 lacked an active extraction. On the 440 shared labeled photos, the current rule missed two of 71 marked targets and one of those already had an extraction.
+On 9,669 scanned photos, the current rule selected 3,169. Adding every usable sign box would add 1,795 eligible photos, of which 1,791 lacked an active extraction. On the 440 shared labeled photos, the current rule missed two of 71 marked targets. Both now have readings. [Selecting individual photos](pipeline.md#read-selected-photos) changes the remaining work without changing the routing comparison.
 
-| Minimum SAM sign score | Additional photos on the 440 | Also require hosted Shisa DE sign | Also require local Shisa DE sign | Known unread targets retained by all three |
+| Minimum SAM sign score | Additional photos on the 440 | Also require hosted Shisa DE sign | Also require local Shisa DE sign | Known targets retained by all three |
 |---|---:|---:|---:|---:|
-| Any usable box | 105 | 60 | 56 | 1 |
-| 0.7 | 79 | 53 | 52 | 1 |
-| 0.8 | 54 | 41 | 41 | 0 |
+| Any usable box | 105 | 60 | 56 | 2 |
+| 0.7 | 79 | 53 | 52 | 2 |
+| 0.8 | 54 | 41 | 41 | 1 |
 | 0.9 | 18 | 17 | 17 | 0 |
 
-The saved labels have no recorded collection method. A single known unread target gives too little evidence to choose a threshold. These estimates do not measure extraction quality.
+At the lowest threshold, 101, 58 and 54 photos respectively would need new reads. The saved labels have no recorded collection method. Two known targets give too little evidence to choose a threshold. These estimates do not measure extraction quality.
 
 ## Inspect a region
 

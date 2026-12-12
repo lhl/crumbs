@@ -6,6 +6,7 @@ import { drawLodging, drawPlans } from './itinerary.js';
 import { dayCell, drawEvents, legend } from './events.js';
 import { photoBrowser, descriptionMarkup } from './photo-search.js';
 import { tripNameEditor, unmatchedNames } from './trip-names.js';
+import { homeReview } from './home-review.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -130,6 +131,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   }
 
   const showCheckins = checkinBrowser({ tools, content, panel, status, read, push, esc });
+  const showHomes = homeReview();
   const showSearch = photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos });
 
   async function browse(restore) {
@@ -174,6 +176,14 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     input.value = query;
     input.oninput = () => { query = input.value; results(); };
     tools.append(input);
+    if (section === 'trips') {
+      const button = document.createElement('button');
+      button.textContent = 'Review home periods';
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-controls', 'home-periods');
+      button.onclick = showHomes;
+      tools.append(button);
+    }
     results(restore?.tiles);
     if (restore) panel.scrollTop = restore.top;
   }

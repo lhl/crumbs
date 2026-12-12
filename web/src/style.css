@@ -300,12 +300,21 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 
 /* Private archive status is fetched on demand. */
 #btn-status { color: #14523f; border-color: #95bdae; font-weight: 600; }
-#archive { width: min(620px, 96vw); max-height: 90dvh; border: 0; border-radius: 18px; padding: 0; color: #192925; font-size: 14px; }
-#archive::backdrop { background: #10221e77; }
+#archive, #home-periods { width: min(620px, 96vw); max-height: 90dvh; border: 0; border-radius: 18px; padding: 0; color: #192925; font-size: 14px; }
+#archive::backdrop, #home-periods::backdrop { background: #10221e77; }
 .archive-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; position: sticky; top: 0; padding: 16px; background: white; border-bottom: 1px solid #dbe4df; }
 .archive-bar h1 { flex: 1; margin: 0; font-size: 20px; }
-#archive-close { color: white; background: #14523f; border-color: #14523f; }
-#archive-content { padding: 16px 20px; overflow-wrap: anywhere; }
+#archive-close, #home-close { color: white; background: #14523f; border-color: #14523f; }
+#archive-content, #home-content { padding: 16px 20px; overflow-wrap: anywhere; }
+#home-content { line-height: 1.5; }
+#home-content article { padding: 14px 0; border-top: 1px solid #dbe4df; scroll-margin-top: 116px; }
+#home-content h2 { margin: 0; font-size: 17px; }
+#home-content small { display: block; color: #52665d; font-size: 13px; }
+#home-content p { margin: 5px 0 12px; }
+#home-content [role=status] { color: #14523f; }
+.home-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.home-actions button { padding: 7px 12px; }
+.home-actions .primary { color: white; background: #14523f; border-color: #14523f; }
 #archive h2 { font-size: 16px; margin: 20px 0 8px; }
 .archive-overview { display: grid; grid-template-columns: repeat(4, 1fr); padding: 15px 8px; background: #e8f4ed; border-radius: 12px; text-align: center; }
 .archive-overview strong { font-size: 18px; }

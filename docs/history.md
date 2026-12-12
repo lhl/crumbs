@@ -61,6 +61,8 @@ Use `crumbs events` for an aggregate inventory or `crumbs events 2025-03-01` for
 
 ## Private home periods
 
+Open **History → Trips → Review home periods** to see the approximate areas. The app fetches this list only when you open the window and clears it when you close it. **Confirm home** records your answer. **Exclude period** lets you review the effect before rebuilding trips. **Clear answer** returns to the estimate. If the active periods change, closing this window reloads the app.
+
 Crumbs estimates a home baseline from local nights with observations between 22:00 and 06:00. A night counts once, in its most frequently observed grid cell. Each month needs at least four nights near the strongest cell. Adjacent months within 2 km can form one period. A single month needs at least ten nights. A long stay away can look like a move.
 
 The owner-only `GET /v1/home-periods` returns dates, supporting night counts, approximate offline areas and decisions. No home coordinates or individual night records are included. The read-only agent cannot use this endpoint. A period is a baseline for estimating travel, and cannot establish an address.

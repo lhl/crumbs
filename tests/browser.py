@@ -15,6 +15,7 @@ from playwright.sync_api import sync_playwright, expect
 
 from asgi_server import live_api
 from crumbs.images import MAGICK
+from crumbs.timeutil import utc_ms
 from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
@@ -140,6 +141,13 @@ def main(root):
         page.locator("#history-back").click()
         expect(page.locator("#history .ask-card")).to_have_count(1)
         page.locator("[data-section=trips]").click()
+        homes = page.locator("#home-content")
+        assert not any("/v1/home-periods" in u for u in requests)
+        page.get_by_text("Review home periods", exact=True).click()
+        expect(homes).to_contain_text("Rebuild pending stages")
+        expect(homes.locator("button")).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(homes).to_be_empty()
         page.locator(".trip-name summary").click()
         expect(page.locator(".trip-name")).to_contain_text("Old grouping")
         page.get_by_text("Clear saved name", exact=True).click()
@@ -479,6 +487,17 @@ def main(root):
         group.uncheck()
         expect(match).to_have_count(6)
         page.locator("#history-close").click()
+        # Replace the stand-in baseline with synthetic evidence for a real rebuild.
+        conn = db.connect(store)
+        with conn:
+            conn.execute("DELETE FROM home_periods WHERE created_by='synthetic'")
+            batch = conn.execute("INSERT INTO source_imports(kind,scope,source_ref) "
+                                 "VALUES ('wanderings','synthetic','synthetic')").lastrowid
+            for day in range(1, 15):
+                stamp = f"2025-11-{day:02d} 14:00:00"
+                conn.execute("INSERT INTO location_records(source,recorded_at,ts_ms,lat,lon,import_id) "
+                             "VALUES ('wanderings',?,?,35.68,139.76,?)", (stamp, utc_ms(stamp), batch))
+        conn.close()
         page.locator("#btn-status").click()
         rebuild = page.locator(".archive-rebuild")
         expect(rebuild).to_contain_text("No imports")
@@ -487,6 +506,30 @@ def main(root):
         expect(page.locator("#archive-content")).not_to_contain_text("Refresh needed")
         assert fetch.call_count == 2
         rebuild.get_by_text("Reload app with updated history").click()
+        expect(page.locator("#stats")).to_contain_text("Live from the local API")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#btn-history").click()
+        page.locator("[data-section=trips]").click()
+        page.get_by_text("Review home periods", exact=True).click()
+        expect(homes).to_contain_text("14 observed nights")
+        expect(homes).to_contain_text("1 active")
+        expect(homes).not_to_contain_text("139.76")
+        homes.get_by_text("Confirm home", exact=True).click()
+        expect(homes).to_contain_text("Confirmed by you")
+        homes.get_by_text("Exclude period", exact=True).click()
+        expect(homes).to_contain_text("last active period")
+        assert page.evaluate("document.querySelector('#home-periods').scrollWidth <= innerWidth")
+        homes.get_by_text("Cancel", exact=True).click()
+        homes.get_by_text("Exclude period", exact=True).click()
+        homes.get_by_text("Apply and rebuild trips", exact=True).click()
+        expect(homes).to_contain_text("0 active")
+        expect(homes).to_contain_text("Excluded by you")
+        homes.get_by_text("Clear answer", exact=True).click()
+        homes.get_by_text("Apply and rebuild trips", exact=True).click()
+        expect(homes).to_contain_text("Suggested home")
+        expect(homes).to_contain_text("1 active")
+        with page.expect_navigation():
+            page.get_by_text("Close and reload app", exact=True).click()
         expect(page.locator("#stats")).to_contain_text("Live from the local API")
         page.route("**/v1/health", lambda r: r.fulfill(json={
             "status": "ok", "counts": {"media_items": 3}, "remote_roles": ["general", "vision"],

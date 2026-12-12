@@ -152,6 +152,11 @@ In the owner API, `GET /v1/cues?cue=evidence_types.dish&mode=sample` returns the
 
 `crumbs score` reports `cue_checks` separately by question and collection method. The classifier supplies `evidence_types` and optional photo descriptions supply the other questions. An empty list is a negative. A null field counts as abstention, and a missing read is counted separately. Owner uncertainty is excluded from the judged denominator. Coverage counts decisions per judgment. Precision, recall and accuracy cover decisions only. Service numbers and identifiable dishes measure presence, without checking the specific text or dish. Privacy cues cannot establish that a photo is safe to share.
 
+`crumbs compare-models` also reports `cue_checks` from saved reads, including photos with only a cue judgment. Each cue and collection method gets its own comparison. For each run, `all` uses every answer in that group and `common` uses photos read by every participating run. Counts include uncertain answers, which are then excluded from the scored judgments. The category comparison still requires category labels.
+
+- Classifier comparisons keep production, comparator and file runs distinct. Historical files participate only on the eight shared fields. A file row with `evidence_types` and a complete `evidence_probs` object covering all twelve options supports the other fields and probability scoring. These are independent probabilities, each between zero and one.
+- Description comparisons keep model, checkpoint and prompt version separate. Missing reads lower coverage. Null fields count as abstentions even on a photo in the common set.
+
 ### Estimate extraction workload
 
 The `routing` part of `crumbs compare-models` simulates the same eligibility rule as `crumbs extract`. It counts photos eligible before checking the extraction cache. The comparison uses photos with an active decision and evidence decisions from every participating run. `sample_routing` restricts the comparison to independent sample labels when present.

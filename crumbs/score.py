@@ -248,7 +248,14 @@ def _file_evidence(row):
         return None
     if not isinstance(selected, list) or not all(isinstance(t, str) and t in owner_labels.EVIDENCE for t in selected):
         raise ValueError
-    return {"evidence_types": sorted(set(selected))}
+    result: dict = {"evidence_types": sorted(set(selected))}
+    if "evidence_types" in data and "evidence_probs" in data:
+        probs = data["evidence_probs"]
+        if (not isinstance(probs, dict) or set(probs) != set(owner_labels.EVIDENCE)
+                or any(type(p) not in (int, float) or not 0 <= p <= 1 for p in probs.values())):
+            raise ValueError
+        result["evidence_probs"] = probs
+    return result
 
 
 def _from_file(path, by_hash):
@@ -300,15 +307,21 @@ def compare_models(conn, files=()):
 
 
 def _compare_models(conn, files):
+    from . import cues as cue_checks
+
     annotations = latest_labels(conn)
     truth = {m: v["category"][0] for m, v in annotations.items() if "category" in v}
+    groups = cue_checks.judgments(conn)
+    cue_ids = {m for cue, methods in groups.items() if cue.startswith("evidence_types.")
+               for group in methods.values() for m in group}
+    requested = json.dumps(sorted(set(truth) | cue_ids))
     models = defaultdict(dict)
     scores = defaultdict(dict)
     evidence = defaultdict(dict)
     for mid, model, checkpoint, role, raw in conn.execute(
             """SELECT media_id,model,checkpoint,role,labels_json
                FROM classifications WHERE media_id IN
-               (SELECT media_id FROM labels WHERE source='user' AND field='category') ORDER BY id"""):
+               (SELECT value FROM json_each(?)) ORDER BY id""", (requested,)):
         # Keep production and comparator passes distinct even for the same checkpoint.
         data = json.loads(raw)
         if label := data.get("category"):
@@ -330,7 +343,7 @@ def _compare_models(conn, files):
                 if any(r["evidence_types"] or "evidence_types_raw" in r or r.get("evidence_probs") for r in rows.values())}
     if files:
         by_hash = dict(conn.execute("SELECT content_hash,id FROM media_items WHERE id IN "
-                                    "(SELECT media_id FROM labels WHERE source='user' AND field='category')"))
+                                    "(SELECT value FROM json_each(?))", (requested,)))
         for spec in files:
             name, _, path = spec.partition("=")
             if not name or not path or (name, None, "file") in models:
@@ -339,6 +352,11 @@ def _compare_models(conn, files):
             models[key], scores[key], cues = _from_file(path, by_hash)
             if cues:
                 evidence[key] = cues
+    # A cue-only run cannot shrink the comparison set for category labels.
+    cue_metrics = cue_checks.compare(conn, groups, evidence, SHARED_EVIDENCE)
+    models = {k: rows for k, rows in models.items() if not truth.keys().isdisjoint(rows)}
+    scores = {k: rows for k, rows in scores.items() if not truth.keys().isdisjoint(rows)}
+    evidence = {k: rows for k, rows in evidence.items() if not truth.keys().isdisjoint(rows)}
     common = set(truth).intersection(*models.values()) if models else set()
     shared = {m: truth[m] for m in common}
     methods = _methods(conn)
@@ -365,7 +383,7 @@ def _compare_models(conn, files):
         run = {"model": name, "checkpoint": checkpoint, "role": role,
                "all": stats(truth, output), "common": stats(shared, output),
                **({"sample": stats(sample, output)} if sample else {})}
-        if values := scores[key]:
+        if values := scores.get(key):
             run["food_probability"] = {"all": probabilities.food_scores(truth, values),
                                        "common": probabilities.food_scores(shared_scores, values),
                                        **({"sample": probabilities.food_scores(sample, values)} if sample else {})}
@@ -377,6 +395,7 @@ def _compare_models(conn, files):
                 run["sample_routing"] = _routing(sample_reviews, active, output, evidence[key])
         runs.append(run)
     return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
+            "cue_checks": cue_metrics,
             "evidence_fields": list(SHARED_EVIDENCE), "common_evidence_photos": len(reviewed),
             "common": len(common), "common_food": sum(t == "food" for t in shared.values()),
             "sample": len(sample), "sample_food": sum(t == "food" for t in sample.values()), "runs": runs}

@@ -1,5 +1,7 @@
 """Independent binary cue judgments over synthetic photographs."""
 import json
+from pathlib import Path
+import tempfile
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -135,3 +137,76 @@ class CueTests(TestCase):
                               ("transport.train", True), ("subjects.food", False), ("meal_cue.dinner", None)):
             self.assertIn(key, cues.OPTIONS)
             self.assertIs(cues._value(TRAIN, key), expected)
+
+    def test_compare_saved_classifiers_with_cue_only_answers(self):
+        c = self.c
+        with c:
+            for mid in (1, 2, 3):
+                data = {"category": "trip", "evidence_types": ["dish", "people"] if mid == 1 else [],
+                        "evidence_probs": {"dish": 0.9 if mid == 1 else 0.1}}
+                c.execute("UPDATE classifications SET labels_json=? WHERE media_id=?", (json.dumps(data), mid))
+            empty = {"category": "food", "evidence_types": []}
+            c.execute("""INSERT INTO classifications(media_id,model,checkpoint,role,labels_json)
+                         VALUES (1,'placeholder','v1','comparator',?)""", (json.dumps(empty),))
+        for v in ["yes", "no", "unsure"]:
+            submit(c, cues.form(c, DISH, "sample"), v)
+        submit(c, cues.form(c, "evidence_types.people", "sample"), "yes")
+        with tempfile.TemporaryDirectory() as root:
+            saved = Path(root) / "predictions.jsonl"
+            saved.write_text(json.dumps({"file": "hash1.jpg", "category": "food", "evidence": []}))
+            report = score.compare_models(c, [f"legacy={saved}"])
+            self.assertEqual((report["labeled"], report["runs"]), (0, []))
+            dish = report["cue_checks"][DISH]["sample"]
+            self.assertEqual((dish["answers"], dish["common_answers"]), (3, 1))
+            current, legacy = dish["runs"]
+            self.assertEqual(current["common"]["tp"], 1)
+            self.assertEqual(current["all"]["probability"]["brier"], 0.01)
+            self.assertEqual((legacy["common"]["fn"], legacy["all"]["missing"]), (1, 1))
+            self.assertEqual(legacy["all"]["unsure"], 1)
+            people = report["cue_checks"]["evidence_types.people"]["sample"]["runs"]
+            self.assertEqual(len(people), 1)
+            self.assertEqual(people[0]["common"]["tp"], 1)
+            self.assertNotIn("hash1", json.dumps(report))
+            labels.save(c, 2, {"category": "trip", "revision": 0})
+            report = score.compare_models(c, [f"legacy={saved}"])
+            self.assertEqual(len(report["runs"]), 1)
+            self.assertEqual((report["common"], report["common_evidence_photos"]), (1, 1))
+            self.assertEqual(report["cue_checks"][DISH]["sample"], dish)
+
+    def test_numeric_file_proves_support_for_later_questions(self):
+        c = self.c
+        key = "evidence_types.nature"
+        submit(c, cues.form(c, key, "sample"), "no")
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "numeric.jsonl"
+            row = {"file": "hash1.jpg", "category": "other", "evidence_types": [],
+                   "evidence_probs": dict.fromkeys(labels.EVIDENCE, .25)}
+            path.write_text(json.dumps(row))
+            run, = score.compare_models(c, [f"new={path}"])["cue_checks"][key]["sample"]["runs"]
+            self.assertEqual(run["common"]["probability"]["brier"], .0625)
+            for malformed in [True, 2, -1, float("nan"), "unknown"]:
+                row["evidence_probs"]["nature"] = malformed
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "^Invalid comparison row on line 1$"):
+                    score.compare_models(c, [f"new={path}"])
+            row["evidence_probs"].pop("nature")
+            path.write_text(json.dumps(row))
+            with self.assertRaises(ValueError):
+                score.compare_models(c, [f"new={path}"])
+
+    def test_compare_description_versions_without_disclosing_text(self):
+        c = self.c
+        with c:
+            run = c.execute("INSERT INTO runs(stage,created_by) VALUES ('describe','test')").lastrowid
+            for version, mid, mode in [("v1", 1, None), ("v1", 2, []), ("v2", 1, ["train"])]:
+                record = dict(TRAIN, transport=mode)
+                c.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
+                             VALUES (?,'vision','test',?,?,?)""", (mid, version, json.dumps(record), run))
+        for v in ["yes", "no"]:
+            submit(c, cues.form(c, "transport.train", "sample"), v)
+        result = score.compare_models(c)["cue_checks"]["transport.train"]["sample"]
+        self.assertEqual((result["answers"], result["common_answers"]), (2, 1))
+        old, new = result["runs"]
+        self.assertEqual((old["created_by"], old["common"]["abstained"], old["all"]["tn"]), ("v1", 1, 1))
+        self.assertEqual((new["created_by"], new["common"]["tp"], new["all"]["missing"]), ("v2", 1, 1))
+        self.assertNotIn(TRAIN["service_number"], json.dumps(result))

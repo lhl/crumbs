@@ -182,13 +182,54 @@ def _stats(cue, truth, readings):
             **({"probability": probabilities.binary(scores, judged)} if scores else {})}
 
 
-def report(conn):
+def judgments(conn):
     groups = defaultdict(lambda: defaultdict(dict))
     for mid, cue, _, verdict, method in _latest(conn):
         if cue in OPTIONS and method in MODES and verdict in VERDICTS:
             groups[cue][method][mid] = verdict
+    return groups
+
+
+def report(conn):
     result = {}
-    for cue, methods in sorted(groups.items()):
+    for cue, methods in sorted(judgments(conn).items()):
         readings = dict(_readings(conn, cue, {m for group in methods.values() for m in group}))
         result[cue] = {mode: _stats(cue, truth, readings) for mode, truth in methods.items()}
+    return result
+
+
+def compare(conn, groups, classifiers, shared_fields):
+    """Only compare runs that asked this question on the same reviewed photos."""
+    descriptions_by_run = defaultdict(dict)
+    ids = {mid for cue, methods in groups.items() if not cue.startswith("evidence_types.")
+           for group in methods.values() for mid in group}
+    if ids:
+        for mid, model, checkpoint, version, raw in conn.execute(
+                """SELECT media_id,model,checkpoint,created_by,data_json FROM photo_descriptions
+                   WHERE media_id IN (SELECT value FROM json_each(?)) ORDER BY id""", (json.dumps(list(ids)),)):
+            descriptions_by_run[model, checkpoint, version][mid] = json.loads(raw)
+    result = {}
+    for cue, methods in sorted(groups.items()):
+        field, _, option = cue.partition(".")
+        if field == "evidence_types":
+            # Legacy JSONL exports don't establish support for the newer options.
+            candidates = {}
+            for (name, checkpoint, role), rows in classifiers.items():
+                if role == "file" and option not in shared_fields:
+                    rows = {m: r for m, r in rows.items() if option in r.get("evidence_probs", {})}
+                candidates[name, checkpoint, role, None] = rows
+        else:
+            candidates = {(name, checkpoint, "description", version): rows
+                          for (name, checkpoint, version), rows in descriptions_by_run.items()}
+        result[cue] = {}
+        for method, truth in methods.items():
+            eligible = {key: rows for key, rows in candidates.items() if not truth.keys().isdisjoint(rows)}
+            shared = set(truth).intersection(*eligible.values()) if eligible else set()
+            common = {m: truth[m] for m in shared}
+            runs = []
+            for (name, checkpoint, role, version), rows in eligible.items():
+                runs.append({"model": name, "checkpoint": checkpoint, "role": role,
+                             **({"created_by": version} if version else {}),
+                             "all": _stats(cue, truth, rows), "common": _stats(cue, common, rows)})
+            result[cue][method] = {"answers": len(truth), "common_answers": len(shared), "runs": runs}
     return result

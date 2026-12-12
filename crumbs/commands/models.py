@@ -29,7 +29,9 @@ def register(add):
     crops.add_argument("--synthetic", action="store_true", help="use only generated images without opening a store")
     models = add("compare-models", compare_models, "compare stored decisions on shared owner labels, offline")
     regions = add("evaluate-regions", evaluate_regions, "estimate extra extraction reads from saved boxes, offline")
-    for report in (models, regions):
+    images = add("evaluate-image-search", evaluate_images, "test fixed visual queries on labeled photos, offline")
+    images.add_argument("directory", help="trusted local CLIP ViT-L/14 checkpoint (224 px, safetensors)")
+    for report in (models, regions, images):
         report.add_argument("files", nargs="*", metavar="NAME=FILE", help="optional saved classification JSONL")
 
 
@@ -89,6 +91,12 @@ def evaluate_regions(conn, args):
     from ..region_eval import evaluate
 
     print(json.dumps(evaluate(conn, args.files), indent=2, ensure_ascii=False))
+
+
+def evaluate_images(conn, args):
+    from ..image_eval import evaluate
+
+    print(json.dumps(evaluate(conn, args.directory, args.files), indent=2))
 
 
 def score(conn, args):

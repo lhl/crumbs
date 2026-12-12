@@ -195,6 +195,20 @@ The owner label API uses `visible_name` with a string for the transcription, an 
 
 [Compare crops](regions.md#compare-venue-name-readings) to score the same vision model on three views of each image. Use `crumbs-shisa compare-crops --synthetic` for generated scenes only.
 
+## Evaluate visual search on labeled photos
+
+`crumbs evaluate-image-search` tests [OpenAI CLIP ViT-L/14](https://huggingface.co/openai/clip-vit-large-patch14) on the CPU. This research command uses eight fixed English prompts and the same visual cues as the [saved decision comparison](#score-visible-evidence). It reads analysis images for photos with an owner category label. It saves no vectors and makes no changes to photo search or model routing.
+
+Install the `models` extra with a compatible CPU PyTorch build and Transformers 5. Supply a trusted local snapshot with `config.json`, `model.safetensors` and the tokenizer files including `tokenizer.json`. It uses the [224-pixel preprocessing defaults](https://huggingface.co/openai/clip-vit-large-patch14/blob/main/preprocessor_config.json). Optional `NAME=FILE` arguments read the same saved classification files as `compare-models`. They make no API calls.
+
+```sh
+OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 crumbs evaluate-image-search models/clip
+```
+
+For each prompt, the command ranks all labeled photos by cosine similarity, breaking ties by content hash. `top1`, `top5` and `top24` count explicitly marked matches in that many results. A photo marked for two questions can contribute to both. The report also shows how many of the top 24 matches per prompt were missing from each classifier's tags. These comparisons only count photos for which the classifier supplied an evidence decision. A partial label supplies no negative evidence.
+
+On 440 labeled photos with 91 marks, CLIP recovered 42 marks across eight lists of 24 results. This included 20 of 41 dish marks, six of seven storefronts and one of 13 interiors. There were no marked landmarks. The results included 26 marks missed by the active Glimmer tags, six missed by saved hosted Shisa DE tags and four missed by local Shisa DE tags. Taggers can select any number of photos. These counts measure overlap on this sample and cannot establish precision. The Strix Halo CPU run took 68 seconds including startup, with a peak resident size of 2.8 GiB.
+
 ## Evaluate cross-language retrieval
 
 `crumbs evaluate-text` compares text embeddings against known target phrases in English, Japanese, Chinese and Korean. It runs on CPU with local files. It uses no photo pixels or hosted services, including under the Shisa profile. No weights ship with Crumbs.

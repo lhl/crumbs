@@ -9,6 +9,8 @@ _ROUTE = re.compile(r"(?:#?([A-Z0-9]{2,3}\s?\d{1,5}[A-Z]?)\b\s*)?"
                     r"(?:(?:FROM\s+)?([A-Z]{3})\b\s*)?(?:(?:TO\s+|[-→]\s*)([A-Z]{3}))?")
 _STAY = re.compile(r"\b(?:stay(?:s|ed)?|lodgings?|overnights?)\b", re.I)
 _HOTEL = re.compile(r"\b(?:my|our|which|what)\s+(?:hotel|hostel|inn)s?\b", re.I)
+_ON_TRIP = re.compile(r"\b(?:on|during|for)\s+(?:(?:my|our|the)\s+)?"
+                      r"(?:(first|last|earliest|latest|oldest|most recent)\s+)?trip\b", re.I)
 
 
 def intent(question):
@@ -31,11 +33,39 @@ def answer(conn, question):
     if kind == "checkin":
         result = checkins.answer(conn, question)
         return (result, "Local Foursquare lookup") if result else None
-    if kind == "flight":
-        return _flights(conn, question[:match.start()], question[match.end():]), "Local flight records"
+    prefix, tail = question[:match.start()], question[match.end():]
     if kind == "trip":
-        return trip_questions.answer(conn, question[:match.start()], question[match.end():]), "Local trip history"
-    return _stays(conn, question[:match.start()], question[match.end():]), "Local overnight lookup"
+        return trip_questions.answer(conn, prefix, tail), "Local trip history"
+    lookup, reason = (_flights, "Local flight records") if kind == "flight" else (_stays, "Local overnight lookup")
+    if not trip_questions.INTENT.search(question):
+        return lookup(conn, prefix, tail), reason
+    # A regroup between finding the trip and reading its records could reuse its ID.
+    conn.execute("SAVEPOINT trip_records")
+    try:
+        scope = _ON_TRIP.search(tail)
+        if scope:
+            selector = tail[scope.end():]
+            tail = tail[:scope.start()]
+        elif (scope := _ON_TRIP.search(prefix)) and "," in prefix[scope.end():]:
+            selector, prefix = prefix[scope.end():].split(",", 1)
+        else:
+            return {"status": "unknown", "results": [], "evidence": {"visits": [], "places": [], "media": []},
+                    "answer": "End the question with “on my last trip” or a trip number such as “on trip #5”."}, reason
+        selected = trip_questions.answer(conn, scope[1] or "", selector)
+        if not selected["trips"]:
+            return selected, reason
+        if len(selected["trips"]) != 1:
+            selected["status"] = "unknown"
+            selected["answer"] = "Several trips match. Choose one by number, such as “on trip #5”.\n" + selected["answer"]
+            return selected, reason
+        trip, = selected["trips"]
+        result = lookup(conn, prefix, tail, trip_id=trip["id"])
+        result["evidence"]["trips"] = [trip["id"]]
+        label = "Flight overlap in time" if kind == "flight" else "Nights linked to trip"
+        result["answer"] = f"{label} #{trip['id']} · {trip['name']} · " + result["answer"]
+        return result, reason
+    finally:
+        conn.execute("RELEASE trip_records")
 
 
 def _departure(event):
@@ -48,7 +78,7 @@ def _departure(event):
     return event["starts_at"][:10], "recorded date"
 
 
-def _flights(conn, prefix, tail):
+def _flights(conn, prefix, tail, *, trip_id=None):
     """Keep source records separate. A plan, actual clock or diversion cannot prove boarding."""
     from .ask import calendar_window
 
@@ -71,9 +101,10 @@ def _flights(conn, prefix, tail):
         return {**out, "answer": "Try a flight number, three-letter airport codes or a departure date, "
                 "such as “flights from JFK to LHR in June 2025”."}
     service, origin, destination = route.groups()
+    trip = conn.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone() if trip_id is not None else None
     rows = []
     for event in itinerary.events(conn):
-        if event["kind"] != "flight":
+        if event["kind"] != "flight" or (trip_id is not None and not itinerary.overlaps(event, trip)):
             continue
         if service and service.replace(" ", "") != event["flight_number"]:
             continue
@@ -121,7 +152,7 @@ def _item(n):
             "name": name, "summary": " · ".join(parts)}
 
 
-def _stays(conn, prefix, tail):
+def _stays(conn, prefix, tail, *, trip_id=None):
     evidence = {"visits": [], "places": [], "media": [], "nights": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "lodging": []}
     date = re.search(r"(?:^|\s)(?:on\s+|in\s+)?(\d{4}-\d{2}(?:-\d{2})?)[.?!\s]*$", tail, re.I)
@@ -132,7 +163,7 @@ def _stays(conn, prefix, tail):
     when = date[1] if date else "-".join(params[k] for k in ("year", "month") if k in params)
     name = names.normalize(params.get("q", ""))
     try:
-        report = lodging.evidence(conn, area=params.get("area"))
+        report = lodging.evidence(conn, trip_id, area=params.get("area"))
     except areas.AmbiguousArea as err:
         return {**out, "answer": str(err)}
     if not report["has_home"]:

@@ -3,9 +3,10 @@ import json
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crumbs import agent, ask, history, segments, trip_names
+from crumbs import agent, ask, history, itinerary, lodging, segments, trip_names
 from test_checkins import fixture
 from test_history import add_trip
+from test_itinerary import calendar, event
 from test_lodging import add_night
 
 
@@ -74,3 +75,33 @@ class TripQuestions(TestCase):
             result = ask.ask(self.c, "My first trip")
             self.assertEqual(result["evidence"]["trips"], [5])
             self.assertIn("First 1 of 2 recorded days", result["answer"])
+
+    def test_overnight_and_flight_queries_respect_trip_membership(self):
+        itinerary.import_bytes(self.c, calendar(
+            event("during", "ZZ012 JFK to LHR", ":20251124T060000Z", ":20251124T160000Z"),
+            event("earlier", "ZZ010 HND to ITM")).encode(), tripit=True)
+        with self.c:
+            self.c.execute("INSERT INTO trips(id,name,started_at,ended_at,created_by) VALUES "
+                           "(9,'Later','2026-01-20 12:00:00','2026-01-20 13:00:00','synthetic')")
+            self.c.execute("INSERT INTO trip_visits VALUES (9,3)")
+        for query in ("Where did I stay on my first trip?", "My stays on trip #5", "My hotel during my trip to Kyoto",
+                      "On my trip called Tea trail, where did I stay?"):
+            with self.subTest(query=query):
+                answer = agent.run_agent(self.c, query, chat=Mock(side_effect=AssertionError("no remote model")))
+                self.assertEqual(answer["evidence"]["trips"], [5])
+                self.assertEqual(answer["lodging"][0]["night"], "2025-11-24")
+                self.assertEqual(answer["status"], "unknown")
+        key = answer["lodging"][0]["key"]
+        saved = lodging.review(self.c, key, 0, "stay", "Tea Loft")
+        self.assertEqual(ask.ask(self.c, "Where did I stay on trip #5?")["status"], "answered")
+        self.assertFalse(ask.ask(self.c, "Where did I stay on my last trip?")["lodging"])
+        lodging.review(self.c, key, saved["revision"], "dismiss")
+        self.assertFalse(ask.ask(self.c, "My stays on trip #5")["lodging"])
+        ambiguous = ask.ask(self.c, "Where did I stay on my trip?")
+        self.assertEqual(len(ambiguous["trips"]), 2)
+        self.assertNotIn("lodging", ambiguous)
+        self.assertNotIn("lodging", ask.ask(self.c, "Where did I stay on trip #7?"))
+        flights = ask.ask(self.c, "Flights from JFK on my trip called Tea trail")
+        self.assertEqual([e["flight_number"] for e in flights["flights"]], ["ZZ012"])
+        self.assertIn("overlap in time", flights["answer"])
+        self.assertFalse(ask.ask(self.c, "Flights on my latest trip")["flights"])

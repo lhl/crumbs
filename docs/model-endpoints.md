@@ -80,12 +80,14 @@ One local Glimmer Q4_K_M run on the Radeon 8060S with llama.cpp b13171 and a 16,
 
 | Generated planner request | Input tokens | Prefill time | Tokens left |
 | --- | ---: | ---: | ---: |
-| Question and tools | 2,502 | 11.3 s | 13,882 |
-| Six moments | 3,318 | 13.1 s | 13,066 |
-| 18 moments | 4,398 | 17.0 s | 11,986 |
-| Four days of 18 moments | 9,846 | 40.0 s | 6,538 |
+| Question and tools | 2,529 | 10.3 s | 13,855 |
+| Six moments | 3,345 | 13.0 s | 13,039 |
+| 18 moments | 4,425 | 17.2 s | 11,959 |
+| Four days of 18 moments | 9,873 | 39.1 s | 6,511 |
 
-The 18-moment case plus the full answer budget exceeds an 8,192-token window. Use the tested 16,384-token setting for more room. Real text lengths and the number of earlier tool calls vary. During startup the system-wide AMDGPU `mem_info_gtt_used` counter rose by about 17.7 GiB on a shared machine. This is an approximate change in GPU memory use, excluding other host memory requirements.
+The 18-moment case plus the full answer budget exceeds an 8,192-token window. To check actual day lengths, we also counted the tokens for a generated question, one generated search hit and one real day timeline at a time on the local server. Across 1,117 nonempty days, the inputs ranged from 2,838 to 4,344 tokens. Three exceeded 8,192 with the answer budget included. The busiest day had 14 eligible moments, within the current limit of 18.
+
+Use the tested 16,384-token setting for more room. Real text lengths and the number of earlier tool calls vary. During startup the system-wide AMDGPU `mem_info_gtt_used` counter rose by about 17.7 GiB on a shared machine. This is an approximate change in GPU memory use, excluding other host memory requirements.
 
 ## Check document reading
 

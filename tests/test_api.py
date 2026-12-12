@@ -270,7 +270,7 @@ class ApiTests(unittest.TestCase):
             self.assertIn("items", get("/v1/photos", "synthetic-owner"))
             self.assertEqual(get("/v1/documents", "synthetic-owner")["items"], [])
             for path in ("/v1/documents", "/v1/photos", "/v1/checkins", "/v1/plans/tripit/1/checkins",
-                         "/v1/photos?scope=related&q=tea",
+                         "/v1/photos?scope=related&q=tea", "/v1/photos?scope=recurring",
                          "/v1/checkins?view=stops", "/v1/ask?q=check-in+stops+with+GPS+support&agent=1",
                          "/v1/events", "/v1/review/inbox",
                          "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
@@ -289,6 +289,9 @@ class ApiTests(unittest.TestCase):
                                ("/v1/photos?scope=related&q=tea", 409), ("/v1/photos?scope=related", 400),
                                ("/v1/photos?scope=related&q=tea&grouped=1", 400),
                                ("/v1/photos?scope=related&q=tea&offset=24", 400),
+                               ("/v1/photos?scope=recurring&grouped=1", 400),
+                               ("/v1/photos?scope=recurring&dish=invalid", 400),
+                               ("/v1/photos?scope=recurring&dish=" + "a"*64, 404),
                                ("/v1/documents?offset=-1", 400), ("/v1/documents?offset=1&offset=2", 400),
                                ("/v1/documents?total=1", 400),
                                ("/v1/photos?grouped=1&grouped=0", 400), ("/v1/photos?grouped=2", 400),

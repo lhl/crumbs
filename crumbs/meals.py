@@ -25,6 +25,18 @@ _SNACK = re.compile(
 _GENERIC = {"unknown", "dish", "food", "meal", "drink", "dessert", "unidentified", "other"}
 
 
+def visible_dishes(labels, data):
+    """Filter a food photo's readings for meals and repeated visual evidence."""
+    kinds = set(labels.get("evidence_types") or [])
+    if (data.get("cannot_determine") or (kinds and "dish" not in kinds)
+            or kinds.intersection({"document", "receipt", "menu"})):
+        return []
+    return [d["name"].strip() for d in data.get("dish_candidates") or []
+            if ask.dish_basis(d) == "seen" and (d.get("name") or "").strip()
+            and (normalized := names.normalize(d["name"])) not in _GENERIC
+            and any(ch.isalpha() for ch in normalized)]
+
+
 def food_photos(conn, ex, visit_id=None):
     """Map food photo IDs to their time and eligible visible names. Keep excluded photos in counts."""
     where = "AND vm.visit_id=?" if visit_id is not None else ""
@@ -36,16 +48,7 @@ def food_photos(conn, ex, visit_id=None):
         (visit_id,) if visit_id is not None else ())
     food = {}
     for mid, local, labels in rows:
-        data = ex.get(mid) or {}
-        kinds = set(json.loads(labels).get("evidence_types") or [])
-        visible = []
-        if (not data.get("cannot_determine") and (not kinds or "dish" in kinds)
-                and not kinds.intersection({"document", "receipt", "menu"})):
-            visible = [d["name"].strip() for d in data.get("dish_candidates") or []
-                       if ask.dish_basis(d) == "seen" and (d.get("name") or "").strip()
-                       and (normalized := names.normalize(d["name"])) not in _GENERIC
-                       and any(ch.isalpha() for ch in normalized)]
-        food[mid] = local, visible
+        food[mid] = local, visible_dishes(json.loads(labels), ex.get(mid) or {})
     return food
 
 

@@ -19,6 +19,8 @@ def register(add):
     add("lodging", lodging, "summarize plans, overnight evidence and owner answers")
     meal = add("meals", meals, "show tentative meal counts or the evidence on one local day")
     meal.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
+    dishes = add("recurring-dishes", recurring_dishes, "list visible dish readings on two or more local dates")
+    dishes.add_argument("query", nargs="?", default="", help="words in the dish name")
     docs = add("documents", documents, "inspect stored document readings offline")
     docs.add_argument("photo", metavar="ID", type=int, nargs="?", help="show private fields for one photo")
     related = add("related-photos", related_photos, "find related dish readings and captions without literal matches")
@@ -38,6 +40,12 @@ def register(add):
         search.add_argument("--sector", choices=get_args(Sector), help="limit results to a place sector")
     geo = add("export-spike", export_spike, "export private map GeoJSON for offline analysis")
     geo.add_argument("--out", default="-")
+
+
+def recurring_dishes(conn, args):
+    from ..recurring import report
+
+    print(json.dumps(report(conn, args.query), indent=2, ensure_ascii=False))
 
 
 def related_photos(conn, args):

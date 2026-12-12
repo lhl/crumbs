@@ -54,6 +54,14 @@ Under **Recent answers**, expand **Review again** and choose **Reopen question**
 
 With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. Its accuracy is measured on those same answers. To use the fit, run `crumbs calibrate --apply` and then `crumbs reconcile`. To return to hand-set weights, run `crumbs calibrate --reset` and then `crumbs reconcile`. Neither option changes owner answers.
 
+## Repeated dish names
+
+`crumbs recurring-dishes` lists dish readings that appear in grouped food photos on two or more local dates. Give it a phrase such as `crumbs recurring-dishes 'tea cake'` to match words in the name. The count of dates comes first, with the newest supporting photo breaking ties. Ten photos on the same day contribute one date.
+
+The [meal evidence rules](#possible-meals) apply to each photo. A reading can qualify at any hour. The grouping ignores case, character width and extra whitespace but preserves spelling and punctuation differences. It does not combine translations or establish what anyone ate, ordered or liked.
+
+The owner API accepts `/v1/photos?scope=recurring` with optional `q` and `offset`. Each of up to 24 results includes a representative photo and a `dish` summary. Add `dish=ID` using the summary's `id` to page through matching photos from newest to oldest. The detail response shows the reading from each photo. The archive must still contain supporting evidence on two dates for that selection.
+
 ## Possible meals
 
 Open **See evidence** on a stop to look for a meal suggestion above its photos. `crumbs meals` counts tentative types and unknowns. `crumbs meals 2025-03-01` lists the suggestions, supporting photo IDs, local times and visible dish readings on one day.

@@ -1,12 +1,14 @@
 """Owner photo search over current evidence, including untimed photos."""
 import json
+import re
 import threading
 import unicodedata
 
 from . import bursts, descriptions, embed, text_encoder, videos
 
 PAGE = 24
-SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated", "adjusted"}
+SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated",
+          "adjusted", "recurring"}
 SELECT = """
     SELECT m.id AS media_id,m.captured_local,m.captured_precision AS precision,
            m.captured_at_source AS time_source,
@@ -197,6 +199,37 @@ class PhotoSearch:
         self.bursts = []
         self.related_lock = threading.Lock()
         self.encoder = self.catalog = self.catalog_version = None
+        self.dish_version = None
+        self.dishes = []
+
+    def _recurring(self, conn, key, version, q, dish, offset):
+        from . import recurring
+
+        if self.dish_version != version:
+            self.dishes = recurring.collect(conn)
+            self.dish_version = version
+        matches = recurring.matching(self.dishes, q)
+        selected = None
+        if dish:
+            choice = next((d for d in matches if d.summary()["id"] == dish), None)
+            if choice is None:
+                raise LookupError("Dish no longer in this selection")
+            selected = choice.summary()
+            total = len(choice.readings)
+            hits = [(selected, r) for r in choice.readings[offset:offset + PAGE]]
+        else:
+            total = len(matches)
+            hits = [(d.summary(), d.readings[0]) for d in matches[offset:offset + PAGE]]
+        ids = [r.media_id for _, r in hits]
+        items = list(_page(conn, key, [], ids, {}))
+        for photo, (summary, reading) in zip(items, hits, strict=True):
+            photo["dish"] = summary
+            photo["caption"] = None
+            photo["snippets"] = [{"field": "visible dish", "value": reading.value}] if selected else []
+        return {"items": items, "total": total, "matched": total, "selected_dish": selected,
+                "related_available": _related_available(conn), "offset": offset,
+                "previous": max(0, offset - PAGE) if offset else None,
+                "next": offset + PAGE if offset + PAGE < total else None}
 
     def _related(self, conn, q):
         from . import text_index
@@ -242,12 +275,17 @@ class PhotoSearch:
         return self.bursts
 
     def read(self, conn, params):
-        if any(k not in ("q", "scope", "offset", "grouped") or len(values) != 1 for k, values in params.items()):
+        if any(k not in ("q", "scope", "offset", "grouped", "dish") or len(values) != 1 for k, values in params.items()):
             raise ValueError("Invalid photo filters")
         q = params.get("q", [""])[0]
         scope = params.get("scope", ["all"])[0]
         grouped = params.get("grouped", ["0"])[0]
         offset = int(params.get("offset", [0])[0])
+        dish = params.get("dish", [None])[0]
+        if dish is not None and (scope != "recurring" or not re.fullmatch("[0-9a-f]{64}", dish)):
+            raise ValueError("Invalid recurring dish selection")
+        if scope == "recurring" and grouped != "0":
+            raise ValueError("Use recurring dishes without burst grouping")
         if scope == "related":
             if not q.strip() or max(len(q), len(folded(q))) > 160 or grouped != "0" or offset != 0:
                 raise ValueError("Enter a short phrase without grouping or pagination")
@@ -266,6 +304,8 @@ class PhotoSearch:
                 selectors = tuple(conn.execute("""SELECT sql FROM sqlite_temp_master
                     WHERE name IN ('current_classification','current_extraction') ORDER BY name"""))
                 version = (conn, key, revisions, selectors)
+                if scope == "recurring":
+                    return self._recurring(conn, key, version, q, dish, offset)
                 if self.version != version:
                     self.index = list(_index(conn, key))
                     self.version = version

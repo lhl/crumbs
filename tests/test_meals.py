@@ -2,7 +2,7 @@
 import json
 from unittest import TestCase
 
-from crumbs import agent, ask, group, history, meals, moments
+from crumbs import agent, ask, group, history, meals, moments, photo_search, recurring
 from test_checkins import fixture
 from test_group import Store
 
@@ -23,6 +23,59 @@ class MealTests(TestCase):
                        (mid, json.dumps({"dish_candidates": [{"name": dish, "basis": basis}],
                                          "cannot_determine": unknown})))
         return mid
+
+    def test_repeated_dishes_by_local_date_require_visible_grouped_food(self):
+        early = self.add("2025-03-01 23:55:00", "Ｔｅａ  Cake")
+        self.c.execute("UPDATE extractions SET data_json=? WHERE media_id=?", (json.dumps({"dish_candidates": [
+            {"name": "Ｔｅａ  Cake", "basis": "seen"}, {"name": "TEA CAKE", "basis": "visible"},
+            {"name": "lemon", "basis": "read_on_menu"}]}), early))
+        second = self.add("2025-03-02 00:00:00", "tea cake", kinds=["dish"])
+        latest = self.add("2025-03-02 12:00:00", "Tea Cake")
+        for opts in ({"category": "other"}, {"kinds": ["menu", "dish"]}, {"unknown": True},
+                     {"basis": "read_on_receipt"}, {"kinds": ["sign"]}):
+            self.add("2025-03-03 12:00:00", "tea cake", **opts)
+        for minute in (1, 2):
+            self.add(f"2025-03-04 12:0{minute}:00", "lemon")
+        for d in (1, 2):
+            self.add(f"2025-03-0{d} 09:00:00", "unknown")
+        group.group_all(self.c)
+        dish, = recurring.report(self.c)["items"]
+        self.assertEqual((dish["name"], dish["dates"], dish["photos"], dish["media_id"]),
+                         ("Tea Cake", 2, 3, latest))
+        self.assertEqual((dish["first"], dish["latest"]), ("2025-03-01", "2025-03-02"))
+        search = photo_search.PhotoSearch()
+        params = {"scope": ["recurring"], "q": ["ＣＡＫＥ tea"]}
+        page = search.read(self.c, params)
+        self.assertEqual(page["total"], 1)
+        self.assertEqual(page["items"][0]["dish"], dish)
+        detail = search.read(self.c, dict(params, dish=[dish["id"]]))
+        self.assertEqual(detail["selected_dish"], dish)
+        self.assertEqual([p["media_id"] for p in detail["items"]], [latest, second, early])
+        self.assertEqual(detail["items"][-1]["snippets"], [{"field": "visible dish", "value": "Ｔｅａ Cake"}])
+        self.assertFalse(search.read(self.c, dict(params, q=["lemon"]))["items"])
+        self.c.execute("DELETE FROM visit_media WHERE media_id=?", (early,))
+        self.assertEqual(search.read(self.c, params)["total"], 0)
+        with self.assertRaises(LookupError):
+            search.read(self.c, dict(params, dish=[dish["id"]]))
+
+    def test_recurring_page_and_current_reading(self):
+        for i in range(1, 26):
+            self.add(f"2025-03-{i:02d} 10:00:00", "sandwich")
+        group.group_all(self.c)
+        search = photo_search.PhotoSearch()
+        params = {"scope": ["recurring"]}
+        item, = search.read(self.c, params)["items"]
+        detail = dict(params, dish=[item["dish"]["id"]])
+        self.assertEqual(search.read(self.c, detail)["next"], 24)
+        page = search.read(self.c, dict(detail, offset=["24"]))
+        self.assertEqual((page["items"][0]["media_id"], page["previous"], page["next"]), (1, 0, None))
+        self.c.execute("UPDATE extractions SET data_json='{}' WHERE media_id=25")
+        self.assertIsNone(search.read(self.c, detail)["next"])
+        self.c.execute("UPDATE classifications SET labels_json='{}'")
+        self.assertFalse(search.read(self.c, params)["items"])
+        for bad in (dict(params, grouped=["1"]), dict(params, dish=["bad"]), {"dish": ["a"*64]}):
+            with self.assertRaises(ValueError):
+                search.read(self.c, bad)
 
     def test_periods_have_abstention_gaps_and_use_local_clocks(self):
         expected = (("04:59", None), ("05:00", "breakfast"), ("10:59", "breakfast"), ("11:00", "lunch"),

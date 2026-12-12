@@ -192,3 +192,32 @@ class TripQuestions(TestCase):
         detail = history.read(self.c, {**params, "on": ["2025-11-24"]})
         self.assertFalse(detail["stops"])
         self.assertEqual(len(detail["lodging"]["nights"]), 1)
+
+    def test_timeline_counts_observed_dates_without_changing_area_evidence(self):
+        add(self.c, key="offset", name="Hidden station", when="2025-11-24 03:05:00", lat=35.01)
+        with self.c:
+            self.c.execute("UPDATE checkin_observations SET offset_min=-300 WHERE external_id='offset'")
+        chat = Mock(side_effect=AssertionError("owner history stays local"))
+        answer = agent.run_agent(self.c, "My trips on 2025-11-23", chat=chat)
+        chat.assert_not_called()
+        self.assertNotIn("Hidden station", json.dumps(answer))
+        row, = answer["trips"]
+        self.assertEqual((row["day_count"], row["first"], row["last"]), (3, "2025-11-24", "2025-11-25"))
+        self.assertEqual((row["checkins"], row["nights"]), (2, 1))
+        self.assertEqual(row["days"][1], {"day": "2025-11-23", "checkins": 1, "nights": 0,
+                                          "stops": 0, "photos": 0, "areas": []})
+        self.assertIn("0 stops · 1 check-in", answer["answer"])
+        self.assertFalse(ask.ask(self.c, "My trips to Kyoto on 2025-11-23")["trips"])
+        self.c.execute("UPDATE trips SET ended_utc=NULL")
+        self.assertIsNone(ask.ask(self.c, "My first trip")["trips"][0]["checkins"])
+
+    def test_repeated_date_is_one_entry_and_keeps_first_seen_order(self):
+        with self.c:
+            self.c.execute("INSERT INTO trip_visits VALUES(5,3)")
+            self.c.execute("UPDATE visits SET local_date='2025-11-24' WHERE id=3")
+        result = ask.ask(self.c, "Trip #5")["trips"][0]
+        self.assertEqual([d["day"] for d in result["days"]], ["2025-11-24", "2025-11-25"])
+        self.assertEqual(result["day_count"], 2)
+        self.assertEqual(result["days"][0]["stops"], 2)
+        self.assertEqual(result["days"][0]["photos"], 2)
+        self.assertEqual(result["last"], "2025-11-24")

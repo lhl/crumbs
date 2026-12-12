@@ -125,11 +125,11 @@ crumbs ask "Trip timeline called Tea trail"
 crumbs ask "Trip #5"
 ```
 
-Search the current title after “called” or “named”. For geographic searches use “to” or “in” followed by an approximate offline area. An optional year, month and year, `YYYY-MM` or `YYYY-MM-DD` at the end filters by the local date of a photo stop. A combined search needs a stop matching both the area and date. Missing observations can leave a trip out.
+Search the current title after “called” or “named”. For geographic searches use “to” or “in” followed by an approximate offline area. An optional year, month and year, `YYYY-MM` or `YYYY-MM-DD` at the end filters by [trip dates](#trip-dates), including check-ins and overnight records. A combined area and date search still needs a photo stop matching both. Missing observations can leave a trip out.
 
 You can also ask “Where did I stay on my last trip?”, “My confirmed stays during my trip to Kyoto” or “Flights from JFK on trip #5”. If several trips match, Ask lists the trips so you can choose one by number. Overnight answers use the same [night associations](#ask-about-nights-away) as History. Flight records must overlap the trip in time. The photo timeline may miss a flight just before the first stop or after the last.
 
-Ask returns up to six matching trips. A single result includes the first six recorded days of the whole trip, preserving the order of the stops across time zones. The displayed areas come from available trip legs. Choose **Open trip** for the complete History view. Trip numbers can change after a rebuild. A button from an old answer checks the photo set before showing the current trip.
+Ask returns up to six matching trips. The date range uses the first and last photo stops. Check-in totals count time overlaps. GPS night counts include overnight evidence even if the owner rules out a hotel. A single result includes the first six distinct dates of the whole trip in order of the first contributing record. The same date can recur after a time zone change. Its stops are counted together. Areas come from the available trip legs. Choose **Open trip** for the complete History view. Trip numbers can change after a rebuild. A button from an old answer checks the photo set before showing the current trip.
 
 ## Trip boundaries
 

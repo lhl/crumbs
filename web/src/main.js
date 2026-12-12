@@ -585,16 +585,19 @@ async function runAsk() {
     if (request !== askRequest) return;
     if (!r.ok) throw new Error(d.error || r.status);
     if (d.trips) {
+      const evidenceCounts = row => [['checkins', 'check-in'], ['nights', 'GPS night']]
+        .filter(([key]) => row[key])
+        .map(([key, word]) => ` · ${row[key]} ${word}${row[key] === 1 ? '' : 's'}`).join('');
       box.innerHTML = `<div class="ask-summary">${esc(d.answer.split('\n')[0])}</div>
-        <div class="muted">Local trip history · Approximate areas</div>`;
+        <div class="muted">Local trip history · Approximate areas${d.trips.some(t => t.checkins) ? ' · Check-ins grouped by time' : ''}</div>`;
       for (const trip of d.trips) {
         const row = document.createElement('article');
         row.className = 'ask-trip';
         row.innerHTML = `<b>#${trip.id} · ${esc(trip.name)}</b> <span class="src">${esc(trip.source)} title</span>
           <div>${esc(trip.first)} → ${esc(trip.last)} · ${trip.stops} stop${trip.stops === 1 ? '' : 's'}
-            · ${trip.photos} photo${trip.photos === 1 ? '' : 's'}</div>
+            · ${trip.photos} photo${trip.photos === 1 ? '' : 's'}${evidenceCounts(trip)}</div>
           ${trip.days.map(day => `<div class="muted">${esc(day.day)} · ${esc(day.areas.join(' → ') || 'Area unknown')}
-            · ${day.stops} stop${day.stops === 1 ? '' : 's'}</div>`).join('')}
+            · ${day.stops} stop${day.stops === 1 ? '' : 's'}${evidenceCounts(day)}</div>`).join('')}
           ${trip.days.length && trip.day_count > trip.days.length ? `<small>First ${trip.days.length} of ${trip.day_count} recorded days</small>` : ''}
           <button type="button">Open trip</button>`;
         row.querySelector('button').onclick = () => archive.openTrip(trip);

@@ -1,8 +1,8 @@
 """Bounded trip timelines for owner Ask. Never send owner titles or private legs to a model."""
-from itertools import groupby
+from collections import defaultdict
 import re
 
-from . import areas, checkins, names, trip_names
+from . import areas, checkins, lodging, names, trip_days, trip_names
 
 INTENT = re.compile(r"\btrips?\b(?:\s+timeline\b)?", re.I)
 LIMIT = 6
@@ -38,23 +38,36 @@ def _filters(conn, tail):
     return None, "", visits, when
 
 
-def _itinerary(stops):
-    """Preserve UTC order even if local dates run backwards."""
-    days = []
-    for day, group in groupby(stops, key=lambda s: s["day"]):
-        visits = list(group)
-        areas_seen = list(dict.fromkeys(s["area"] for s in visits if s["area"]))
-        days.append({"day": day, "areas": areas_seen[:4], "stops": len(visits),
-                     "photos": sum(s["photo_count"] for s in visits)})
-    return days
+def _itinerary(stops, observations, nights):
+    """One row per source date, ordered by its earliest contributing record."""
+    days = trip_days.outline(stops, observations, nights)
+    first, areas_seen = {}, defaultdict(dict)
+    for stop in stops:
+        day = stop["date"]
+        first.setdefault(day, stop["start"])
+        if stop["area"]:
+            areas_seen[day][stop["area"]] = None
+    for record in observations or []:
+        day = record["time"][:10]
+        first[day] = min(first.get(day, record["checked_utc"]), record["checked_utc"])
+    for night in nights:
+        day = night["night"]
+        first[day] = min(first.get(day, night["start"]), night["start"])
+    for row in days:
+        row["areas"] = list(areas_seen[row["day"]])[:4]
+    return sorted(days, key=lambda r: first[r["day"]])
 
 
 def _timeline(conn, prefix, tail):
     tid, name, allowed, when = _filters(conn, tail)
     titles = trip_names.titles(conn)
+    windows = {row["id"]: row for row in conn.execute("SELECT id,started_utc,ended_utc FROM trips")}
+    nights = defaultdict(list)
+    for key, _, night, stamp, _ in lodging.trip_nights(conn):
+        nights[key].append({"night": night, "start": stamp})
     grouped = {}
     for row in conn.execute("""
-            SELECT tv.trip_id, v.id, v.photo_count, COALESCE(v.local_date,substr(v.started_at,1,10)) AS day,
+            SELECT tv.trip_id, v.id, v.photo_count AS photos, COALESCE(v.local_date,substr(v.started_at,1,10)) AS date,
                    s.area, COALESCE(v.started_utc,v.started_at) AS start
             FROM trip_visits tv JOIN visits v ON tv.visit_id=v.id
             LEFT JOIN segment_visits sv ON sv.visit_id=v.id
@@ -66,19 +79,23 @@ def _timeline(conn, prefix, tail):
         title = titles.get(key)
         if not title or (tid is not None and key != tid) or (name and name not in names.normalize(title["name"])):
             continue
-        if not any((allowed is None or s["id"] in allowed) and (s["day"] or "").startswith(when) for s in stops):
+        if allowed is not None and not any(s["id"] in allowed and (s["date"] or "").startswith(when) for s in stops):
             continue
-        trips.append((title, stops))
+        days = _itinerary(stops, trip_days.checkins(conn, windows[key]), nights[key])
+        if when and not any(d["day"].startswith(when) for d in days):
+            continue
+        trips.append((title, stops, days))
     first = re.search(r"\b(first|earliest|oldest)\b", prefix, re.I)
     single = first or re.search(r"\b(last|latest|most recent)\b", prefix, re.I)
     if not first:
         trips.sort(key=lambda t: t[1][-1]["start"] or "", reverse=True)
     results = []
-    for title, stops in trips[:1 if single else LIMIT]:
-        days = _itinerary(stops)
+    for title, stops, days in trips[:1 if single else LIMIT]:
         results.append({"id": title["trip_id"], "key": title["key"], "name": title["name"] or "Unnamed trip",
-                        "source": title["source"], "first": days[0]["day"], "last": days[-1]["day"],
-                        "stops": len(stops), "photos": sum(d["photos"] for d in days),
+                        "source": title["source"], "first": stops[0]["date"], "last": stops[-1]["date"],
+                        "stops": len(stops), "photos": sum(s["photos"] for s in stops),
+                        "checkins": (sum(d["checkins"] for d in days) if days and days[0]["checkins"] is not None else None),
+                        "nights": len(nights[title["trip_id"]]),
                         "days": days[:LIMIT] if single or len(trips) == 1 else [], "day_count": len(days)})
     header = f"{len(trips)} matching trip{'s' if len(trips) != 1 else ''}"
     if len(trips) > len(results):
@@ -89,7 +106,9 @@ def _timeline(conn, prefix, tail):
 
 
 def _counts(item):
-    return " · ".join(f"{item[key]} {key[:-1] if item[key] == 1 else key}" for key in ("stops", "photos"))
+    fields = {"stops": "stop", "photos": "photo", "checkins": "check-in", "nights": "GPS night"}
+    return " · ".join(f"{item[key]} {label}{'' if item[key] == 1 else 's'}" for key, label in fields.items()
+                      if item[key] or key == "stops")
 
 
 def answer(conn, prefix, tail):
@@ -106,6 +125,8 @@ def answer(conn, prefix, tail):
         return {**out, "answer": "No matching trips with photo stops. Check History → Trips for the current list."}
     evidence["trips"] = [row["id"] for row in rows]
     lines = [header]
+    if any(row["checkins"] for row in rows):
+        lines.append("Check-ins overlap the trip window in time. Dates use each source's clock.")
     for row in rows:
         lines.append(f"- #{row['id']} · {row['name']} ({row['source']} title) · {row['first']} → {row['last']} · "
                      f"{_counts(row)}")

@@ -51,6 +51,30 @@ class SyncTests(TestCase):
         self.token.assert_not_called()
         self.fetch.assert_not_called()
 
+    def test_planned_stay_answers_are_private_versioned_and_clearable_after_cancel(self):
+        from test_plan_reviews import booking
+
+        with closing(db.connect(self.store)) as c:
+            booking(c)
+        path = "/v1/lodging/plans"
+        plan, = self.request(path="/v1/lodging")["scheduled"]
+        answer = plan["review"] | {"decision": "stay"}
+        self.request(answer, path=path, role="agent", status=403)
+        self.request(answer, path=path + "?tier=0", status=403)
+        self.request(answer | {"revision": False}, path=path, status=400)
+        self.request(answer | {"name": "omit-change"}, path=path, status=400)
+        saved = self.request(answer, path=path)
+        self.assertEqual(saved["decision"], "stay")
+        self.request(answer, path=path, status=409)
+        with closing(db.connect(self.store)) as c:
+            booking(c, revision=1, cancelled=True)
+        self.request(saved | {"decision": "dismiss"}, path=path, status=409)
+        old, = self.request(path="/v1/lodging")["detached_plans"]
+        self.assertEqual(old["review"], saved)
+        cleared = self.request(saved | {"decision": "clear"}, path=path)
+        self.assertIsNone(cleared["decision"])
+        self.assertFalse(self.request(path="/v1/lodging")["detached_plans"])
+
     def test_home_periods_never_return_points_and_edits_reserve_the_rebuild_slot(self):
         from test_group import HOME
 

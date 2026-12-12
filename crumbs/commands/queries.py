@@ -58,6 +58,9 @@ def lodging(conn, args):
     report = overview(conn)
     print(json.dumps({"has_home": report["has_home"], "overnights": len(report["nights"]),
                       "scheduled": len(report["scheduled"]), "planned_dates": report["planned_dates"],
+                      "plans_confirmed": sum(p["review"]["decision"] == "stay" for p in report["scheduled"]),
+                      "plans_dismissed": sum(p["review"]["decision"] == "dismiss" for p in report["scheduled"]),
+                      "detached_plan_answers": len(report["detached_plans"]),
                       "plans_with_gps_nights": sum(bool(p["gps_dates"]) for p in report["scheduled"]),
                       "plans_with_overlap": sum(bool(p["overlaps"]) for p in report["scheduled"]),
                       "other_trip_checkins": len(report["other_checkins"]),

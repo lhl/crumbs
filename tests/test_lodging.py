@@ -72,7 +72,7 @@ class LodgingTests(TestCase):
         self.assertEqual(plan["events"], first["nights"][0]["plans"][0]["events"])
         self.assertNotIn("lat", plan)
         self.assertNotIn("lon", plan)
-        self.assertNotIn("review", plan)
+        self.assertIsNone(plan["review"]["decision"])
         self.assertEqual(first["planned_dates"], 1)
         c.execute("DELETE FROM home_periods")
         second = lodging.overview(c)
@@ -84,12 +84,15 @@ class LodgingTests(TestCase):
 
     def test_overlaps_include_all_sources_and_exclude_checkout_date(self):
         c = self.c
-        bookings = [{"provider": "msgvault", "name": "Other Inn", "events": [k],
-                     "starts_utc": None, "ends_utc": None, "time_kind": "date",
-                     "arrival": f"2025-11-{start}", "departure": f"2025-11-{end}"}
-                    for k, start, end in ((7, 23, 25), (8, 25, 26), (9, 24, 26))]
-        with patch.object(itinerary, "lodging_reservations", return_value=bookings):
-            report = lodging.overview(c)
+        with c:
+            batch = c.execute("""INSERT INTO source_imports(kind,scope,source_ref)
+                              VALUES ('msgvault','synthetic','synthetic')""").lastrowid
+            for k, start, end in ((7, 23, 25), (8, 25, 26), (9, 24, 26)):
+                c.execute("""INSERT INTO itinerary_observations
+                    (id,provider,event_key,sequence,revised_utc,kind,status,starts_at,ends_at,time_kind,name,import_id)
+                    VALUES (?,'msgvault',?,0,'2025-10-01','lodging','confirmed',?,?,'date','Other Inn',?)""",
+                          (k, str(k), f"2025-11-{start}", f"2025-11-{end}", batch))
+        report = lodging.overview(c)
         self.assertEqual(report["planned_dates"], 3)
         self.assertEqual(sum(p["nights"] for p in report["scheduled"]), 6)
         by_id = {p["events"][0]: p for p in report["scheduled"] if p["provider"] == "msgvault"}

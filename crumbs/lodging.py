@@ -7,7 +7,7 @@ from hashlib import sha256
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import areas, geo, home, itinerary, names, places
+from . import areas, geo, home, itinerary, names, places, plan_reviews
 from .timeutil import overnight_instants, utc_naive
 
 
@@ -180,14 +180,14 @@ def overview(conn, *, plan_area=None):
         scheduled = itinerary.lodging_spans(conn)
         reservations = itinerary.lodging_reservations(conn)
         report = _evidence(conn, None, None, None, scheduled=scheduled, reservations=reservations)
-        plans = _scheduled(scheduled, reservations, report["nights"])
+        plans, detached = plan_reviews.project(conn, _scheduled(scheduled, reservations, report["nights"]))
         if plan_area:
             # Never assign an email a position based on a similar hotel name.
             matches = areas.match_centers(((p["events"][0], p["lat"], p["lon"]) for p in scheduled), plan_area)
             plans = [p for p in plans if p["provider"] == "tripit" and p["events"][0] in matches]
         dates = {date.fromisoformat(p["arrival"]) + timedelta(days=i)
                  for p in plans for i in range(p["nights"])}
-        return {**report, "scheduled": plans, "planned_dates": len(dates)}
+        return {**report, "scheduled": plans, "planned_dates": len(dates), "detached_plans": detached}
     finally:
         conn.execute("RELEASE lodging_overview")
 

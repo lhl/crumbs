@@ -157,6 +157,12 @@ def _plan(conn, batch_id):
         directory_removal.preview(conn, kind, batch, effects, blockers)
     elif kind in ("tripit", "calendar", "msgvault", "flighty", "sam"):
         effects["current_replacements"] = _replacement_versions(conn, kind, batch_id)
+        if kind in ("tripit", "msgvault"):
+            effects["planned_stay_answers"] = _count(conn, """current_plan_stay_reviews a
+                WHERE decision!='clear' AND EXISTS (SELECT 1 FROM itinerary_observations e
+                WHERE e.import_id=? AND e.id IN (a.first_event, a.last_event))""", batch_id)
+            if effects["planned_stay_answers"]:
+                blockers.append("Clear the related planned stay answers in History before removing this import.")
     report = {"batch": batch, "effects": effects, "blocked": blockers}
     if not blockers:
         # Keep the archive key and path out of all output. A code from an older

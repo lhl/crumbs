@@ -63,11 +63,14 @@ class BoundaryEdit(BaseModel):
     decision: Literal["split", "join", "clear"]
 
 
-class LodgingReview(BaseModel):
+class PlanStayReview(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     key: str = Field(pattern=r"^[0-9a-f]{64}$")
     revision: int = Field(ge=0, lt=2**63)
     decision: Literal["stay", "dismiss", "clear"]
+
+
+class LodgingReview(PlanStayReview):
     name: str | None = Field(default=None, max_length=250)
 
 

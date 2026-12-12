@@ -304,6 +304,10 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .stay-plans > summary { color: #14523f; font-weight: 650; padding: 6px 0; }
 .stay-plan { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .stay-plan small { display: block; color: #42665d; font-size: 13px; }
+.plan-review { margin: 8px 0; }
+.plan-review summary { color: #14523f; font-weight: 650; }
+.plan-review > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.plan-review small { margin-top: 4px; }
 #history .overnight, #history .plan { font-size: 14px; line-height: 1.55; }
 #history .plan b, .night-head b { font-size: 16px; }
 .plan-checkins { margin-top: 6px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }

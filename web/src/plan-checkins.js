@@ -42,7 +42,7 @@ function show(panel, data) {
     group(panel, `Before departure · ${info.origin}`, info.before);
     group(panel, `After arrival · ${info.destination}`, info.after);
   } else {
-    line(panel, 'div', `Foursquare · Lodging within ${info.radius_m} m of the planned check-in. Stay unverified.`);
+    line(panel, 'div', `Foursquare · Lodging within ${info.radius_m} m of the planned check-in. Proximity alone cannot verify a stay.`);
     group(panel, `${info.arrival} to ${info.departure}`, info);
     if (info.total) line(panel, 'small', `${info.name_matches} of ${info.total} match the planned name after normalization.`);
   }

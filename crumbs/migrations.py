@@ -985,6 +985,26 @@ def m54_stop_boundaries(conn):
     _track_revisions(conn, "stop_basis", "stop_edits")
 
 
+def m55_plan_stay_reviews(conn):
+    """An owner judgment is about a specific booking version and night interval."""
+    _script(conn, """
+    CREATE TABLE plan_stay_reviews (
+        id INTEGER PRIMARY KEY,
+        plan_key TEXT NOT NULL,
+        first_event INTEGER NOT NULL,
+        last_event INTEGER NOT NULL,
+        arrival TEXT NOT NULL, departure TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK (decision IN ('stay','dismiss','clear')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'user'
+    );
+    CREATE INDEX plan_stay_review_history ON plan_stay_reviews(plan_key,id);
+    CREATE VIEW current_plan_stay_reviews AS SELECT * FROM plan_stay_reviews a
+        WHERE id=(SELECT max(b.id) FROM plan_stay_reviews b WHERE b.plan_key=a.plan_key)
+    """)
+    _track_revisions(conn, "plan_stay_reviews")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -1039,6 +1059,7 @@ MIGRATIONS = [
     (52, "Google Timeline visit estimates", m52_google_visits),
     (53, "private Swarm check-in positions and precise times", m53_swarm_downloads),
     (54, "owner boundaries between photos", m54_stop_boundaries),
+    (55, "owner judgments on exact lodging plans", m55_plan_stay_reviews),
 ]
 
 

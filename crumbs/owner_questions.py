@@ -200,13 +200,17 @@ def _planned_stays(conn, prefix, tail, *, trip_id=None):
         rows.reverse()
     shown = rows[:1 if first or last else 6]
     evidence["plans"] = [{"provider": p["provider"], "id": key} for p in shown for key in p["events"]]
-    header = f"{len(rows):,} lodging plan{'s' if len(rows) != 1 else ''} · Stay unverified"
+    header = f"{len(rows):,} lodging plan{'s' if len(rows) != 1 else ''}"
+    confirmed = sum(p["review"]["decision"] == "stay" for p in rows)
+    header += f" · {confirmed} confirmed by you"
     if params.get("area"):
         header += " · approximate area using TripIt coordinates"
     if len(shown) < len(rows):
         header += " · " + ("earliest" if first else "latest" if last else "showing six")
-    lines = [f"- {p['arrival']} to {p['departure']} · {p['name']} · {p['provider']}"
-             + (" · dates overlap other plans" if p["overlaps"] else "") for p in shown]
+    labels = {None: "Stay unverified", "stay": "You confirmed this stay", "dismiss": "Different or cancelled"}
+    lines = [f"- {p['arrival']} to {p['departure']} · {p['name']} · {p['provider']} · "
+             + labels[p["review"]["decision"]] + (" · dates overlap other plans" if p["overlaps"] else "")
+             for p in shown]
     return {**out, "status": "answered", "answer": "\n".join([header, *lines]), "scheduled": shown}
 
 

@@ -11,7 +11,8 @@ import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
 import { createCueReview } from './cues.js';
 import { earlierNames, localTime, venueSummary } from './checkins.js';
-import { drawPlans, drawStayPlan } from './itinerary.js';
+import { drawPlans } from './itinerary.js';
+import { drawStayPlan } from './stay-plans.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.

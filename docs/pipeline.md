@@ -156,6 +156,8 @@ Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the 
 
 **Applying a preview removes data from the selected database.** Check your [private backup](#back-up-the-archive) and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
 
+TripIt and booking email previews count `planned_stay_answers`. An active answer to a plan or an earlier version blocks withdrawal of the referenced events. Review the answer in [Stays](history.md#plans-and-overnight-evidence) before deciding whether to clear it and preview again.
+
 - Only rows attributed to that batch are removed, including superseded versions. Original files and credentials remain on disk. Removing a relocated path detaches it from the photo. A saved scan removal also deletes that scan’s region boxes.
 - [Offline place files](offline-places.md#withdraw-a-file) can share listings and coverage. The preview distinguishes listings that will disappear from ones that revert to a prior snapshot. Saved decisions can block changes to either.
 - Photo withdrawal removes database rows for the photos and their model outputs, time estimates and sign matches. The app loses access to those photos. Original files, analysis JPEGs and cached previews remain on disk. A later import receives fresh photo IDs. The preview refuses removal if labels, owner decisions, other batches’ region scans or original paths, or stops outside automatic grouping depend on the photos. It lists the dependent import IDs.

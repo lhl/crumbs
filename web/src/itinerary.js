@@ -1,6 +1,7 @@
 // Planned travel and the observations that may indicate an overnight stop.
 // No proximity match is presented as a confirmed booking or a visit.
 import { apiFetch, setImg } from './api.js';
+import { drawStayPlan } from './stay-plans.js';
 import { planCheckins } from './plan-checkins.js';
 
 const labels = {
@@ -100,22 +101,6 @@ export function drawPlans(container, entries, esc) {
   }
 }
 
-export function drawStayPlan(container, item) {
-  const row = document.createElement('article');
-  row.className = 'stay-plan';
-  const line = (tag, text) => row.append(Object.assign(document.createElement(tag), { textContent: text }));
-  line('b', item.name);
-  line('div', `${item.arrival} → ${item.departure} · ${item.nights} planned night${item.nights === 1 ? '' : 's'}`);
-  line('small', [providers[item.provider], item.near && `near ${item.near}`, 'Stay unverified'].filter(Boolean).join(' · '));
-  if (item.overlaps) line('small', `Dates overlap ${item.overlaps} other plan${item.overlaps === 1 ? '' : 's'}.`);
-  line('small', item.gps_dates.length ? `Related GPS nights · ${item.gps_dates.join(', ')}` : 'No related GPS nights');
-  if (item.provider === 'tripit') {
-    planCheckins(row, { provider: item.provider, id: item.events[0], kind: 'lodging_in', name: item.name }, item);
-  }
-  container.append(row);
-  return row;
-}
-
 export function drawLodging(container, report, { esc, push, inTrip, showPhoto, onReview }) {
   function tripLink(el, r) {
     if (!inTrip && r.trip_id) {
@@ -133,7 +118,7 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto, o
     summary.textContent = `Planned stays (${report.scheduled.length}) · ${report.planned_dates} distinct night${report.planned_dates === 1 ? '' : 's'}`;
     plans.append(summary);
     for (const item of report.scheduled) {
-      const row = drawStayPlan(plans, item);
+      const row = drawStayPlan(plans, item, 'edit');
       for (const day of item.gps_dates) {
         const open = document.createElement('button');
         open.textContent = `See day · ${day}`;
@@ -142,6 +127,15 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto, o
       }
     }
     container.append(plans);
+  }
+  if (report.detached_plans?.length) {
+    const detached = document.createElement('details');
+    detached.className = 'stay-plans old-plans';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Answers to changed or inactive plans';
+    detached.append(summary);
+    for (const item of report.detached_plans) drawStayPlan(detached, item, 'detached');
+    container.append(detached);
   }
   const checks = report.other_checkins;
   if (checks.length) {
@@ -166,7 +160,7 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto, o
       <small>Location history · ${n.near ? 'near ' + esc(n.near) + ' · ' : ''}${esc(n.zone)} · ${n.points} points</small>
       <p>${esc(n.started_local)} → ${esc(n.ended_local)}</p>
       ${n.plans.map((p) => p.provider === 'msgvault'
-        ? `<p><b>Booking email</b> · ${esc(p.name)}<small>${esc(p.arrival)} → ${esc(p.departure)} · Name matches a nearby check-in. Stay unverified.</small></p>`
+        ? `<p><b>Booking email</b> · ${esc(p.name)}<small>${esc(p.arrival)} → ${esc(p.departure)} · Name matches a nearby check-in. Check the booking in Stays.</small></p>`
         : `<p><b>Scheduled stay</b> · ${esc(p.name)} · ${p.distance_m} m away</p>`).join('')}
       ${n.checkins.map((r) => `<p><b>${esc(r.provider)} check-in</b> · ${esc(r.name)} · ${r.distance_m} m away
         <small>${esc(r.checked_utc)} UTC</small></p>`).join('')}

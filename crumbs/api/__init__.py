@@ -400,6 +400,19 @@ def create_app(conn) -> FastAPI:
 
         return overview(conn)
 
+    @owner.post("/lodging/plans")
+    def review_stay_plan(item: contract.PlanStayReview):
+        from ..plan_reviews import StalePlan, review
+
+        try:
+            return review(conn, **item.model_dump())
+        except StalePlan:
+            return error(409, "The plan or its answer changed. Reopen Stays to review it again.")
+        except ValueError as e:
+            return error(400, str(e))
+        except sqlite3.Error:
+            return error(503, "Could not save the answer. Please try again.")
+
     @owner.post("/lodging")
     def review_lodging(item: contract.LodgingReview):
         from ..lodging import StaleNight, review

@@ -206,7 +206,11 @@ To suggest a connection, Crumbs looks for consecutive stops in UTC bracketing a 
 
 **Planned stays** in this tab also works without a home baseline or GPS history. It lists paired TripIt markers and named, confirmed email reservations separately. Each card spans check-in through the night before checkout. Overlapping plans stay visible with a warning. The summary counts each planned night date once across all sources. A location label is an offline estimate from the TripIt coordinates. Use **Compare nearby check-ins** to see names that agree or differ. Related GPS dates can open the source timeline. These plans are unverified even when the owner has reviewed a nearby GPS night.
 
-`crumbs lodging` reports counts for plans, distinct planned dates, overlaps and GPS night links. The private `GET /v1/lodging` response includes individual `scheduled` records and a `planned_dates` count. No planned night is added to the GPS count.
+Select **Review this plan** to record whether you stayed at that property for the full interval. **Stayed as planned** confirms exactly those dates and that property. **Different or cancelled** records that the plan does not describe the full stay. It does not establish what happened instead. **Change answer → Clear answer** removes the current decision. None of these actions changes the source booking, GPS night reviews or trip dates.
+
+Answers apply to the specific version of each source event, including both TripIt markers. If an event changes, gets cancelled or pairs with another marker, the old answer appears under **Answers to changed or inactive plans**. Clear it there if needed. Withdrawing an update can bring the original version and its answer back. Active and detached answers protect the original import until cleared.
+
+`crumbs lodging` reports counts for plans, distinct planned dates, overlaps, GPS night links and answers. The private `GET /v1/lodging` response includes individual `scheduled` records, a `planned_dates` count and `detached_plans`. The owner can send the review key, revision and decision (`stay`, `dismiss` or `clear`) to `POST /v1/lodging/plans`. A changed version or concurrent answer can return 409. No planned night is added to the GPS count.
 
 Evidence within 150 m is shown by source. A lodging-category check-in or a GPS photo classified as lodging can be linked up to 12 hours before or six hours after the overnight instant. Nearby map listings are alternatives, with at most three shown. Other lodging check-ins during trips are shown separately.
 

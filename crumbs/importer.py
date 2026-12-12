@@ -8,8 +8,9 @@ processing boxes both have; EXIF comes from exiftool in batch.
 """
 
 import hashlib
+import math
 import subprocess
-import sys
+import tempfile
 from pathlib import Path
 
 from .images import MAGICK
@@ -28,67 +29,89 @@ def content_hash(path: Path) -> str:
     return h.hexdigest()
 
 
+def _complete_jpeg(path: Path) -> bool:
+    """Reject missing or truncated cache entries before a retry."""
+    try:
+        if not path.is_file() or path.is_symlink():
+            return False
+        with path.open("rb") as stream:
+            if stream.read(2) != b"\xff\xd8":
+                return False
+            stream.seek(-2, 2)
+            return stream.read() == b"\xff\xd9"
+    except OSError:
+        return False
+
+
 def make_analysis_image(src: Path, dest: Path) -> bool:
-    if dest.exists():
+    if dest.is_symlink():
+        return False
+    if _complete_jpeg(dest):
         return True
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # "[0]" selects the first frame: multi-frame HEICs otherwise make
-    # ImageMagick write dest-0.jpg, dest-1.jpg, ... with returncode 0 and
-    # no dest at all (found on burst exports in the 2025/2026 import).
-    r = subprocess.run(
-        [MAGICK, f"{src}[0]", "-auto-orient", "-resize", "1024x1024>", "-strip", "-quality", "85", str(dest)],
-        capture_output=True, text=True,
-    )
-    if r.returncode != 0 or not dest.exists():
-        print(f"warn: analysis image failed for {src}: {r.stderr.strip()[:160]}", file=sys.stderr)
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            output = Path(tmp) / "frame.jpg"
+            # Select frame zero for multi-image HEICs. Publish only a
+            # complete JPEG after conversion succeeds, even on concurrent scans.
+            subprocess.run(
+                [MAGICK, f"{src.absolute()}[0]", "-auto-orient", "-resize", "1024x1024>",
+                 "-strip", "-quality", "85", str(output)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=True,
+            )
+            if not _complete_jpeg(output):
+                return False
+            output.chmod(0o600)
+            output.replace(dest)
+    except (OSError, subprocess.SubprocessError):
         return False
     return True
 
 
+def _photo_row(f, root, row, digest, import_id):
+    rel = str(f.relative_to(root))
+    t = capture_fields(rel, row)
+    gps = (row.get("GPSLatitude"), row.get("GPSLongitude"))
+    null_island = gps == (0, 0)
+    if null_island or any(type(x) not in (int, float) or not math.isfinite(x) or abs(x) > limit
+                          for x, limit in zip(gps, (90, 180))):
+        gps = (None, None)
+    return (digest, str(f), rel, t["captured_at"], t["captured_at_source"],
+            t["captured_local"], t["captured_offset_min"], t["captured_precision"], t["gps_utc"],
+            *gps, row.get("Model"), row.get("ImageWidth"), row.get("ImageHeight"), import_id, int(null_island))
+
+
 def import_photos(conn, root: Path, scope: str) -> dict:
-    files = sorted(
-        f for f in root.rglob("*") if f.is_file() and f.suffix.lower() in IMAGE_EXTS
-    )
+    root = root.expanduser().absolute()
+    if not root.is_dir():
+        raise ValueError("Expected a directory of photos")
+    files = sorted(f for f in root.rglob("*") if f.is_file() and f.suffix.lower() in IMAGE_EXTS)
     exif = read_exif(files)
-    cur = conn.execute(
-        "INSERT INTO source_imports (kind, scope, source_ref) VALUES ('photos', ?, ?)",
-        (scope, str(root)),
-    )
-    import_id = cur.lastrowid
+    with conn:
+        import_id = conn.execute(
+            "INSERT INTO source_imports (kind, scope, source_ref) VALUES ('photos', ?, ?)", (scope, str(root))
+        ).lastrowid
     stats = {"scanned": len(files), "inserted": 0, "duplicate": 0, "analysis_failed": 0}
-    for f in files:
-        digest = content_hash(f)
-        row = exif.get(str(f), {})
-        rel = str(f.relative_to(root))
-        t = capture_fields(rel, row)
-        gps = (row.get("GPSLatitude"), row.get("GPSLongitude"))
-        null_island = gps == (0, 0)  # cameras without a fix write 0,0 (migrations m8)
-        if null_island:
-            gps = (None, None)
-        try:
-            conn.execute(
+    # Neither hashing nor ImageMagick needs a database lock. Commit bounded
+    # chunks so an interrupted scan can reuse already completed observations.
+    for i in range(0, len(files), 64):
+        rows = []
+        for f in files[i:i+64]:
+            digest = content_hash(f)
+            rows.append(_photo_row(f, root, exif.get(str(f), {}), digest, import_id))
+            if not make_analysis_image(f, config.ANALYSIS_DIR / f"{digest}.jpg"):
+                stats["analysis_failed"] += 1
+        with conn:
+            inserted = conn.executemany(
                 """INSERT INTO media_items
                    (content_hash, source_path, rel_path, captured_at, captured_at_source,
                     captured_local, captured_offset_min, captured_precision, gps_utc,
                     gps_lat, gps_lon, camera_model, width, height, import_id, gps_null_island)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    digest, str(f), rel, t["captured_at"], t["captured_at_source"],
-                    t["captured_local"], t["captured_offset_min"], t["captured_precision"], t["gps_utc"],
-                    *gps,
-                    row.get("Model"), row.get("ImageWidth"), row.get("ImageHeight"),
-                    import_id, int(null_island),
-                ),
-            )
-            stats["inserted"] += 1
-        except Exception as e:
-            if "UNIQUE" in str(e):
-                stats["duplicate"] += 1
-            else:
-                raise
-        if not make_analysis_image(f, config.ANALYSIS_DIR / f"{digest}.jpg"):
-            stats["analysis_failed"] += 1
-    conn.commit()
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(content_hash) DO NOTHING""", rows
+            ).rowcount
+        stats["inserted"] += inserted
+        stats["duplicate"] += len(rows) - inserted
     return stats
 
 

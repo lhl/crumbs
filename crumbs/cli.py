@@ -158,8 +158,14 @@ def main(argv=None) -> int:
         from .importer import import_photos
 
         root = Path(args.root).expanduser()
-        stats = import_photos(conn, root, args.scope or f"photos from {root.name}")
+        try:
+            stats = import_photos(conn, root, args.scope or f"photos from {root.name}")
+        except OSError:
+            ap.error("Could not read the photo tree or run ExifTool")
+        except ValueError as e:
+            ap.error(str(e))
         print("import:", stats)
+        return int(bool(stats["analysis_failed"]))
     elif args.cmd == "embed":
         from .embed import embed_all
 

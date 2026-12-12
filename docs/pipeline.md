@@ -17,4 +17,6 @@ The first run after migration rebuilds derived records. Later runs use database 
 
 A directory scan rereads metadata and hashes files. There is no persistent directory watcher. Run again after adding photos, importing places, syncing check-ins or changing models.
 
+Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its start and end markers. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Duplicate content can repair a missing or truncated analysis image. A marker check alone cannot detect corruption inside a JPEG.
+
 Known UTC track readings are converted into the time zone at each position before evaluating home nights. Stays use the zone at the dwell center. When the zone is unknown, the UTC window remains available and local times stay empty. The overnight rule uses a real local 03:00 in the UTC interval. A skipped 03:00 contributes no night, and a repeated one contributes at most one. Camera-clock offset estimation is a separate step.

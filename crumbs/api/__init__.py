@@ -396,9 +396,9 @@ def create_app(conn) -> FastAPI:
 
     @owner.get("/lodging")
     def lodging():
-        from ..lodging import evidence
+        from ..lodging import overview
 
-        return evidence(conn)
+        return overview(conn)
 
     @owner.post("/lodging")
     def review_lodging(item: contract.LodgingReview):

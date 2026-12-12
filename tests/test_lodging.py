@@ -63,6 +63,39 @@ class LodgingTests(TestCase):
         self.assertNotIn("name", night)
         self.assertEqual(lodging.evidence(self.c, 9)["nights"], [])
 
+    def test_schedule_survives_missing_tracks_and_keeps_gps_evidence_separate(self):
+        c = self.c
+        first = lodging.overview(c)
+        plan, = first["scheduled"]
+        self.assertEqual((plan["nights"], plan["name"], plan["overlaps"]), (1, "Planned Inn", 0))
+        self.assertEqual(plan["gps_dates"], ["2025-11-24"])
+        self.assertEqual(plan["events"], first["nights"][0]["plans"][0]["events"])
+        self.assertNotIn("lat", plan)
+        self.assertNotIn("lon", plan)
+        self.assertNotIn("review", plan)
+        self.assertEqual(first["planned_dates"], 1)
+        c.execute("DELETE FROM home_periods")
+        second = lodging.overview(c)
+        self.assertFalse(second["has_home"])
+        self.assertEqual(second["nights"], [])
+        self.assertEqual(second["scheduled"], [plan | {"gps_dates": []}])
+        c.execute("UPDATE itinerary_observations SET status='tentative' WHERE kind='lodging_out'")
+        self.assertEqual(lodging.overview(c)["scheduled"], [])
+
+    def test_overlaps_include_all_sources_and_exclude_checkout_date(self):
+        c = self.c
+        bookings = [{"provider": "msgvault", "name": "Other Inn", "events": [k],
+                     "starts_utc": None, "ends_utc": None, "time_kind": "date",
+                     "arrival": f"2025-11-{start}", "departure": f"2025-11-{end}"}
+                    for k, start, end in ((7, 23, 25), (8, 25, 26), (9, 24, 26))]
+        with patch.object(itinerary, "lodging_reservations", return_value=bookings):
+            report = lodging.overview(c)
+        self.assertEqual(report["planned_dates"], 3)
+        self.assertEqual(sum(p["nights"] for p in report["scheduled"]), 6)
+        by_id = {p["events"][0]: p for p in report["scheduled"] if p["provider"] == "msgvault"}
+        self.assertEqual({k: p["overlaps"] for k, p in by_id.items()}, {7: 2, 8: 1, 9: 3})
+        self.assertTrue(all(p["near"] is None and not p["gps_dates"] for p in by_id.values()))
+
     def test_multiple_nights_unknown_zones_and_home(self):
         self.c.execute("UPDATE stays SET ended_local='2025-11-26 05:00:00',ended_at='2025-11-25 20:00:00'")
         first, second = lodging.evidence(self.c)["nights"]

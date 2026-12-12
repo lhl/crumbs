@@ -48,7 +48,7 @@ function show(panel, data) {
   }
 }
 
-export function planCheckins(row, plan) {
+export function planCheckins(row, plan, stay = null) {
   if (plan.kind !== 'flight' && !(plan.provider === 'tripit' && ['lodging_in', 'lodging_out'].includes(plan.kind))) return;
   const details = document.createElement('details');
   details.className = 'plan-checkins';
@@ -68,9 +68,12 @@ export function planCheckins(row, plan) {
       if (!response.ok && response.status !== 404) throw new Error();
       const data = response.ok ? await response.json() : null;
       if (signal.aborted || !details.isConnected || !details.open) return;
-      const keys = ['provider', 'kind', 'id', 'status', 'starts_at', 'ends_at', 'starts_utc', 'ends_utc',
+      const keys = stay ? ['provider', 'kind', 'id', 'name'] : ['provider', 'kind', 'id', 'status', 'starts_at', 'ends_at', 'starts_utc', 'ends_utc',
         'name', 'origin', 'destination', 'diverted_to', 'flight_number'];
-      if (!data || keys.some(k => plan[k] !== data[k])) {
+      const pair = data?.nearby_checkins;
+      const changed = stay && (!pair || pair.arrival !== stay.arrival || pair.departure !== stay.departure
+        || pair.events?.join(',') !== stay.events.join(','));
+      if (!data || changed || keys.some(k => plan[k] !== data[k])) {
         panel.textContent = 'This plan changed. Refresh History to see the latest record.';
         return;
       }

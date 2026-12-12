@@ -178,6 +178,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       if (!report) return;
       status.textContent = report.has_home
         ? `${count(report.nights.length, 'night')} away · Based on stops spanning 03:00. Review a night to record where you stayed.`
+        : report.scheduled?.length ? 'Showing plans only. GPS nights away require a home baseline from location history.'
         : 'No home baseline yet. Import location history and run crumbs run to find overnight stops.';
       drawLodging(content, report, { esc, push, showPhoto });
       if (restore?.night) {

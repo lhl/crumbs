@@ -204,6 +204,10 @@ To suggest a connection, Crumbs looks for consecutive stops in UTC bracketing a 
 
 **Stays** shows overnight stops more than 75 km from the [active home baseline](#private-home-periods) for that night. A dwell must span 03:00 in a known time zone. Its label is the previous evening's date. Each such night is counted separately, even in a multiday dwell. The location track can contain gaps, so this does not establish that anyone slept there. A night appears on a trip only if that instant falls inside exactly one inferred trip.
 
+**Planned stays** in this tab also works without a home baseline or GPS history. It lists paired TripIt markers and named, confirmed email reservations separately. Each card spans check-in through the night before checkout. Overlapping plans stay visible with a warning. The summary counts each planned night date once across all sources. A location label is an offline estimate from the TripIt coordinates. Use **Compare nearby check-ins** to see names that agree or differ. Related GPS dates can open the source timeline. These plans are unverified even when the owner has reviewed a nearby GPS night.
+
+`crumbs lodging` reports counts for plans, distinct planned dates, overlaps and GPS night links. The private `GET /v1/lodging` response includes individual `scheduled` records and a `planned_dates` count. No planned night is added to the GPS count.
+
 Evidence within 150 m is shown by source. A lodging-category check-in or a GPS photo classified as lodging can be linked up to 12 hours before or six hours after the overnight instant. Nearby map listings are alternatives, with at most three shown. Other lodging check-ins during trips are shown separately.
 
 - TripIt plans pair adjacent check-in and checkout markers with the same normalized name, positions within 150 m and one to 60 nights between them. Known instants use the estimated time zone at the lodging coordinates for this pairing. The plan must include that night and be within 150 m of the dwell.

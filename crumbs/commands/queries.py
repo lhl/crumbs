@@ -15,7 +15,7 @@ def register(add):
     add("itinerary", itinerary, "show private plans and nearby Foursquare evidence offline")
     events = add("events", calendar, "summarize source history or inspect one calendar day")
     events.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
-    add("lodging", lodging, "summarize overnight evidence and owner answers away from home")
+    add("lodging", lodging, "summarize plans, overnight evidence and owner answers")
     meal = add("meals", meals, "show tentative meal counts or the evidence on one local day")
     meal.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     docs = add("documents", documents, "inspect stored document readings offline")
@@ -53,10 +53,13 @@ def itinerary(conn, args):
 
 
 def lodging(conn, args):
-    from ..lodging import evidence
+    from ..lodging import overview
 
-    report = evidence(conn)
+    report = overview(conn)
     print(json.dumps({"has_home": report["has_home"], "overnights": len(report["nights"]),
+                      "scheduled": len(report["scheduled"]), "planned_dates": report["planned_dates"],
+                      "plans_with_gps_nights": sum(bool(p["gps_dates"]) for p in report["scheduled"]),
+                      "plans_with_overlap": sum(bool(p["overlaps"]) for p in report["scheduled"]),
                       "other_trip_checkins": len(report["other_checkins"]),
                       "confirmed": sum(n["review"]["decision"] == "stay" for n in report["nights"]),
                       "dismissed": sum(n["review"]["decision"] == "dismiss" for n in report["nights"]),

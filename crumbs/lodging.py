@@ -1,6 +1,8 @@
 """Explain overnight stops from existing sources, without inferring a hotel from proximity."""
 
-from datetime import datetime, timedelta
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -139,7 +141,54 @@ def evidence(conn, trip_id=None, *, area=None, night_date=None):
         conn.execute("RELEASE lodging_read")
 
 
-def _evidence(conn, trip_id, area, night_date):
+def _near(lat, lon):
+    hit = geo.locate(lat, lon)
+    if hit and hit["distance_m"] <= 40000:
+        return (hit["city"] if hit["distance_m"] <= 15000 else hit["region"]) or hit["country"]
+    return None
+
+
+def _scheduled(pairs, reservations, nights):
+    """One property interval per source. Adjacent stays are not overlapping.
+
+    A matching GPS night can lend context. It never turns a booking into
+    proof of attendance, even when the owner reviewed that GPS night.
+    """
+    linked = defaultdict(set)
+    for night in nights:
+        for p in night["plans"]:
+            linked[tuple(p["events"])].add(night["night"])
+    plans = pairs + reservations
+    starts = sorted(p["arrival"] for p in plans)
+    ends = sorted(p["departure"] for p in plans)
+    result = []
+    for p in plans:
+        arrival, departure = p["arrival"], p["departure"]
+        count = (date.fromisoformat(departure) - date.fromisoformat(arrival)).days
+        overlaps = bisect_left(starts, departure) - bisect_right(ends, arrival) - 1
+        result.append({"name": p["name"], "provider": p["provider"], "events": p["events"],
+                       "arrival": arrival, "departure": departure, "nights": count, "overlaps": overlaps,
+                       "near": _near(p["lat"], p["lon"]) if p["provider"] == "tripit" else None,
+                       "gps_dates": sorted(linked[tuple(p["events"])])})
+    return sorted(result, key=lambda p: (p["arrival"], p["departure"], p["events"][0]), reverse=True)
+
+
+def overview(conn):
+    """Owner overview including plans that predate any track or home baseline."""
+    conn.execute("SAVEPOINT lodging_overview")
+    try:
+        scheduled = itinerary.lodging_spans(conn)
+        reservations = itinerary.lodging_reservations(conn)
+        report = _evidence(conn, None, None, None, scheduled=scheduled, reservations=reservations)
+        plans = _scheduled(scheduled, reservations, report["nights"])
+        dates = {date.fromisoformat(p["arrival"]) + timedelta(days=i)
+                 for p in plans for i in range(p["nights"])}
+        return {**report, "scheduled": plans, "planned_dates": len(dates)}
+    finally:
+        conn.execute("RELEASE lodging_overview")
+
+
+def _evidence(conn, trip_id, area, night_date, *, scheduled=None, reservations=None):
     """Owner-only read. Require a home baseline and keep alternatives separate.
 
     Check-ins and hotel photos may predate a dwell. Look from the preceding
@@ -174,8 +223,10 @@ def _evidence(conn, trip_id, area, night_date):
     if night_date and not candidates:
         return {"nights": [], "other_checkins": [], "has_home": True}
     checkins = _hotel_checkins(conn)
-    scheduled = itinerary.lodging_spans(conn)
-    reservations = itinerary.lodging_reservations(conn)
+    if scheduled is None:
+        scheduled = itinerary.lodging_spans(conn)
+    if reservations is None:
+        reservations = itinerary.lodging_reservations(conn)
     photos = _photos(conn, min(r[3] for r in candidates), max(r[4] for r in candidates)) if candidates else []
     nights = []
     for stay, night, trip, start, end, key, stamp in candidates:
@@ -189,10 +240,7 @@ def _evidence(conn, trip_id, area, night_date):
                              "provider", "name", "arrival", "departure", "events"))
         plans.extend(_bookings(reservations, night, stamp, observed))
         pois = places.places_within(conn, lat, lon, RADIUS_M, sectors=("lodging",))
-        hit = geo.locate(lat, lon)
-        near = None
-        if hit and hit["distance_m"] <= 40000:
-            near = (hit["city"] if hit["distance_m"] <= 15000 else hit["region"]) or hit["country"]
+        near = _near(lat, lon)
         nights.append({"night": night, "stay_id": stay["id"], "zone": stay["zone"], "review": _answer(conn, key),
                        "near": near,
                        "started_local": stay["started_local"], "ended_local": stay["ended_local"],

@@ -100,6 +100,22 @@ export function drawPlans(container, entries, esc) {
   }
 }
 
+export function drawStayPlan(container, item) {
+  const row = document.createElement('article');
+  row.className = 'stay-plan';
+  const line = (tag, text) => row.append(Object.assign(document.createElement(tag), { textContent: text }));
+  line('b', item.name);
+  line('div', `${item.arrival} → ${item.departure} · ${item.nights} planned night${item.nights === 1 ? '' : 's'}`);
+  line('small', [providers[item.provider], item.near && `near ${item.near}`, 'Stay unverified'].filter(Boolean).join(' · '));
+  if (item.overlaps) line('small', `Dates overlap ${item.overlaps} other plan${item.overlaps === 1 ? '' : 's'}.`);
+  line('small', item.gps_dates.length ? `Related GPS nights · ${item.gps_dates.join(', ')}` : 'No related GPS nights');
+  if (item.provider === 'tripit') {
+    planCheckins(row, { provider: item.provider, id: item.events[0], kind: 'lodging_in', name: item.name }, item);
+  }
+  container.append(row);
+  return row;
+}
+
 export function drawLodging(container, report, { esc, push, inTrip, showPhoto, onReview }) {
   function tripLink(el, r) {
     if (!inTrip && r.trip_id) {
@@ -108,6 +124,24 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto, o
       btn.onclick = () => push('trip', r.trip_id, r.trip || 'Trip');
       el.append(btn);
     }
+  }
+  if (report.scheduled?.length) {
+    const plans = document.createElement('details');
+    plans.className = 'stay-plans';
+    plans.open = !report.nights.length;
+    const summary = document.createElement('summary');
+    summary.textContent = `Planned stays (${report.scheduled.length}) · ${report.planned_dates} distinct night${report.planned_dates === 1 ? '' : 's'}`;
+    plans.append(summary);
+    for (const item of report.scheduled) {
+      const row = drawStayPlan(plans, item);
+      for (const day of item.gps_dates) {
+        const open = document.createElement('button');
+        open.textContent = `See day · ${day}`;
+        open.onclick = () => push('day', day, day);
+        row.append(open);
+      }
+    }
+    container.append(plans);
   }
   const checks = report.other_checkins;
   if (checks.length) {

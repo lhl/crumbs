@@ -56,6 +56,10 @@ Try asking “What did I have for lunch in Kyoto on 2025-11-24?” or “Where d
 
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.
 
+The first page of `?trip=5` also returns `trip_days` with counts of photo stops, photos in those stops, check-ins and overnight records. Select a date with `?trip=5&on=2025-11-24`. This filters the stops before pagination. The first page includes `trip_day.checkins` and that night's lodging evidence, even when the stop list is empty. A missing UTC interval makes the check-in count and list null. Every page includes the current `trip_key` so a client can detect regrouping.
+
+The day of a stop is the local date of its first photo. A night uses the previous evening's date for the local 03:00 observation. A check-in must fall between the first and last stop in UTC, inclusive. Its date uses the recorded offset, or UTC if missing. That date may lie outside the camera dates. Time overlap alone cannot identify a stop or establish that the venue was part of the trip. The full calendar (`?day=…`) is independent of trip membership.
+
 `GET /v1/photos?q=soup&scope=all` searches up to 160 characters across current readings with an in-memory index. Results include at most 24 photos per page, newest first and undated last. Send `next` or `previous` as `offset`. Other scopes are `caption`, `text`, `privacy`, `ungrouped` and `undated`. Only the active vision model, checkpoint and description version contribute captions.
 
 With `grouped=1`, only groups that match in full are folded before pagination. `matched` counts all matching photos and `total` counts tiles. Each cover includes `burst.photos` and the minimum pairwise cosine in `burst.minimum`. By default `grouped=0`.

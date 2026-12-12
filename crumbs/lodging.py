@@ -131,15 +131,15 @@ def review(conn, key, revision, decision, name=None):
         return _answer(conn, key)
 
 
-def evidence(conn, trip_id=None, *, area=None):
+def evidence(conn, trip_id=None, *, area=None, night_date=None):
     conn.execute("SAVEPOINT lodging_read")
     try:
-        return _evidence(conn, trip_id, area)
+        return _evidence(conn, trip_id, area, night_date)
     finally:
         conn.execute("RELEASE lodging_read")
 
 
-def _evidence(conn, trip_id, area):
+def _evidence(conn, trip_id, area, night_date):
     """Owner-only read. Require a home baseline and keep alternatives separate.
 
     Check-ins and hotel photos may predate a dwell. Look from the preceding
@@ -155,9 +155,6 @@ def _evidence(conn, trip_id, area):
     homes = home.active_index(conn)
     if not homes.periods:
         return {"nights": [], "other_checkins": [], "has_home": False}
-    checkins = _hotel_checkins(conn)
-    scheduled = itinerary.lodging_spans(conn)
-    reservations = itinerary.lodging_reservations(conn)
     linked = set()
     candidates = []
     away = list(_nights(conn, homes))
@@ -166,12 +163,19 @@ def _evidence(conn, trip_id, area):
             ((key, s["center_lat"], s["center_lon"]) for key, _, _, s in away), area)
         away = [item for item in away if item[0] in matches]
     for key, night, stamp, stay in away:
+        if night_date and night != night_date:
+            continue
         trip = _trip(trips, stamp.isoformat(" "))
         if trip_id is not None and (not trip or trip["id"] != trip_id):
             continue
         start = (stamp - timedelta(hours=12)).isoformat(" ")
         end = (stamp + timedelta(hours=6)).isoformat(" ")
         candidates.append((stay, night, trip, start, end, key, stamp))
+    if night_date and not candidates:
+        return {"nights": [], "other_checkins": [], "has_home": True}
+    checkins = _hotel_checkins(conn)
+    scheduled = itinerary.lodging_spans(conn)
+    reservations = itinerary.lodging_reservations(conn)
     photos = _photos(conn, min(r[3] for r in candidates), max(r[4] for r in candidates)) if candidates else []
     nights = []
     for stay, night, trip, start, end, key, stamp in candidates:
@@ -197,7 +201,7 @@ def _evidence(conn, trip_id, area):
                        "plans": plans, "nearby_count": len(pois),
                        "nearby": [{k: p[k] for k in ("id", "name", "source", "distance_m")} for p in pois[:3]]})
     others = []
-    if area:
+    if area or night_date:
         return {"nights": nights, "other_checkins": [], "has_home": True}
     for r in checkins:
         trip = _trip(trips, r["checked_utc"])

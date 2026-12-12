@@ -114,6 +114,19 @@ class TripQuestions(TestCase):
             self.c.execute("UPDATE checkin_observations SET offset_min=-300 WHERE venue_id='same'")
         page = history.read(self.c, {"trip": ["5"]})
         self.assertEqual(page["checkins_in_window"], 3)  # includes the simulated lodging check-in
+        by_day = {item["day"]: item for item in page["trip_days"]}
+        self.assertEqual(by_day["2025-11-23"],
+                         {"day": "2025-11-23", "stops": 0, "photos": 0, "checkins": 1, "nights": 0})
+        self.assertEqual(by_day["2025-11-24"]["nights"], 1)
+        detail = history.read(self.c, {"trip": ["5"], "on": ["2025-11-23"]})
+        self.assertEqual(detail["trip_key"], page["trip_key"])
+        self.assertEqual(detail["stops"], [])
+        only, = detail["trip_day"]["checkins"]
+        self.assertEqual((only["name"], only["time"], only["offset_min"]), ("Shop 1", "2025-11-23 22:00:00", -300))
+        self.assertEqual(set(only), {"id", "name", "category", "time", "checked_utc", "offset_min", "provider"})
+        self.assertFalse(detail["lodging"]["nights"])
+        self.assertNotIn("trip_name", detail)
+        self.assertNotIn("plans", detail)
         response = agent.run_agent(self.c, "Check-ins at Shop during my latest trip?",
                                    chat=Mock(side_effect=AssertionError("must be local")))
         self.assertEqual([r["name"] for r in response["checkins"]], ["Shop 2", "Shop 1"])
@@ -137,3 +150,45 @@ class TripQuestions(TestCase):
         self.c.execute("DELETE FROM trip_visits WHERE visit_id=2")
         with self.assertRaisesRegex(LookupError, "trip changed"):
             checkins.timeline(self.c, params)
+
+    def test_selected_trip_date_is_scoped_and_handles_missing_time_information(self):
+        c = self.c
+        add(c, key="utc", venue="utc", name="UTC Station", when="2025-11-24 04:00:00")
+        with c:
+            c.execute("UPDATE checkin_observations SET offset_min=NULL WHERE venue_id='utc'")
+            c.execute("UPDATE visits SET local_date='2025-11-24' WHERE id IN (2,3)")
+        params = {"trip": ["5"], "on": ["2025-11-24"]}
+        with patch.object(history, "PAGE_SIZE", 1):
+            first = history.read(c, params)
+            second = history.read(c, {**params, "offset": ["1"]})
+        self.assertEqual((first["total"], first["next"], second["next"]), (2, 1, None))
+        self.assertEqual([p["stops"][0]["visit_id"] for p in (first, second)], [1, 2])
+        self.assertNotIn("trip_day", second)
+        self.assertNotIn("lodging", second)
+        self.assertEqual(len(first["lodging"]["nights"]), 1)
+        self.assertFalse(first["lodging"]["other_checkins"])
+        event = next(r for r in first["trip_day"]["checkins"] if r["name"] == "UTC Station")
+        self.assertIsNone(event["offset_min"])
+        self.assertEqual(event["time"], event["checked_utc"])
+        with patch.object(lodging, "_photos", side_effect=AssertionError("no night on this date")):
+            self.assertFalse(lodging.evidence(c, 5, night_date="2025-11-25")["nights"])
+        for invalid in ({"on": ["2025-11-24"]}, {"trip": ["5"], "on": ["2025-11-24", "2025-11-25"]},
+                        {"day": ["2025-11-24"], "on": ["2025-11-24"]}, {"trip": ["5"], "on": ["20251124"]}):
+            with self.assertRaises(ValueError):
+                history.read(c, invalid)
+        with self.assertRaises(LookupError):
+            history.read(c, {**params, "on": ["2030-01-01"]})
+        c.execute("UPDATE trips SET started_utc=NULL")
+        self.assertIsNone(history.read(c, params)["trip_day"]["checkins"])
+        self.assertIsNone(history.read(c, {"trip": ["5"]})["trip_days"][0]["checkins"])
+
+    def test_night_evidence_survives_without_a_stop_on_the_night_date(self):
+        with self.c:
+            self.c.execute("UPDATE visits SET local_date='2025-11-25'")
+        params = {"trip": ["5"]}
+        page = history.read(self.c, params)
+        self.assertEqual(page["trip_days"][0]["stops"], 0)
+        self.assertEqual(page["trip_days"][0]["nights"], 1)
+        detail = history.read(self.c, {**params, "on": ["2025-11-24"]})
+        self.assertFalse(detail["stops"])
+        self.assertEqual(len(detail["lodging"]["nights"]), 1)

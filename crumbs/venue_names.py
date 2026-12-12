@@ -1,7 +1,6 @@
 """Offline name comparisons. Aliases are search hints, never identity or presence."""
 from collections import Counter
 from dataclasses import dataclass
-import json
 import re
 import subprocess
 import unicodedata
@@ -79,11 +78,7 @@ def _references(conn):
     for vid, ref, places, result, food in checkins.evaluation_cases(conn, refs):
         candidates = {p["id"]: names.place_names(p) for p in places
                       if haversine_m(p["lat"], p["lon"], ref["lat"], ref["lon"]) <= checkins.IDENTITY_M}
-        readings = set()
-        for (data,) in conn.execute(
-                """SELECT e.data_json FROM visit_media vm JOIN current_extraction e
-                   ON e.media_id=vm.media_id WHERE vm.visit_id=?""", (vid,)):
-            readings.update(r["name"] for r in json.loads(data).get("place_name_candidates", []) if r.get("name"))
+        readings = names.photo_names(conn, vid)
         yield ref["venue_name"], candidates, result["top_place_id"] if result else None, readings, food
 
 

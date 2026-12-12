@@ -175,3 +175,11 @@ def place_names(row) -> list[str]:
     except (KeyError, IndexError, ValueError, TypeError):
         pass
     return names
+
+
+def photo_names(conn, visit_id) -> set[str]:
+    """Distinct place readings from the active extractions at one stop."""
+    return {item["name"] for (data,) in conn.execute(
+        """SELECT e.data_json FROM visit_media vm JOIN current_extraction e
+           ON e.media_id=vm.media_id WHERE vm.visit_id=?""", (visit_id,))
+        for item in json.loads(data).get("place_name_candidates", []) if item.get("name")}

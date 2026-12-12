@@ -37,6 +37,7 @@ def register(add):
     add("evaluate-names", evaluate_names, "compare offline name variants against check-ins without changing scores")
     add("evaluate-places", evaluate_places, "compare offline place guesses against check-in references")
     add("evaluate-repeats", evaluate_repeats, "compare visual and GPS repeat visits against check-in venue IDs")
+    add("evaluate-history", evaluate_history, "test earlier Foursquare check-ins as clues to later photo stops")
     cal = add("calibrate", calibrate, "fit reconcile weights from owner answers (report only unless --apply)")
     action = cal.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true", help="store the fitted weights and make reconcile use them")
@@ -99,6 +100,12 @@ def evaluate_places(conn, args):
 
 def evaluate_repeats(conn, args):
     from ..repeats import evaluate
+
+    print(json.dumps(evaluate(conn), indent=2))
+
+
+def evaluate_history(conn, args):
+    from ..venue_history import evaluate
 
     print(json.dumps(evaluate(conn), indent=2))
 

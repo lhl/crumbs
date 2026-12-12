@@ -102,6 +102,14 @@ Each row includes all earlier rules. `strict` uses the normal benchmark. `compac
 
 Among 926 scored pairs in the local archive, 124 shared an ID. With a minimum cosine of 0.80, 50 of 68 pairs agreed. Among 38 stops with a repeat and an alternative, nearest GPS agreed 29 times and highest cosine agreed 28 times. These proxy results leave the place ranking unchanged.
 
+### Compare earlier check-ins
+
+Run `crumbs evaluate-history` to test earlier Foursquare venues as clues to later camera stops. Each unambiguous reference from `evaluate-places` stays in the denominator. A candidate needs a known offset, an earlier local date and a check-in more than 24 hours before the stop. The current version of each observation is used, so its name or coordinates may include subsequent provider edits. The comparison needs no photos from the earlier visit.
+
+At each radius, `choices` counts stops with any earlier venue, `multiple` counts those with several and `same` counts those with the reference venue ID. `additional` is the part of `same` missed by the strict directory comparison. `nearest`, `most_dates` and `latest` count first choices that agreed. Distinct dates and recency use distance to break ties, then the local observation ID. `one_photo_match` counts stops where exactly one earlier venue matched a distinctive extracted place name after normalization. `photo_same` counts agreements among those stops.
+
+In the local archive, 306 of 562 food stops had choices within 150 m. In 237 cases there were several venues. Earlier check-ins included the reference ID at 120 stops, including 88 without a strict directory match. Nearest agreed 95 times, most dates 62 and latest 60. A unique name reading agreed 11 of 12 times. These are small or noisy proxy samples. The command prints counts and leaves the live place scores unchanged.
+
 ## Link venues across sources
 
 `crumbs run --no-inference` compares the latest check-ins to the local place directory, including years without photos. The `place-links` stage reports distinct venues and counts of pairs. `crumbs status` counts current pairs across all states. An edit to either source hides old links until the next run.

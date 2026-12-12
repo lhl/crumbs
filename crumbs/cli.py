@@ -10,7 +10,7 @@ import argparse
 from pathlib import Path
 from typing import get_args
 
-from . import config, db, sources
+from . import config, db, labels, sources
 from .places import Sector
 
 
@@ -53,6 +53,8 @@ def main(argv=None) -> int:
     p_docs.add_argument("photo", metavar="ID", type=int, nargs="?", help="show private fields for one photo")
     p_eval = sub.add_parser("classify-labeled", help="evaluate the decision model on owner-labeled photos only")
     p_eval.add_argument("--workers", type=int, default=4)
+    p_eval.add_argument("--cue", choices=labels.EVIDENCE,
+                        help="send only photos with a yes or no answer to this cue instead of category labels")
     p_cls.add_argument("--workers", type=int, default=4)
     p_exp = sub.add_parser("export-spike", help="export private map GeoJSON for offline analysis")
     p_exp.add_argument("--out", default="-")
@@ -329,7 +331,8 @@ def main(argv=None) -> int:
         from .classify import classify_all
 
         try:
-            stats = classify_all(conn, workers=args.workers, labeled_only=args.cmd == "classify-labeled")
+            stats = classify_all(conn, workers=args.workers, labeled_only=args.cmd == "classify-labeled",
+                                 cue=getattr(args, "cue", None))
         except ValueError as e:
             ap.error(str(e))
         print(args.cmd, stats)

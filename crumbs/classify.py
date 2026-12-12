@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 
 from .images import model_image
-from . import config, model_batch, model_endpoints
+from . import config, labels, model_batch, model_endpoints
 
 MODEL = config.LOCAL_MODEL
 
@@ -46,8 +46,7 @@ PROMPT = (
 )
 
 
-EVIDENCE_ENUM = ["dish", "menu", "receipt", "sign", "storefront", "interior",
-                 "lodging", "landmark", "people", "nature", "document", "other"]
+EVIDENCE_ENUM = list(labels.EVIDENCE)
 _EVIDENCE_HINTS = [
     ("menu", "menu"), ("receipt", "receipt"), ("sign", "sign"), ("storefront", "storefront"),
     ("shop front", "storefront"), ("interior", "interior"), ("indoor", "interior"),
@@ -119,23 +118,33 @@ def classify_one(image_path: Path, *, target=None) -> dict:
     return {"parsed": normalize_labels(parsed), "raw": resp, "content": content}
 
 
-def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False) -> dict:
+def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cue=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
+    if cue is not None and (not labeled_only or cue not in EVIDENCE_ENUM):
+        raise ValueError("Choose a classifier cue for a labeled comparison")
+    if labeled_only and pending is not None:
+        raise ValueError("The evaluation sample is determined by owner labels")
     servers = model_endpoints.batch_targets("decision")
     for server in servers:
         server.key()
     model, checkpoint = servers[0].storage_model, servers[0].checkpoint
-    if labeled_only and pending is not None:
-        raise ValueError("The evaluation sample is determined by owner category labels")
     role = "comparator" if labeled_only else "production"
-    sample = ("JOIN (SELECT DISTINCT media_id FROM labels WHERE source='user' AND field='category') l "
-              "ON l.media_id=m.id" if labeled_only else "")
+    sample, params = "", ()
+    if cue is not None:
+        # Do not include category-only photos, superseded judgments or an unsure answer.
+        sample = """JOIN (SELECT media_id FROM labels WHERE value IN ('yes','no') AND id IN
+                  (SELECT max(id) FROM labels WHERE source='user' AND field=? GROUP BY media_id)) l
+                  ON l.media_id=m.id"""
+        params = ("cue:evidence_types." + cue,)
+    elif labeled_only:
+        sample = """JOIN (SELECT DISTINCT media_id FROM labels WHERE source='user' AND field='category') l
+                    ON l.media_id=m.id"""
     rows = pending if pending is not None else conn.execute(
         f"""SELECT m.id, m.content_hash FROM media_items m {sample}
            LEFT JOIN classifications c ON c.media_id = m.id AND c.model = ? AND c.checkpoint = ? AND c.role = ?
            WHERE c.id IS NULL ORDER BY m.id""",
-        (model, checkpoint, role),
+        (*params, model, checkpoint, role),
     ).fetchall()
 
     def save(media_id, result):

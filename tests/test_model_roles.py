@@ -18,6 +18,36 @@ class ModelRoleTests(TestCase):
         self.c = db.connect(self.path)
         self.addCleanup(self.c.close)
 
+    def test_cue_scope_excludes_category_only_uncertain_and_superseded_answers(self):
+        c = self.c
+        db.init_schema(c)
+        build_store(c)
+        with c:
+            c.executemany("INSERT INTO labels(media_id,field,value,method) VALUES (?,?,?,'sample')", [
+                (1, "category", "food"), (1, "cue:evidence_types.menu", "yes"),
+                (2, "cue:evidence_types.dish", "yes"), (2, "cue:evidence_types.dish", "unsure"),
+                (3, "cue:evidence_types.dish", "no"), (3, "cue:evidence_types.menu", "yes")])
+        item = {"parsed": {"category": "food", "evidence_types": ["menu"]}, "raw": {}}
+        with patch("crumbs.classify.classify_one", return_value=item) as predict:
+            with self.assertRaises(ValueError):
+                classify.classify_all(c, cue="dish")
+            with self.assertRaises(ValueError):
+                classify.classify_all(c, labeled_only=True, cue="privacy_cues.faces")
+            with self.assertRaises(ValueError):
+                classify.classify_all(c, labeled_only=True, pending=[1], cue="dish")
+            self.assertEqual(classify.classify_all(c, labeled_only=True, cue="receipt")["classified"], 0)
+            predict.assert_not_called()
+            self.assertEqual(classify.classify_all(c, labeled_only=True, cue="dish")["classified"], 1)
+            self.assertEqual(predict.call_args.args[0].name, "hash3.jpg")
+            self.assertEqual(classify.classify_all(c, labeled_only=True, cue="dish")["classified"], 0)
+            self.assertEqual(classify.classify_all(c, labeled_only=True, cue="menu")["classified"], 1)
+            self.assertEqual(predict.call_args.args[0].name, "hash1.jpg")
+            self.assertEqual(classify.classify_all(c, labeled_only=True)["classified"], 0)
+            self.assertEqual(predict.call_count, 2)
+        self.assertEqual(c.execute("SELECT count(*) FROM current_classification").fetchone()[0], 3)
+        run, = score.compare_models(c)["cue_checks"]["evidence_types.dish"]["sample"]["runs"]
+        self.assertEqual((run["all"]["tn"], run["all"]["unsure"]), (1, 1))
+
     def test_old_comparators_are_tagged_only_when_known_or_replaced(self):
         c = self.c
         with patch.object(migrations, "MIGRATIONS", [m for m in migrations.MIGRATIONS if m[0] < 22]):

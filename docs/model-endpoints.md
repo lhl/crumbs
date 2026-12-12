@@ -170,7 +170,9 @@ On the 440-photo historical comparison, the active rule selected 117 photos, inc
 
 `crumbs classify-labeled` **calls the configured decision model** for every photo with an owner category label and no comparison read for that checkpoint. This includes assisted and historical labels. With a hosted endpoint, the corresponding image pixels leave the machine. Run it only on a store whose labeled photos you want to send. For example, in a separate Shisa store containing approved test images and labels, use `crumbs-shisa classify-labeled` and then `crumbs-shisa compare-models`.
 
-The comparison is resumable. Its rows have the `comparator` role. They never satisfy a production read, alter the active evidence views or invalidate the review queue, even with an identical model and checkpoint. `crumbs status` counts them separately. `classify`, `extract` and `run` write production rows.
+To select a different set of photos by one question from **Check one cue**, use `crumbs-shisa classify-labeled --cue menu` in the approved store. This can send photos that have no category label. It selects photos whose latest answer to the menu question was yes or no, across all three collection methods. Category labels and ordinary evidence checkboxes do not select photos in this mode. Other answers and skips send nothing. The decision model still reads the full set of classifier fields for each selected photo. Description questions are outside this command.
+
+The comparison is resumable. Its rows have the `comparator` role. A comparison read at the same checkpoint can be reused across questions. These rows never satisfy a production read, alter the active evidence views or invalidate the review queue, even with an identical model and checkpoint. `crumbs status` counts them separately. `classify`, `extract` and `run` write production rows.
 
 ## Try the configured endpoints with synthetic inputs
 

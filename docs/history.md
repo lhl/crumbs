@@ -33,6 +33,8 @@ When a later import renames a listing, your answer keeps the name you reviewed. 
 
 ### Search beyond the ranked candidates
 
+In **Review places** or **History → See evidence**, open **Search offline directory**. Browse the nearest listings, choose a category or enter part of a name and press Enter. This keeps any draft in **Place name**. A listing can be near several businesses. Choose **Confirm this place** only if you recognize it.
+
 The owner can request `GET /v1/review/{id}/directory` for an open question. It returns up to ten listings per page in distance order within 150 m of the photo stop. A stop with no position returns `located: false`. Search uses only the imported directory. The list can miss a business or include several nearby branches.
 
 Supply `q` for a substring of a name or alias (up to 120 characters), `sector` for `food`, `lodging`, `transport`, `attraction` or `shop`, and `offset` from `next` or `previous` to page. The search folds case, Unicode width and punctuation. A result can include the alias that matched.

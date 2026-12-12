@@ -39,6 +39,78 @@ from test_stop_boundaries import sample as stop_sample
 from test_venue_preferences import record as venue_record
 
 
+def directory_options(browser, root, web, errors):
+    from test_directory_review import fixture
+
+    store = root / "choices.db"
+    with closing(fixture()) as source, closing(db.connect(store)) as c:
+        source.backup(c)
+        with c:
+            c.execute("UPDATE visits SET center_lat=NULL WHERE id=2")
+            c.execute("UPDATE places SET name='Glass <Gallery>' WHERE id=12")
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{url}'")
+        writes = []
+        page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
+        page.goto(web)
+        page.locator("#btn-history").click()
+        page.locator(".history-tile").click()
+        page.get_by_text("See evidence", exact=True).click()
+        history = page.locator("#history .directory-review")
+        history.locator("summary").click()
+        expect(history.locator(".candidate")).to_have_count(10)
+        expect(history.locator(".candidate").first).to_contain_text("In question")
+        history.get_by_text("Next listings").click()
+        expect(history).to_contain_text("11–12 of 12 within 150 m")
+        expect(history).to_contain_text("Glass <Gallery>")
+        expect(history.locator("gallery")).to_have_count(0)
+        history.get_by_text("Previous listings").click()
+        expect(history).to_contain_text("1–10 of 12")
+        page.locator("#history-close").click()
+        page.locator("#btn-review").click()
+        kind = page.locator("#review-kind")
+        kind.select_option("unknown-food")
+        inbox = page.locator("#inbox .directory-review")
+        inbox.locator("summary").click()
+        expect(inbox).to_contain_text("No position for this stop")
+        expect(inbox.locator("form")).to_be_hidden()
+        kind.select_option("place")
+        expect(page.locator("#inbox .review")).to_have_attribute("data-q", "10")
+        inbox.locator("summary").click()
+        expect(inbox.locator(".candidate")).to_have_count(10)
+        inbox.get_by_label("Listing category").select_option("shop")
+        expect(inbox).to_contain_text("No listings within 150 m")
+        inbox.get_by_label("Listing category").select_option("attraction")
+        expect(inbox).to_contain_text("1–10 of 11")
+        page.locator("#inbox").get_by_label("Place name", exact=True).fill("Unsubmitted name")
+        search = inbox.get_by_label("Listing name or alias")
+        search.fill("の館")
+        expect(inbox.locator(".candidate")).to_have_count(0)
+        search.press("Enter")
+        expect(inbox).to_contain_text("Also listed as 水の館")
+        expect(inbox).to_contain_text("1 listing within 150 m")
+        assert not writes
+        for width in (320, 390, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.locator("#inbox").evaluate("el => el.scrollWidth <= el.clientWidth")
+            assert inbox.evaluate("el => el.scrollWidth <= el.clientWidth")
+        with closing(db.connect(store)) as c, c:
+            c.execute("UPDATE places SET name='New Gallery' WHERE id=12")
+        inbox.get_by_text("Confirm this place").click()
+        expect(inbox).to_contain_text("Could not save")
+        expect(page.locator("#inbox").get_by_label("Place name", exact=True)).to_have_value("Unsubmitted name")
+        inbox.get_by_text("Find listings").click()
+        expect(inbox).to_contain_text("New Gallery")
+        inbox.get_by_text("Confirm this place").click()
+        expect(page.locator("#inbox-history")).to_contain_text("confirmed · New Gallery")
+        expect(page.locator("#review-calibration")).to_contain_text("0 confirmed · 0 rejected")
+        assert writes == [url + "/v1/review/10"] * 2
+        page.close()
+
+
 def gallery_without_webgl(browser, web, url, errors):
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.set_default_timeout(8000)
@@ -1090,7 +1162,7 @@ def main(root):
         expect(page.locator("#inbox-focus")).to_contain_text("Do you remember")
         assert page.evaluate("document.querySelector('#inbox').scrollWidth <= innerWidth")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.locator("#inbox input").fill("Synthetic Tea")
+        page.locator("#inbox .review input").fill("Synthetic Tea")
         page.locator("#inbox [data-answer=name]").click()
         expect(page.locator("#inbox-status")).to_contain_text("0 left")
         expect(page.locator("#inbox-history")).to_contain_text("Synthetic Tea")
@@ -1501,6 +1573,7 @@ def main(root):
         expect(page.locator("#ask-box")).to_be_hidden()
         assert not any("/v1/" in u for u in requests)
         map_clocks(browser, web, url, errors)
+        directory_options(browser, root, web, errors)
         map_privacy(browser, web, errors)
         gallery_without_webgl(browser, web, url, errors)
         photo_offsets(browser, root, web, errors)

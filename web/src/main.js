@@ -510,7 +510,7 @@ const archive = createHistory({
   },
 });
 
-async function answerReview(box, answer, choice) {
+async function answerReview(box, answer, choice, message = box.querySelector(':scope > [role=status]')) {
   if (box.dataset.saving) return;
   const body = { answer };
   if (answer === 'select') body.choice = choice;
@@ -519,8 +519,9 @@ async function answerReview(box, answer, choice) {
     if (!body.name) return;
   }
   box.dataset.saving = '1';
-  box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-  box.querySelector('[role=status]').textContent = 'Saving…';
+  const controls = box.closest('.ask-card').querySelectorAll('.review button, .directory-review :is(button, input, select)');
+  controls.forEach((b) => { b.disabled = true; });
+  message.textContent = 'Saving…';
   try {
     const r = await apiFetch(`/v1/review/${box.dataset.q}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -537,8 +538,8 @@ async function answerReview(box, answer, choice) {
     archive.refresh();
   } catch (e) {
     delete box.dataset.saving;
-    box.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-    box.querySelector('[role=status]').textContent = `Could not save: ${e.message}`;
+    controls.forEach((b) => { b.disabled = false; });
+    message.textContent = `Could not save. ${e.message}`;
   }
 }
 

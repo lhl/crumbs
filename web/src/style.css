@@ -159,6 +159,20 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 :is(#inbox, #history) .candidate > div { flex: 1 1 160px; min-width: 0; }
 :is(#inbox, #history) .candidate > span { color: #52665d; font-size: 13px; }
 :is(#inbox, #history) .candidate button { color: #14523f; border-color: #95bdae; }
+:is(#inbox, #history) .candidate [role=status] { flex-basis: 100%; color: #9a3518; }
+.candidate [role=status]:empty { display: none; }
+.directory-review { margin-top: 16px; border-top: 1px solid #dae5de; font-size: 14px; overflow-wrap: anywhere; }
+.directory-review summary { padding: 14px 0 4px; color: #14523f; font-weight: 650; cursor: pointer; }
+.directory-review form:not([hidden]), .directory-pages { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+:is(#inbox, #history) .directory-review input { flex: 1 1 150px; min-width: 0; padding: 9px 12px; border: 1px solid #b0c6be; border-radius: 10px; }
+.directory-review select { padding: 8px 10px; border-color: #b0c6be; max-width: 100%; }
+:is(#inbox, #history) .directory-review form button { background: #14523f; color: white; border-color: #14523f; }
+.directory-status { margin: 12px 0; color: #425d53; line-height: 1.5; scroll-margin-top: 16px; }
+.directory-pages { justify-content: space-between; }
+@media (max-width: 520px) {
+  :is(#inbox, #history) .directory-review input { flex-basis: 100%; }
+  .directory-review select { flex-grow: 1; }
+}
 #inbox time { font-size: 12px; color: #586761; }
 #inbox-history summary, .stop-review summary { margin-top: 6px; color: #14523f; cursor: pointer; font-weight: 600; }
 .stop-review { margin-top: 14px; font-size: 14px; }

@@ -14,6 +14,7 @@ the path and size rules carry most of the weight.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -40,10 +41,15 @@ FORBIDDEN_SUFFIXES = (
     ".p12",
     ".pfx",
     ".keystore",
+    ".creds",
     # location-history exports (personal movement data)
     ".gpx",
     ".kml",
     ".kmz",
+    ".ics",
+    ".ical",
+    # local evidence databases including journals and WAL files
+    *(ext + suffix for ext in (".db", ".sqlite", ".sqlite3") for suffix in ("", "-wal", "-shm", "-journal")),
     # model weights and large model artifacts
     ".safetensors",
     ".gguf",
@@ -69,6 +75,9 @@ ALLOWED_ENV_NAMES = {".env.example", ".env.sample", ".env.template"}
 
 # High-confidence secret patterns in text content.
 SECRET_PATTERNS = (
+    (re.compile(r"(?im)^\s*BEGIN:VCALENDAR\s*$"), "calendar export"),
+    (re.compile(r"(?im)^\s*(?:export\s+)?(?:SHISA_API_KEY|FOURSQUARE_ACCESS_TOKEN|FOURSQUARE_CLIENT_SECRET)"
+                r"\s*=\s*['\"]?[a-zA-Z0-9_.~-]{16,}"), "provider credential assignment"),
     (re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----"), "private key block"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), "GitHub token"),
@@ -87,20 +96,20 @@ SECRET_PATTERNS = (
 
 def git_lines(*args: str) -> list[str]:
     result = subprocess.run(
-        ["git", *args], cwd=ROOT, check=False, text=True,
+        ["git", *args], cwd=ROOT, check=False,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     if result.returncode != 0:
-        raise SystemExit(f"error: git {' '.join(args)} failed: {result.stderr.strip()}")
-    return [line for line in result.stdout.splitlines() if line]
+        raise SystemExit(f"error: git {' '.join(args)} failed: {os.fsdecode(result.stderr).strip()}")
+    return [os.fsdecode(path) for path in result.stdout.split(b"\0") if path]
 
 
 def staged_paths() -> list[str]:
-    return git_lines("diff", "--cached", "--name-only", "--diff-filter=ACMR")
+    return git_lines("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
 
 
 def tracked_paths() -> list[str]:
-    return git_lines("ls-files")
+    return git_lines("ls-files", "-z")
 
 
 def index_blob(path: str) -> bytes:
@@ -116,10 +125,10 @@ def index_blob(path: str) -> bytes:
 def path_violation(path: str) -> str | None:
     lower = path.lower()
     name = Path(lower).name
-    if name in ALLOWED_ENV_NAMES:
-        return None
     if lower.startswith(FORBIDDEN_DIR_PREFIXES):
         return "personal-data directory (keep photos/location exports out of git; see AGENTS.md)"
+    if name in ALLOWED_ENV_NAMES:
+        return None
     if name in FORBIDDEN_NAMES or name.startswith(".env."):
         return "credential/env file"
     if lower.endswith(FORBIDDEN_SUFFIXES):
@@ -137,6 +146,9 @@ def check(paths: list[str], from_index: bool) -> list[str]:
         blob = index_blob(path) if from_index else (ROOT / path).read_bytes()
         if len(blob) > MAX_FILE_BYTES:
             errors.append(f"{path}: {len(blob)} bytes exceeds the {MAX_FILE_BYTES}-byte public-repo limit")
+            continue
+        if blob.startswith(b"SQLite format 3\x00"):
+            errors.append(f"{path}: SQLite database")
             continue
         if b"\x00" in blob[:8192]:
             continue  # binary: path/size rules above already applied

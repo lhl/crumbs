@@ -61,6 +61,24 @@ class PhotoTests(TestCase):
         self.assertEqual(list(self.analysis.iterdir()), [])
         self.assertTrue(importer.make_analysis_image(self.photo, self.dest))
 
+    def test_corrupt_interior_is_repaired_and_only_clean_outputs_are_published(self):
+        from PIL import Image
+
+        self.analysis.mkdir(parents=True)
+        bad = b"\xff\xd8not a jpeg\xff\xd9"
+        self.dest.write_bytes(bad)
+
+        def tagged(cmd, **opts):
+            Image.new("RGB", (16, 16)).save(cmd[-1], comment=b"private")
+
+        with patch("crumbs.importer.subprocess.run", side_effect=tagged):
+            self.assertFalse(importer.make_analysis_image(self.photo, self.dest))
+        self.assertEqual(self.dest.read_bytes(), bad)
+        self.assertFalse(importer.make_analysis_image(self.dest, self.dest))
+        self.assertEqual(self.dest.read_bytes(), bad)
+        self.assertTrue(importer.make_analysis_image(self.photo, self.dest))
+        self.assertEqual(images.jpeg_status(self.dest, 1024), "ok")
+
     def test_conversion_does_not_lock_database_and_incomplete_gps_stays_unknown(self):
         c = db.connect(self.store)
         self.addCleanup(c.close)

@@ -24,7 +24,7 @@ A directory scan rereads metadata and hashes files. There is no persistent direc
 
 The `segments` stage uses grouped stops, trips, home periods and overnight GPS dwells to build [trip legs](history.md#trip-legs). Owner stay answers update the confirmation counts when you read a trip. They do not change the movement observations.
 
-Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its start and end markers. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Duplicate content can repair a missing or truncated analysis image. A marker check alone cannot detect corruption inside a JPEG.
+Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its size, metadata markers and ability to decode. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Importing the same original again can repair a missing, truncated or undecodable analysis image without creating another photo record.
 
 ## Verify the photo archive
 

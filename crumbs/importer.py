@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .images import MAGICK
+from .images import MAGICK, jpeg_status
 from . import config, originals
 from .capture import capture_fields
 from .exif import TIME_TAGS, read_exif
@@ -20,17 +20,8 @@ from .originals import IMAGE_EXTS, content_hash
 
 
 def _complete_jpeg(path: Path) -> bool:
-    """Reject missing or truncated cache entries before a retry."""
-    try:
-        if not path.is_file() or path.is_symlink():
-            return False
-        with path.open("rb") as stream:
-            if stream.read(2) != b"\xff\xd8":
-                return False
-            stream.seek(-2, 2)
-            return stream.read() == b"\xff\xd9"
-    except OSError:
-        return False
+    """Private legacy copies can retain metadata, but must still decode."""
+    return jpeg_status(path, 1024) in ("ok", "metadata")
 
 
 def make_analysis_image(src: Path, dest: Path) -> bool:
@@ -38,8 +29,10 @@ def make_analysis_image(src: Path, dest: Path) -> bool:
         return False
     if _complete_jpeg(dest):
         return True
-    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
+        if dest.exists() and src.samefile(dest):
+            return False
+        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
             output = Path(tmp) / "frame.jpg"
             # Select frame zero for multi-image HEICs. Publish only a
@@ -49,7 +42,7 @@ def make_analysis_image(src: Path, dest: Path) -> bool:
                  "-strip", "-quality", "85", str(output)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=True,
             )
-            if not _complete_jpeg(output):
+            if jpeg_status(output, 1024) != "ok":
                 return False
             output.chmod(0o600)
             output.replace(dest)

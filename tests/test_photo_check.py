@@ -42,7 +42,7 @@ class PhotoCheckTests(TestCase):
         self.assertNotIn("omit", out.getvalue())
         self.assertNotIn(self.digest, out.getvalue())
         self.path.write_bytes(b"\xff\xd8not a decodable JPEG\xff\xd9")
-        self.assertTrue(importer._complete_jpeg(self.path))
+        self.assertFalse(importer._complete_jpeg(self.path))
         self.original.write_bytes(b"replaced")
         out = StringIO()
         with redirect_stdout(out):

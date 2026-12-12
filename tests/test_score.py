@@ -95,3 +95,33 @@ class ScoreTests(TestCase):
                                       for p in (.7, .8)))
             with self.assertRaisesRegex(ValueError, "line 2"):
                 score.compare_models(self.c, [f"saved={path}"])
+
+    def test_evidence_comparison_uses_only_shared_decisions_and_supported_options(self):
+        self.c.execute("UPDATE classifications SET labels_json=? WHERE model='synthetic'",
+                       (json.dumps({"category": "food", "evidence_types": []}),))
+        self.c.execute("UPDATE classifications SET labels_json=? WHERE model!='synthetic'",
+                       (json.dumps({"category": "food", "evidence_types": ["menu"]}),))
+        self.c.executemany("INSERT INTO labels(media_id,field,value) VALUES (?,'evidence',?)",
+                           [(1, "menu"), (2, "people"), (2, "sign"), (3, "dish")])
+        self.c.execute("UPDATE labels SET method='sample' WHERE media_id=1")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "input.jsonl"
+            rows = [{"file": "hash1.jpg", "category": "food", "evidence": [{"label": "menu", "confidence": .9}]},
+                    {"file": "hash2.jpg", "parsed": {"category": "trip", "evidence_types": ["sign"]}},
+                    {"file": "hash3.jpg", "category": "food", "evidence_sims": {"dish": .97}}]
+            path.write_text("\n".join(map(json.dumps, rows)))
+            report = score.compare_models(self.c, [f"decision={path}"])
+            self.assertEqual(report["common_evidence_photos"], 2)
+            current, placeholder, saved = report["runs"]
+            self.assertNotIn("common_evidence", placeholder)
+            self.assertEqual(current["common_evidence"]["recall"], .5)
+            self.assertEqual(saved["common_evidence"]["recall"], 1)
+            self.assertEqual(saved["common_evidence"]["positives"], 2)
+            self.assertEqual(saved["sample_evidence"]["positives"], 1)
+            self.assertIsNone(saved["common_evidence"]["precision"])
+            self.assertNotIn("probability", saved["common_evidence"]["per_label"]["menu"])
+            self.assertNotIn("people", saved["common_evidence"]["per_label"])
+            for extra in ([], {"dish": "yes"}, [{"label": "private"}]):
+                path.write_text(json.dumps(rows[0]) + "\n" + json.dumps({**rows[0], "evidence": extra}))
+                with self.assertRaisesRegex(ValueError, "^Invalid comparison row on line 2$"):
+                    score.compare_models(self.c, [f"decision={path}"])

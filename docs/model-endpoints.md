@@ -136,6 +136,10 @@ Select the visible evidence you can verify. Leave **I checked all visible eviden
 - Precision and the confusion counts use only reviewed options with a model decision. An unmarked option in a partial review is unknown. Historical reviews lack an explicit completeness marker, so they contribute no negatives.
 - Where numeric evidence probabilities exist, the report gives a per-option Brier score and reliability bins on reviewed options. A hard decision alone supplies no probability. `reviewed` counts individual option judgments, while `complete_media` counts photos.
 
+`crumbs compare-models` compares eight shared evidence questions on photos where each participating run recorded cue decisions. These are dish, menu, receipt, sign, storefront, interior, lodging and landmark. The `common_evidence` report excludes older category-only imports with empty placeholder arrays and files containing only embedding similarities. It accepts `evidence_types` lists and historical Shisa `evidence` lists of selected label objects. The selected objects cannot supply probabilities for the missing options.
+
+On the 440-photo comparison set, 73 photos had 91 positive marks for these cues. The active Glimmer classification recovered 34, hosted Shisa DE recovered 76, and local Shisa DE recovered 78. For the 41 photos marked “dish”, the counts were 4, 31 and 32 respectively. All 41 were classified as food by the active model. These positive-only comparisons cannot measure how often models predict extra cues incorrectly.
+
 ### Run a decision comparison
 
 `crumbs classify-labeled` **calls the configured decision model** for every photo with an owner category label and no comparison read for that checkpoint. This includes assisted and historical labels. With a hosted endpoint, the corresponding image pixels leave the machine. Run it only on a store whose labeled photos you want to send. For example, in a separate Shisa store containing approved test images and labels, use `crumbs-shisa classify-labeled` and then `crumbs-shisa compare-models`.

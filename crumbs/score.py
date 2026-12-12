@@ -104,22 +104,23 @@ def _category(truth, predictions):
     }
 
 
-def evidence_scores(by_media, predictions):
+def evidence_scores(by_media, predictions, vocabulary=owner_labels.EVIDENCE):
     """Recall uses all marked positives. Precision requires an explicit review of absences."""
     counts = defaultdict(Counter)
     raw = defaultdict(list)
     labeled = complete = 0
     for mid, labels in by_media.items():
-        positive = set(labels.get("evidence", [])) & set(owner_labels.EVIDENCE)
+        positive = set(labels.get("evidence", [])) & set(vocabulary)
         reviewed = set(json.loads(labels["evidence_reviewed"][-1])) if labels.get("evidence_reviewed") else set()
+        reviewed.intersection_update(vocabulary)
         if not (positive or reviewed):
             continue
         labeled += 1
-        complete += int(set(owner_labels.EVIDENCE) <= reviewed)
+        complete += int(set(vocabulary) <= reviewed)
         prediction = predictions.get(mid, {})
         selected = prediction.get("evidence_types")
         scores = prediction.get("evidence_probs") or {}
-        for key in owner_labels.EVIDENCE:
+        for key in vocabulary:
             actual = key in positive
             matched = isinstance(selected, list) and key in selected
             if actual:
@@ -207,10 +208,32 @@ def score_all(conn) -> dict:
     return report
 
 
+# These eight questions were asked in the historical Shisa runs. Do not
+# interpret the four later options as negative predictions by those runs.
+SHARED_EVIDENCE = ("dish", "menu", "receipt", "sign", "storefront", "interior", "lodging", "landmark")
+
+
+def _file_evidence(row):
+    data = row if "evidence_types" in row else row.get("parsed") or {}
+    if "evidence_types" in data:
+        selected = data["evidence_types"]
+    elif "evidence" in row:
+        # Historical DE results include scores for selected labels only.
+        # Below-threshold scores are missing, so never calibrate this list.
+        if not isinstance(row["evidence"], list):
+            raise ValueError
+        selected = [item["label"] for item in row["evidence"]]
+    else:
+        return None
+    if not isinstance(selected, list) or not all(isinstance(t, str) and t in owner_labels.EVIDENCE for t in selected):
+        raise ValueError
+    return {"evidence_types": sorted(set(selected))}
+
+
 def _from_file(path, by_hash):
     """Historical JSONL classifiers identify analysis JPEGs by content hash.
     Only use the stem for the join. Never open any path named by a record."""
-    predictions, scores = {}, {}
+    predictions, scores, evidence = {}, {}, {}
     with Path(path).expanduser().open(encoding="utf-8") as f:
         for i, line in enumerate(f, start=1):
             if not line.strip():
@@ -231,6 +254,11 @@ def _from_file(path, by_hash):
                     if value not in dist or mid in scores and scores[mid] != dist:
                         raise ValueError
                     scores[mid] = dist
+                cues = _file_evidence(row)
+                if cues is not None:
+                    if mid in evidence and evidence[mid] != cues:
+                        raise ValueError
+                    evidence[mid] = cues
             except (TypeError, AttributeError, KeyError, ValueError):
                 raise ValueError(f"Invalid comparison row on line {i}") from None
             if mid in predictions and predictions[mid] != value:
@@ -238,14 +266,16 @@ def _from_file(path, by_hash):
             predictions[mid] = value
     if not predictions:
         raise ValueError("No predictions matched labeled photos in this store")
-    return predictions, scores
+    return predictions, scores, evidence
 
 
 def compare_models(conn, files=()):
     """Evaluate saved reads on the same photos without touching model selection."""
-    truth = {m: v["category"][0] for m, v in latest_labels(conn).items() if "category" in v}
+    annotations = latest_labels(conn)
+    truth = {m: v["category"][0] for m, v in annotations.items() if "category" in v}
     models = defaultdict(dict)
     scores = defaultdict(dict)
+    evidence = defaultdict(dict)
     for mid, model, checkpoint, role, raw in conn.execute(
             """SELECT media_id,model,checkpoint,role,labels_json
                FROM classifications WHERE media_id IN
@@ -261,6 +291,14 @@ def compare_models(conn, files=()):
                 scores[model, checkpoint, role][mid] = dist
             else:
                 scores[model, checkpoint, role].pop(mid, None)
+            if isinstance(data.get("evidence_types"), list):
+                evidence[model, checkpoint, role][mid] = data
+            else:
+                evidence[model, checkpoint, role].pop(mid, None)
+    # Some historical category-only importers wrote an empty placeholder array.
+    # Require a recorded decision signal before counting it as all-negative.
+    evidence = {k: rows for k, rows in evidence.items()
+                if any(r["evidence_types"] or "evidence_types_raw" in r or r.get("evidence_probs") for r in rows.values())}
     if files:
         by_hash = dict(conn.execute("SELECT content_hash,id FROM media_items WHERE id IN "
                                     "(SELECT media_id FROM labels WHERE source='user' AND field='category')"))
@@ -268,7 +306,10 @@ def compare_models(conn, files=()):
             name, _, path = spec.partition("=")
             if not name or not path or (name, None, "file") in models:
                 raise ValueError("Use a distinct NAME=FILE for each comparison JSONL")
-            models[name, None, "file"], scores[name, None, "file"] = _from_file(path, by_hash)
+            key = (name, None, "file")
+            models[key], scores[key], cues = _from_file(path, by_hash)
+            if cues:
+                evidence[key] = cues
     common = set(truth).intersection(*models.values()) if models else set()
     shared = {m: truth[m] for m in common}
     methods = _methods(conn)
@@ -283,6 +324,9 @@ def compare_models(conn, files=()):
     scored = [s for s in scores.values() if s]
     overlap = set(truth).intersection(*scored) if scored else set()
     shared_scores = {m: truth[m] for m in overlap}
+    common_cues = set(truth).intersection(*evidence.values()) if evidence else set()
+    reviewed = {m: annotations[m] for m in common_cues}
+    sample_reviews = {m: reviewed[m] for m in sample if m in reviewed}
     runs = []
     for key, output in models.items():
         name, checkpoint, role = key
@@ -293,7 +337,12 @@ def compare_models(conn, files=()):
             run["food_probability"] = {"all": probabilities.food_scores(truth, values),
                                        "common": probabilities.food_scores(shared_scores, values),
                                        **({"sample": probabilities.food_scores(sample, values)} if sample else {})}
+        if key in evidence:
+            run["common_evidence"] = evidence_scores(reviewed, evidence[key], SHARED_EVIDENCE)
+            if sample_reviews:
+                run["sample_evidence"] = evidence_scores(sample_reviews, evidence[key], SHARED_EVIDENCE)
         runs.append(run)
     return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
+            "evidence_fields": list(SHARED_EVIDENCE), "common_evidence_photos": len(reviewed),
             "common": len(common), "common_food": sum(t == "food" for t in shared.values()),
             "sample": len(sample), "sample_food": sum(t == "food" for t in sample.values()), "runs": runs}

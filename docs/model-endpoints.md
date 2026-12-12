@@ -2,6 +2,22 @@
 
 Crumbs defaults to Muse Glimmer on `http://127.0.0.1:18080`. Existing `GLIMMER_URL` and `GLIMMER_MODEL` settings still work for self-hosted Glimmer. There is no automatic fallback to a hosted model.
 
+## Run Glimmer locally
+
+Use a compatible [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) and put the Q4_K_M model and matching vision projector from [Muse Glimmer 30B](https://huggingface.co/meta-models/Muse-Glimmer-30B-GGUF) in the ignored `models/glimmer/` directory. Check the file digests against the publisher's before use. The two files take about 18.2 GB. These instructions use the Vulkan build on a Strix Halo machine with a Radeon 8060S. Check available shared memory before starting.
+
+```sh
+llama-server --host 127.0.0.1 --port 18080 --offline --jinja \
+  -m models/glimmer/Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf \
+  --mmproj models/glimmer/mmproj-Muse-Glimmer-30B-Q4_K_M.gguf \
+  --alias muse-glimmer-30b --parallel 1 -c 16384 -ngl 99 -fa on \
+  -b 512 -ub 256 --threads 6 --threads-batch 8 --fit off \
+  --no-context-shift --cache-ram 0 --no-cache-prompt --verbosity 2 \
+  --no-ui --no-slots --no-agent --no-webui-mcp-proxy
+```
+
+This starts one local server. Stop it with Ctrl+C to release memory. In a second terminal, use the local profile with `GLIMMER_MODEL` unset and no model role overrides. Run `crumbs status` to confirm the expected models and zero remote batch servers. Use `crumbs check-models` for generated cards or [check the context window](#measure-how-much-ask-evidence-fits). After reviewing [pending photo counts](pipeline.md#check-batch-size-before-sending-photos), `crumbs run --workers 1` fills missing results.
+
 ## Use Shisa API
 
 This is a post-hackathon option. The provider receives analysis images (including any readable faces, signs, or receipts) during triage and extraction. When you use the Ask agent, it receives your question and text from matching local records. An Ask photo lookup sends selected analysis images to the vision endpoint. Crumbs does not upload original photo files, raw location history, or the database through these model calls. If you don't want to share this material, keep the local defaults.
@@ -49,6 +65,17 @@ The four cases cover a first question, six moments, a full day of 18 moments and
 - `input_tokens` includes the rendered chat template. `fits_with_answer` checks whether the input leaves room for Ask’s 4,096-token response budget. A mismatch with server-reported usage gives an unknown result.
 - `request_s` measures elapsed time through the local API. If the server supplies timings, `prefill_ms` and `prefill_tokens` describe prompt processing alone. Prompts too large for the configured window have no timing.
 - A successful command means the measurements completed. Inspect each case for capacity. Use `crumbs check-models` to check actual reading and answering on generated examples.
+
+One local Glimmer Q4_K_M run on the Radeon 8060S with llama.cpp b13171 and a 16,384-token window produced these measurements. Prefill times exclude answer generation.
+
+| Generated planner request | Input tokens | Prefill time | Tokens left |
+| --- | ---: | ---: | ---: |
+| Question and tools | 2,502 | 11.3 s | 13,882 |
+| Six moments | 3,318 | 13.1 s | 13,066 |
+| 18 moments | 4,398 | 17.0 s | 11,986 |
+| Four days of 18 moments | 9,846 | 40.0 s | 6,538 |
+
+The 18-moment case plus the full answer budget exceeds an 8,192-token window. Use the tested 16,384-token setting for more room. Real text lengths and the number of earlier tool calls vary. During startup the system-wide AMDGPU `mem_info_gtt_used` counter rose by about 17.7 GiB on a shared machine. This is an approximate change in GPU memory use, excluding other host memory requirements.
 
 ## Check document reading
 

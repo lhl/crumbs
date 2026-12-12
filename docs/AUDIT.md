@@ -89,6 +89,11 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `c229de1`, `825300c`, `f8e5873` | Online basemap disclosure, bundled coastline fallback and a usable gallery without WebGL. Part of FEAT-UI-05. |
 | `7654c3b`, `abf21d5`, `dfadf05`, `c57e90a`, `70f26f8` | Storage estimates, verified database backups and guarded removal from Status. Part of FEAT-UI-05. |
 | `d8b775e`, `4623a88`, `6ca3b7f`, `190f8ba` | Standalone check-in stops with GPS and repeat evidence in the CLI, History and owner Ask. Parts of FEAT-SCH-01, FEAT-REC-01 and FEAT-AGT-01. |
+| `3c44e3a`, `3f7e87b`, `62a30b6`, `5b94c22`, `52c0a19` | Compare nearby listings across sectors, search the directory during place review, retain judged names and prepare exact local Overture selections. Parts of FEAT-PLC-01/05 and FEAT-UI-04. |
+| `d9ede51`, `2dff701`, `336efd0`, `5ed413c`, `256fff5`, `d3a9a29` | Explain competing check-ins, inspect each photo overlap and keep owner choices through sync and regrouping. Parts of FEAT-REC-01/03. |
+| `820313a`, `04af048` | Restrict read-only Ask fields and stop distances to the selected privacy tier. |
+| `7bc58f0`, `14f383e`, `531958c`, `60eb9cf`, `9e49b33`, `98fc517` | Local multilingual retrieval over dish names and captions with precomputed recurring queries. Separate evaluation of fixed visual searches. Parts of FEAT-MDL-05. |
+| `269cb1b`, `1145f8c` | Browse repeated visible dish names by local date with links to the supporting photos. Part of FEAT-AGT-04. |
 
 ### Current priorities
 
@@ -109,10 +114,11 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 
 #### 3. Measure venue retrieval
 
-- [ ] Evaluate additional independent place clues against the same check-in references.
+- [x] Evaluate earlier visits and additional offline directory sectors against the same check-in references.
 - Of 562 food-stop references, 544 have map candidates, 168 have a strict name and distance match, and 92 agree at rank one. Broader name forms increase matches to 189 and rank-one agreements to 101, with 13 multiple matches instead of 12. The [benchmark](foursquare.md#compare-place-guesses) separates the 34 candidate sets sharing an explicit source ID.
 - [Earlier check-ins](foursquare.md#compare-earlier-check-ins) within 150 m include the reference venue ID for 225 of 962 stops, including 120 of the 562 food stops. The nearest earlier venue agrees for 177 stops overall. These are proxy comparisons.
-- Across 446,383 offline listings there are 341 [shared venue identities](foursquare.md#link-venues-across-sources). Keep these distinct from an observed visit.
+- Across 446,462 offline listings there are 341 [shared venue identities](foursquare.md#link-venues-across-sources). Keep these distinct from an observed visit. [Exact point selection](offline-places.md#prepare-a-local-overture-extract) recovered 79 eligible listings missed at grid boundaries. The replay preserved every stop's ranking and status.
+- [All-sector directory search](offline-places.md#measure-directory-coverage-at-photo-stops) found a strict match for 276 of 962 stops, including 106 beyond the current candidates. There were 65 sets with an explicit shared venue ID. The owner can search listings during review without automatically promoting them into a ranking.
 
 #### 4. Review and expand inputs
 
@@ -128,6 +134,7 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 
 - [ ] Compare trip boundaries to recorded transport when flight and rail history overlaps the photos.
 - The current archive has 8,314 moments, 6,638 photo stops, 48 trips and 678 approximate legs. [Meal inference](history.md#possible-meals) suggests a type for 674 of 2,807 food moments.
+- [Repeated dishes](history.md#repeated-dish-names) found 264 names on at least two dates in 626 supporting photos. These are model readings, with no implication about taste.
 - Owners can [review home periods](history.md#private-home-periods), [name trips](history.md#trip-names), edit [stop](history.md#stop-boundaries) and [trip boundaries](history.md#trip-boundaries), [correct photo offsets](history.md#photo-offsets) and review each night.
 - Across 41 nonempty [trip windows](foursquare.md#browse-check-ins-during-a-trip), 1,955 check-ins fell within the photo timeline and 676 had a link to a stop in the same trip.
 - Of 608 [trip dates](history.md#trip-dates), 52 dates without photo stops contained 118 check-ins. One more date had only overnight evidence. Keep time-only overlap distinct from a venue link.
@@ -135,7 +142,9 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 
 #### 6. Assess stops without photo matches
 
-- [ ] Check possible repeats and ambiguous overlaps before combining evidence across sources.
+- [x] Separate possible repeats from ambiguous overlaps and enable review of each candidate association.
+- [ ] Obtain owner decisions on ambiguous overlaps before counting them as links.
+- The 244 [unlinked overlaps](foursquare.md#explain-unlinked-photo-overlaps) comprise 221 with competing venues, 15 with several stops and eight with both. These yield 273 possible associations across 150 stops. History offers an explicit choice during review.
 - Of 11,315 check-ins, 962 had inferred photo links, another 244 had possible overlaps and one lacked venue details. The remaining 10,108 formed 10,011 [possible stops](foursquare.md#check-in-stops-without-a-photo-match). Of these, 90 grouped multiple observations and 68 had time and distance support from GPS dwells.
 - This count cannot establish the number of distinct visits. Keep inferred groups separate from [explicit preferences](history.md#saved-and-liked-venues).
 
@@ -146,6 +155,8 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 - [Per-cue evaluation](model-endpoints.md#check-a-single-cue) supports 68 visual questions with independent and prediction-guided samples.
 - Requiring a hosted Shisa sign prediction alongside a [SAM sign box](regions.md#estimate-additional-extraction-reads) reduced extra extraction candidates on the 440 labeled photos from 105 to 60. Only one known missed target lacked an existing extraction.
 - On 38 [repeat visits with competing venues](foursquare.md#compare-repeat-visits), nearest GPS agreed with the reference 29 times and DINOv3 agreed 28 times. A bounded NumPy index preserved the existing scores and outperformed the tested sqlite-vec setup.
+- [Local text retrieval](model-endpoints.md#index-dish-readings-and-captions) indexed 15,945 readings from 5,018 photos. In 97 translation probes with known target readings, 67 targets ranked within 24 nonliteral results. Indexing precomputes 1,392 recurring terms without saving searches.
+- On 440 labeled photos, [eight fixed visual queries](model-endpoints.md#evaluate-visual-search-on-labeled-photos) retrieved 42 of 91 marks within the first 24 results per query. Six of these marks were absent in saved hosted Shisa DE tags and four in local Shisa DE tags. This remains an offline experiment.
 - Real extraction gains and the performance of new production models on Strix Halo remain unmeasured.
 
 ---

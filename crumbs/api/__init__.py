@@ -305,6 +305,20 @@ def create_app(conn) -> FastAPI:
         except LookupError as e:
             return error(404, str(e))
 
+    @owner.get("/cues")
+    def cue_form(request: Request, cue: str = "evidence_types.dish",
+                 mode: Literal["sample", "stratified", "review"] = "sample", after: Positive | None = None):
+        from .. import cues
+
+        if any(k not in ("cue", "mode", "after") or len(v) != 1 for k, v in _params(request).items()):
+            return error(400, "Invalid cue sample")
+        try:
+            return cues.form(conn, cue, mode, after)
+        except ValueError:
+            return error(400, "Choose a valid cue")
+        except LookupError:
+            return error(409, "Sample changed. Restart this cue.")
+
     @owner.get("/labels/sample")
     def sample(after: Positive | None = None):
         return _form(None, after)
@@ -437,6 +451,19 @@ def create_app(conn) -> FastAPI:
     def post_current(position: contract.Position):
         at = current.record(conn, position.lat, position.lon, position.accuracy_m)
         return {"ok": True, "current_set": True, "as_of": at}
+
+    @owner.post("/cues/{id}")
+    def save_cue(id: Identifier, answer: contract.CueAnswer):
+        from .. import cues, labels
+
+        try:
+            return cues.save(conn, id, **answer.model_dump())
+        except labels.StaleLabel:
+            return error(409, "This photo or judgment changed. Restart this cue.")
+        except ValueError:
+            return error(400, "Invalid cue answer")
+        except sqlite3.Error:
+            return error(503, "Could not save. Please try again.")
 
     @owner.post("/labels/{id}")
     def save_labels(id: Identifier, label: contract.Label):

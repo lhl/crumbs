@@ -265,7 +265,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(get("/v1/documents", "synthetic-owner")["items"], [])
             for path in ("/v1/documents", "/v1/photos", "/v1/checkins", "/v1/events", "/v1/review/inbox",
                          "/v1/history", "/v1/history?visit=1", "/v1/map", "/v1/media/1/similar",
-                         "/v1/lodging", "/v1/labels/1", "/v1/labels/sample",
+                         "/v1/lodging", "/v1/labels/1", "/v1/labels/sample", "/v1/cues",
                          "/v1/ask?q=my+stays", "/v1/ask?q=where+did+I+stay&agent=1",
                          "/v1/ask?q=my+flights", "/v1/ask?q=flight+to+JFK&agent=1",
                          "/v1/ask?q=my+trips", "/v1/ask?q=trip+timeline&agent=1",
@@ -284,6 +284,7 @@ class ApiTests(unittest.TestCase):
                     get(path, "synthetic-owner")
                 self.assertEqual(err.exception.code, code)
             for path in ("/v1/review/1", "/v1/review/reopen", "/v1/review/request", "/v1/current", "/v1/labels/1",
+                         "/v1/cues/1",
                          "/v1/lodging", "/v1/trip-name"):
                 req = urllib.request.Request(base + path, method="POST", data=b'{"lat": 1, "lon": 2}',
                                              headers={"Authorization": "Bearer synthetic-agent"})

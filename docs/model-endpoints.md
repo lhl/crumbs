@@ -140,6 +140,16 @@ Select the visible evidence you can verify. Leave **I checked all visible eviden
 
 On the 440-photo comparison set, 73 photos had 91 positive marks for these cues. The active Glimmer classification recovered 34, hosted Shisa DE recovered 76, and local Shisa DE recovered 78. For the 41 photos marked “dish”, the counts were 4, 31 and 32 respectively. All 41 were classified as food by the active model. These positive-only comparisons cannot measure how often models predict extra cues incorrectly.
 
+### Check a single cue
+
+An owner can judge one question across photos without assigning a category, confirming a place or invoking a model. `GET /v1/cues?cue=evidence_types.dish&mode=sample` returns the available questions and a photo ID without predictions. To skip, request the same question with `after` set to that ID. `POST /v1/cues/{id}` takes the returned `cue`, `mode`, `revision` and `ticket` with a `verdict` of `yes`, `no` or `unsure`. A changed photo or answer invalidates the ticket.
+
+- `sample` starts with the full archive in content hash order. Skipped photos are available again on restart.
+- `stratified` includes only photos with a current read. It mixes up to five model positives, five negatives and five abstentions per block. It overrepresents rare predictions, so its accuracy cannot estimate archive-wide accuracy. Both queues exclude photos already judged for that question.
+- `review` revisits previous answers. Saving moves that photo's latest judgment into the review group.
+
+`crumbs score` reports `cue_checks` separately by question and collection method. The classifier supplies `evidence_types` and optional photo descriptions supply the other questions. An empty list is a negative. A null field counts as abstention, and a missing read is counted separately. Owner uncertainty is excluded from the judged denominator. Coverage counts decisions per judgment. Precision, recall and accuracy cover decisions only. Service numbers and identifiable dishes measure presence, without checking the specific text or dish. Privacy cues cannot establish that a photo is safe to share.
+
 ### Estimate extraction workload
 
 The `routing` part of `crumbs compare-models` simulates the same eligibility rule as `crumbs extract`. It counts photos eligible before checking the extraction cache. The comparison uses photos with an active decision and evidence decisions from every participating run. `sample_routing` restricts the comparison to independent sample labels when present.

@@ -71,6 +71,15 @@ class LodgingReview(BaseModel):
     name: str | None = Field(default=None, max_length=250)
 
 
+class CueAnswer(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    cue: str = Field(max_length=80)
+    mode: Literal["sample", "stratified", "review"]
+    revision: int = Field(ge=0)
+    verdict: Literal["yes", "no", "unsure"]
+    ticket: str = Field(pattern="^[0-9a-f]{64}$")
+
+
 class Label(BaseModel):
     model_config = ConfigDict(strict=True)
     revision: int = Field(ge=0)

@@ -23,7 +23,7 @@ from . import labels as owner_labels, probabilities
 
 def latest_labels(conn) -> dict:
     labels = conn.execute(
-        "SELECT media_id, field, value FROM labels WHERE source = 'user' ORDER BY id"
+        "SELECT media_id, field, value FROM labels WHERE source = 'user' AND field NOT GLOB 'cue:*' ORDER BY id"
     ).fetchall()
     by_media: dict[int, dict] = {}
     for media_id, field, value in labels:
@@ -147,9 +147,11 @@ def evidence_scores(by_media, predictions, vocabulary=owner_labels.EVIDENCE):
 
 
 def score_all(conn) -> dict:
+    from . import cues
+
     by_media = latest_labels(conn)
     cat_labels = {m: v["category"][0] for m, v in by_media.items() if "category" in v}
-    report: dict = {"labeled_media": len(by_media), "category_labels": len(cat_labels)}
+    report: dict = {"labeled_media": len(by_media), "category_labels": len(cat_labels), "cue_checks": cues.report(conn)}
     if not cat_labels:
         report["note"] = (
             "No user category labels yet. Label the food + unknown slice in `crumbs label` "

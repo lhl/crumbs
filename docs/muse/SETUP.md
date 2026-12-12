@@ -1,8 +1,6 @@
 # Connecting a Muse agent to Crumbs (owner steps)
 
-Crumbs stays on your hardware. The Muse agent reaches one port on one machine
-through your private tunnel, with a read-only token. Your full archive never
-leaves the box; only the answers to the questions the agent asks do.
+The Muse agent reaches one port through your private tunnel with a read-only token. The database stays local. That token allows requests for private text, approximate locations, evidence and photo previews.
 
 ## 1. Pick the tunnel
 
@@ -74,4 +72,6 @@ From the Muse side, through its helper:
 
 | Stays on your box | Goes to the Muse agent |
 |---|---|
-| Photos, EXIF/GPS, location history, the database, all model inference | The question, the answer text, the evidence cards (dates, read text, dish names, record ids), and photo previews only if the agent asks for one |
+| Photos, EXIF/GPS, location history, the database, local model inference | The question, the answer text, the evidence cards (dates, read text, dish names, record ids), and photo previews only if the agent asks for one |
+
+Enabling a [remote model](../model-endpoints.md) also sends that model its inputs, which can include evidence, questions and photos. This is separate from access granted to the agent.

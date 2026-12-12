@@ -31,9 +31,27 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `dbfbc21` | BUG-11 (visits are single stops with a local day), BUG-12 (home periods; trips are away-from-home runs with offline names). GPS 0,0 treated as no fix. |
 | `2f1462e` | BUG-15 (ranked, budgeted questions of three kinds). BUG-14: mechanism only (`crumbs calibrate`); there are no owner answers or check-ins to fit on yet. |
 | `2ce3d8d` | BUG-16 (stays v2: median anchor, hysteresis, gap tolerance, local time, overnight), BUG-21 (current location persisted). |
-| (this commit) | BUG-36 (stage tests: importer, tz, group, stays, reconcile, places, signage), BUG-37 (synthetic end-to-end test), BUG-34 (README describes the post-hackathon state and points to the submission tag). |
+| `c2f438b` | BUG-36 (stage tests: importer, tz, group, stays, reconcile, places, signage), BUG-37 (synthetic end-to-end test), BUG-34 (README describes the post-hackathon state and points to the submission tag). |
+| `cf5b9b4`, `c29c5e4`, `dbc17a8`, `50314cb`, `3f82ab2` | Per-role local or hosted models, connection-specific active evidence, metadata stripping, comparison reports and a synthetic live model check. Multi-host scheduling is still open. |
+| `c67f576`, `8e39da4`, `a01fb04` | Durable answers, conflict handling, batched evidence and owner review inbox. |
+| `5098e5b`, `8287890` | Offline OSM and Overture readers, indexed places, nearest-neighbor and correlation improvements. FEAT-PLC-01 and part of REF-13. |
+| `7d7631d`, `e68fd9b`, `7ea47d1`, `6158e28`, `5d529cb` | FEAT-SRC-01. Standalone Foursquare credential import and sync, observed history, proxy evaluation, inferred links, owner review and check-in timeline. |
+| `2966f75`, `536acc8`, `8f93f0a` | Incremental runs, status, store-scoped map caching and DST-aware local nights. REF-05. |
+| `ecbe497`, `df77e92`, `bfb33aa` | History, trip and evidence views, Ask matching and DINOv3 similarity. Parts of FEAT-UI-01/02 and FEAT-AGT-01. |
+| `8914afe`, `68f6a72`, `f83ca3b`, `f967f64` | Safer staging, API-only live web app, isolated sample, locked extras, static analysis, browser checks and tighter privacy tiers. REF-14/15. |
+| `f1fd23e`, `ba59a23`, `9574aba` | TripIt calendar and Flighty CSV imports, linked plans, overnight evidence and stay candidates. Parts of FEAT-SRC-02/03 and FEAT-STY-01. |
+| `617aa9d`, `35a44eb` | Owner labeling in the main app, shared stripped previews, atomic revisions, prediction-free sampling and separate evaluation. The assisted keyboard labeler remains available. REF-09 and part of FEAT-MDL-08. |
 
-Phase 0 is complete except BUG-14's fit, which needs at least 30 owner answers (`crumbs calibrate --apply`). REF-03 is complete for visit-place answers; REF-14 (uv lockfile, extras by role, ruff/pyright) and REF-20's fixture generator beyond the end-to-end test remain for Phase 1.
+### Current priorities
+
+The lists in sections 1–6 preserve the original findings, proposed designs and decisions. Use the progress table and these priorities to interpret the backlog. See [running the pipeline](pipeline.md) and the [product page](../README.md) for current behavior.
+
+1. **Close the data gaps.** The processed archive has 53,652 decisions and embeddings. Twelve selected reads are pending with the local vision server offline. The Foursquare service returned 11,313 distinct records in two independent scans, 63 below its reported lifetime count. The cause is unknown. Compare with an owner export if available.
+2. **Improve retrieval and venue agreement.** Replace the fixed Ask areas with offline geographic names. Evaluate script-aware matching against the existing strict proxy and inspect ambiguity before changing scoring. On 562 food-stop references, 544 have candidates, 168 have a strict name and distance match, and 92 agree at rank one. This measures [check-in agreement](foursquare.md#compare-place-guesses). A check-in may be for a different nearby place.
+3. **Collect owner judgments.** There are no owner place answers yet. BUG-14 needs at least 30 usable judgments with positive and negative examples. Keep the weights unchanged until then. Use the separate photo-label sample for model evaluation.
+4. **Complete the source and serving foundations.** The source registry, API framework, multi-endpoint model execution and explicit comparator roles are open. The synthetic tests cover real CLI, API and browser paths. A reusable fixture generator spanning all input formats is still useful.
+5. **Extend reconstruction.** Validate the next real exports before implementing readers. Priorities include lodging confirmation, booking sources, travel segments, review at other levels and trip boundaries. Flights and check-ins alone cannot verify an overnight stay.
+6. **Measure model changes.** Evaluate crops, embeddings and extraction quality with representative labels and a measured Strix Halo run before switching production. The current Shisa profile is optional. The live synthetic checks establish connectivity and basic behavior only.
 
 ---
 
@@ -335,7 +353,7 @@ Phases 2 and 3 can run in parallel once Phase 1 is done.
 - **Offline POI source:** OSM regional extracts plus Overture Places (FEAT-PLC-01). Record Overture's license and attribution in the unit that imports it.
 - **Strix Halo is a requirement:** every production model and stage must run on Strix Halo. The GPU boxes speed up re-runs and evaluation, but a model that only works there cannot be adopted. Any model or variant adopted in Phase 3 needs a measured Strix Halo run (speed, memory, quality versus the GPU result).
 
-### Still open
+### Follow-up on the original questions
 
-1. **Visit semantics:** OK to redefine "visit" as a single stop (L2) and expose days (L3) separately? This changes what `visit_id` means in the API and Muse skill.
+1. **Visit semantics** now use a single stop (L2). History exposes days (L3) separately. Tracking this here supersedes the audit-day question about implementation.
 2. **Re-run hosting split:** which models run on which GPU box during full-corpus re-runs (e.g. Glimmer on PRO 6000, SAM/DINOv3/PE on H20). This is an operational choice and can be settled when Phase 3 starts.

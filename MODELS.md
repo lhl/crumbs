@@ -1,6 +1,6 @@
 # Crumbs — Model Inventory
 
-Every model in the stack: size, precision, engine, memory, and measured per-item cost. This is the presentation reference; claims here must stay reproducible from worklog entries.
+This is the historical benchmark inventory from the hackathon and early follow-up. Corpus sizes, service availability and model roles below refer to those runs. For current behavior see the [project page](README.md) and [local and hosted model guide](docs/model-endpoints.md). Use `crumbs status` to check the selected evidence and pending work on a particular store.
 
 **Reference hardware (all measurements unless noted):** `zbook` — AMD Ryzen AI Max (Strix Halo), Radeon 8060S iGPU (gfx1151), 125 GB unified memory, CachyOS. Three identical Strix Halo APU boxes (Ryzen AI MAX+ 395, Radeon 8060S/gfx1151, 125 GB unified) are in use: `zbook` (Glimmer serving), `strixhalo` (SAM/PE runs), and `gfx1151` (DE-2.1 GGUF comparator; host reachable again on 2026-11-02, serving state not reverified). A fourth machine, `dev` (4x RTX PRO 6000 Blackwell, 96 GB each, 219 GB RAM), has been used for Glimmer FP8 under vLLM and the fast Glimmer-DE read (0.03-0.5 s/read with prefix caching vs 2.69 s on llama.cpp); see worklog 20261101T150639. Replica start/stop state belongs in the latest worklog checkpoint, not this inventory. Models marked *planned* are design targets, not measurements; published figures for them are labeled as such. Last updated 2026-11-02.
 

@@ -1,46 +1,68 @@
 # Crumbs
 
-Crumbs turns the photos and location history you already have into a searchable database of where you went and what you ate. Every model runs on your own hardware.
+Crumbs turns your photos, check-ins and location history into a searchable record of trips, stops and meals. Open an answer to see the photos, text and location evidence behind it.
 
-Crumbs was built to solve a specific problem - with very large photo libraries (thousands, tens of thousands of food photos), the default photo search is basically useless for search and retrieval, eg trying to give a friend a reocmmendation, remembering where you went, or what you ate/ordered last time you were there. At the ame time, I wanted to have advanced AI-driven functionality *without* having to upload all of my photos and location to a third party, hence why Crumbs is backed by local AI for its functionality.
+I built Crumbs because searching a large photo library rarely helped me recommend a restaurant to a friend or remember what I ordered last time. I wanted to answer those questions on my own hardware, with control over which data leaves it. The default model setup is local. Hosted models, including [Shisa](docs/model-endpoints.md), are optional.
 
-Crumbs was built for the [Meta Global AI Developer Hackathon](HACKATHON.md) (Oct 27 – Nov 4, 2026). It covers food first; hotel stays and trip stories are next.
+The original [Meta Global AI Developer Hackathon](HACKATHON.md) build is tagged `hackathon-submission`. This page describes the current checkout, including work since the event. The [submission demo](demo/DEMO.md) describes the original build.
 
 ## What you can ask
 
 > "What was the name of the eel place I had lunch at, the day I went to that garden in Kyoto?"
 
-The Ask agent (Muse Glimmer, running locally) answers in steps:
-1. It finds the garden in the text of your photos.
-2. It reads that day as a timeline of meals and stops.
-3. It picks the lunch with the eel.
-4. It takes a closer look at the sign and chopstick sleeve in those photos to read the restaurant's name.
+The Ask agent can find the garden in visible text, follow the day's timeline to lunch, and read a sign or chopstick sleeve in the meal photos. It can cite visits and photos returned by its tools. Finding an eel dish alone cannot establish a restaurant's name.
 
-The answer comes back with the photos it used as evidence.
+For simpler questions like "where did I have soup dumplings in Taipei?", the built-in search works on stored evidence without a running model. Missing evidence can leave a place or date unknown.
 
-It also answers single-lookup questions such as "where did I have soup dumplings in Taipei?" and "what did I eat in Kyoto?". For "have I been to Paris?", when there's no record, it says so instead of guessing.
+## Explore and correct your history
 
-## How it works
+- **Map and gallery** show geotagged photos, clusters, trip trails and a heatmap. Open a photo to see its stop, inspect evidence or find visually similar images using stored DINOv3 embeddings.
+- **History** groups photos into stops, days and trips. Browse repeat places, search all synced check-ins, or inspect overnight evidence and travel plans. TripIt and Flighty records remain separate from observed travel.
+- **Review places** presents ranked questions, supporting photos and alternate candidates. Confirm, reject or supply a name. Answers are preserved across regrouping. Photo labels for model evaluation are separate.
 
+The local SQLite store keeps observed records, model output, map lookups, inferred links and owner corrections distinct. Camera offsets and GPS-derived time estimates support UTC comparisons. Crumbs infers home periods from overnight locations, groups away days into trips and uses offline geographic names. A nearby hotel or a single check-in can suggest a stay. It cannot establish one.
+
+## Run it
+
+Use Python 3.11+, ExifTool and ImageMagick in an editable checkout. The web app also needs Node.js and npm. See [development setup](docs/development.md) for a locked environment and the full test suite.
+
+```sh
+pip install -e '.[places,shisa]'
+crumbs init-db
+crumbs run ~/Pictures/export --no-inference
+crumbs status
 ```
-photos ─► import (EXIF, HEIC→JPEG) ─► visits & trips ─┐
-location history (GeoJSON) ─► stays ──────────────────┤
-                                                       ├─► evidence store (SQLite) ─► Ask agent ─► PWA / API / Muse
-Muse Glimmer: classify every photo, read menus/signs ─┤        ▲
-DINOv3: embeddings, near-duplicates ──────────────────┤        └─ your answers to review questions
-OpenStreetMap places (cached) ─► place candidates ────┘
+
+This creates or migrates the ignored store under `data/crumbs/`, imports still photos, builds analysis images and groups the available evidence. Add any relevant sources before running again.
+
+```sh
+crumbs import-locations exports/wanderings.json
+crumbs import-places data/places/region.osm.pbf
+crumbs import-places data/places/region.parquet
+crumbs import-tripit exports/travel.ics
+crumbs import-flighty exports/flights.csv
+crumbs sync-foursquare
+crumbs run --no-inference
 ```
 
-- **Provenance:** records are marked *observed* (EXIF, GPS), *inferred* (a model read it), *lookup* (map data), or *confirmed* (you said so). 
-- **Visits, days, and trips:** a visit is one stop (photos within an hour and 300 m). Crumbs works out where home is from where you spend your nights, and a trip is a run of days more than 75 km from home, named offline ("Hakone · Japan"). Photo times are compared in UTC, using the offset the camera recorded or one estimated from GPS.
-- **Review questions:** when the evidence is thin, Crumbs asks you ("Was this X?", or "A photo here reads 'X'. Was that the place?"). The open questions are ranked, so the most informative ones come first. Your answer is stored next to the model's guess.
-- **Citations:** the Ask agent plans lookups with tool calls and cites the visits and photos the tools returned. Any citation no tool returned is removed.
+Each source is optional. [Foursquare setup](docs/foursquare.md) covers importing an existing user token into the ignored `.env` and syncing independently of a legacy service. The first sync reads available history. Later syncs are incremental. [Offline places](docs/offline-places.md) covers OSM and Overture formats, licenses and coverage.
 
-### Location data
+For local inference, start Muse Glimmer with `llama-server --jinja` at `GLIMMER_URL` (default `http://127.0.0.1:18080`). For DINOv3 embedding, install the `models` extra and set `DINOV3_MODEL` to a local checkpoint directory.
 
-Crumbs reads GPS from each photo's EXIF data. It uses OpenStreetMap for the place registry and for local vector basemaps (PMTiles), and it adds location history from GeoJSON exports (I have years of it from Wanderings). Trip names and the labeling UI reverse-geocode offline with GeoNames data, and GPS-to-timezone lookups use offline boundary data. Each source is recorded as its own import, so check-ins, trip itineraries, or other sources can be added the same way.
+```sh
+crumbs run
+crumbs ask "where did I have soup dumplings in Taipei?"
+crumbs ask --agent "what did I eat in Kyoto?"
+crumbs serve
+```
 
-## Models
+In a second terminal, follow the [web app guide](web/README.md). `crumbs status` shows coverage and pending work. `crumbs runs` lists recent runs. `crumbs run` fills missing model reads and refreshes stale stages. `--no-inference` leaves model work pending. An older store can recover recorded camera offsets with `crumbs backfill-time` when originals are available.
+
+### Try Shisa
+
+With `SHISA_API_KEY` in the environment, `crumbs-shisa check-models` exercises decision, vision and Ask roles with **synthetic** inputs. It makes hosted requests. `crumbs-shisa` enables the Shisa profile and remote access for that command. It defaults to `data/crumbs-shisa/` unless you explicitly set a data directory or database. Verify the selected store with `crumbs-shisa status` before sending photos. See [model configuration](docs/model-endpoints.md) for the equivalent exports, role overrides and scoring.
+
+## Models and measurements
 
 | Model | Role | Parameters | Size (GB) | Precision | License |
 |---|---|---|---|---|---|
@@ -49,59 +71,37 @@ Crumbs reads GPS from each photo's EXIF data. It uses OpenStreetMap for the plac
 | SAM 3.1 *(tested)* | Masks for signs, menus, receipts, dishes | 848M | 1.68 | BF16 | SAM License |
 | PE-Core L14 / G14 *(tested)* | Zero-shot photo labels | 0.32B / 1.88B vision | 2.6 / 9.1 | FP32 | Apache 2.0 |
 
-Everything runs on an AMD Strix Halo box (128 GB unified memory); a 4× RTX PRO 6000 box handled burst runs. Results, measured on my photos:
+In the local archive, 53,652 photos have classifications and embeddings, with 17,720 selective extractions and 12 reads pending. The current grouping has 6,656 stops and 48 trips. Of 11,313 readable check-ins, 962 link to a single compatible stop under the [time and distance rules](docs/foursquare.md#compare-place-guesses). These are inferred matches.
 
-- **Glimmer accuracy:** food F1 of 0.976 on 61 hand-verified food photos (Q4_K_M on Strix Halo).
-- **Throughput:** classifying all 9,669 photos of the hackathon corpus took about 12 minutes on the PRO 6000 box. On Strix Halo it runs at 19.4 s per photo.
-- **DINOv3:** about 50 ms per photo.
-- **Glimmer as a decision model (side quest):** using [AnyJev](https://github.com/nokia-applied-research/AnyJev) restricted reads with no training, Glimmer scored 76.6% on JevBench and 32.60 on the Decision Index 0.3 skill index. These are not leaderboard submissions.
+Earlier benchmarks used AMD Strix Halo (128 GB unified memory) and a 4× RTX PRO 6000 box for burst runs.
+
+- **Food routing** on 440 labeled photos with 61 individually verified food positives gave F1 of 0.976 for Glimmer Q4_K_M on Strix Halo and 0.898 for saved Shisa DE 2.1 API predictions. Many negative labels came from model suggestions. The comparison is provisional.
+- Classifying all 9,669 photos of the hackathon corpus took about 12 minutes on the PRO 6000 box. On Strix Halo it runs at 19.4 s per photo.
+- DINOv3 took about 50 ms per photo.
+- As a decision model using [AnyJev](https://github.com/nokia-applied-research/AnyJev) restricted reads with no training, Glimmer scored 76.6% on JevBench and 32.60 on the Decision Index 0.3 skill index. These were experimental runs.
 
 Full numbers, engines and caveats are in [MODELS.md](MODELS.md).
 
 ## Privacy
 
-- **Stays on your box by default:** photos, EXIF/GPS, location history, the database, and model inference. The map uses local PMTiles. Post-hackathon builds can [opt in to hosted models](docs/model-endpoints.md), which receive model inputs.
-- **What you choose to share:** the optional [Muse bridge](docs/muse/SETUP.md) lets a Muse agent ask Crumbs questions over your private tailnet, using a read-only token capped at a redacted privacy tier. The full archive stays on the box; only the answers to those questions go out.
-- **Network lookup (opt-in):** `places-fetch` asks OpenStreetMap's Overpass service for restaurants in the ~1 km grid cells around your food visits. Each cell is cached locally and never queried again. That reveals the areas queried, but no photos or history. Everything after that (`candidates`, `reconcile`) runs offline from the cache. An offline map-data importer is planned.
-
-## Run it
-
-Requires Python 3.11+, exiftool, ImageMagick, and Node.js for the PWA. By default, `llama-server --jinja` serves Glimmer at `GLIMMER_URL` (`http://127.0.0.1:18080`). See [model endpoints](docs/model-endpoints.md) to use Shisa API or configure your own endpoints.
-
-```bash
-pip install -e .                       # add .[models] on the box that runs DINOv3, .[dev] for tests
-crumbs init-db                             # creates or migrates the store (schema version)
-crumbs import-photos ~/Pictures/export     # EXIF, timestamps + UTC offsets, 1024 px analysis copies
-crumbs import-locations ~/wanderings.json  # optional location history (GeoJSON)
-crumbs tz                                  # UTC offsets for photos whose camera recorded none
-crumbs group && crumbs stays && crumbs embed
-crumbs classify && crumbs extract          # Muse Glimmer passes
-crumbs places-fetch                        # optional, online: cache OSM places for uncached areas
-crumbs candidates && crumbs reconcile      # offline: place candidates + review questions
-crumbs ask --agent "where did I have soup dumplings in Taipei?"
-
-crumbs serve                               # local API on 127.0.0.1:8770
-cd web && npm ci && sh tools/fetch-tiles.sh && npm run dev   # PWA on :5173
-```
-
-Your data lives in the git-ignored `data/` directory. `crumbs --help` lists every stage and `crumbs runs` shows what each recent run did. A store imported before 2026-11-07 gets the recorded UTC offsets of its photos with `crumbs backfill-time` (reads the originals again). Run the tests with `pytest`.
+- Photos, metadata, location history and the SQLite store stay on your machine by default. A remote inference endpoint can receive image pixels, questions, text and evidence. Crumbs strips image metadata for remote calls. People, signs and addresses can still be visible.
+- `sync-foursquare` contacts Foursquare with the owner's token. `places-fetch` sends uncached search areas to Overpass. Local place imports and reconstruction work offline. Map setup downloads tiles and fonts. Selecting a hosted basemap reveals the area viewed.
+- The API binds to loopback by default. Keep remote access on a trusted private network. An optional [read-only agent token](docs/muse/SETUP.md) permits private evidence, approximate locations and stripped previews. Owner history, exact map data, labels and corrections require owner access.
+- Keep real inputs and exports in ignored storage. Protect backups, terminal output and browser access. Never publish your store or a build containing personal data.
 
 ## Docs
 
-| Doc | What's in it |
+| Guide | Contents |
 |---|---|
-| [MODELS.md](MODELS.md) | Every model: size, precision, engine, memory, measured speed and accuracy |
-| [PLAN.md](PLAN.md) · [IMPLEMENTATION.md](IMPLEMENTATION.md) | Product plan and the build checklist with status notes |
-| [DISCOVERY.md](DISCOVERY.md) | Model and data research behind each choice |
-| [demo/DEMO.md](demo/DEMO.md) | The demo's measured numbers and pipeline |
-| [docs/muse/](docs/muse/) | Connecting a Muse agent: skill doc and setup |
-| [web/README.md](web/README.md) | The globe/map PWA and fully local tiles |
-| [docs/AUDIT.md](docs/AUDIT.md) | Post-hackathon audit: known bugs, stubs, and the roadmap for new sources, stays, and trips |
-| [worklog/](worklog/) | Immutable per-unit records of what was built, measured, and decided |
-| [HACKATHON.md](HACKATHON.md) | The hackathon participant guide: rules, judging, deadlines |
+| [Processing](docs/pipeline.md) · [Development](docs/development.md) | Incremental runs, dependencies and tests |
+| [Foursquare](docs/foursquare.md) · [Itineraries](docs/itineraries.md) · [Places](docs/offline-places.md) | Source setup, provenance, limitations and evaluation |
+| [Web app](web/README.md) · [History](docs/history.md) · [Muse](docs/muse/SETUP.md) | Exploring evidence and connecting an agent |
+| [Endpoints](docs/model-endpoints.md) · [Model measurements](MODELS.md) | Local and hosted roles, scoring, engines and benchmarks |
+| [Audit and roadmap](docs/AUDIT.md) · [Worklog](worklog/) | Current priorities and validated changes |
+| [Hackathon](HACKATHON.md) · [Plan](PLAN.md) · [Checklist](IMPLEMENTATION.md) · [Research](DISCOVERY.md) | Event guide and original design records |
 
 ## How it was built
 
-The hackathon submission is the git tag `hackathon-submission`; everything up to it was built during the building period (Oct 27 – Nov 4, 2026). Work after the hackathon happens on later commits and is listed in the progress table of [docs/AUDIT.md](docs/AUDIT.md). That work includes UTC capture times, visits as stops, home-based trips, ranked review questions, and the photo gallery. The worklog records each unit with its validation.
+The submission covers the building period of Oct 27 – Nov 4, 2026. The worklog and audit track later commits separately.
 
 Most of the implementation was done with Meta's **Muse Wonder Full (max)** until its credits ran out. Additional implementation models were **Claude Opus 5.5**, plus **GPT-6.1 Sol** and **DeepSeek V4.1 Flash 1017** running in our [Jouzu](https://jouzu.dev) coding harness.

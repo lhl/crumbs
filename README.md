@@ -72,7 +72,7 @@ With `SHISA_API_KEY` in the environment, `crumbs-shisa check-models` exercises d
 | SAM 3.1 *(tested)* | Masks for signs, menus, receipts, dishes | 848M | 1.68 | BF16 | SAM License |
 | PE-Core L14 / G14 *(tested)* | Zero-shot photo labels | 0.32B / 1.88B vision | 2.6 / 9.1 | FP32 | Apache 2.0 |
 
-In the local archive, 53,652 photos have classifications and embeddings, with 17,720 selective extractions and 12 reads pending. The current grouping has 6,656 stops and 48 trips. Of 11,313 readable check-ins, 962 link to a single compatible stop under the [time and distance rules](docs/foursquare.md#compare-place-guesses). These are inferred matches.
+In the local archive, 53,652 photos have classifications and embeddings, with 17,720 selective extractions and 12 reads pending. The current grouping has 6,656 stops and 48 trips. Across 11,315 imported check-ins, 962 stops link to a single compatible venue under the [time and distance rules](docs/foursquare.md#compare-place-guesses). These are inferred matches.
 
 Earlier benchmarks used AMD Strix Halo (128 GB unified memory) and a 4× RTX PRO 6000 box for burst runs.
 

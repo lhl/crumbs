@@ -426,6 +426,11 @@ def m23_track_sources(conn):
     conn.execute("CREATE UNIQUE INDEX idx_loc_dedupe ON location_records(ts_ms,lat,lon,source)")
 
 
+def m24_sync_latest(conn):
+    """Keep the provider total from the latest completed run, including incremental syncs."""
+    _add_column(conn, "sync_state", "latest_reported", "INTEGER")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -449,6 +454,7 @@ MIGRATIONS = [
     (21, "owner label collection method", m21_label_collection),
     (22, "separate production and comparator evidence", m22_model_roles),
     (23, "source-aware track identity", m23_track_sources),
+    (24, "latest sync total", m24_sync_latest),
 ]
 
 

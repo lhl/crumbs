@@ -54,7 +54,8 @@ function report(body, data) {
     const detail = [source.evidence, source.latest_import && `Import recorded ${source.latest_import} UTC`].filter(Boolean).join(' · ');
     body.append(metric(source.title, amount(source.records), detail));
     if (source.key !== 'foursquare' || !foursquare) continue;
-    body.append(element('p', `Last completed sync ${foursquare.completed_at} UTC`));
+    const total = foursquare.latest_reported == null ? '' : ` · ${amount(foursquare.latest_reported)} reported`;
+    body.append(element('p', `Last completed sync ${foursquare.completed_at} UTC${total}`));
     const full = foursquare.last_full;
     if (full) {
       let note = `Full scan on ${full.completed_at} UTC read ${amount(full.readable)} check-ins.`;

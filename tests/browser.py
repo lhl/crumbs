@@ -61,8 +61,8 @@ def main(root):
     for i in range(40):
         add_checkin(conn, key=f"other{i}", name="Other café", venue="b", when="2010-01-01 02:00:00")
     with conn:
-        conn.execute("""INSERT INTO sync_state(provider,newest_id,full_at,full_readable,full_reported)
-                        VALUES ('foursquare','omit-check-in-id',datetime('now'),42,44)""")
+        conn.execute("""INSERT INTO sync_state(provider,newest_id,full_at,full_readable,full_reported,latest_reported)
+                        VALUES ('foursquare','omit-check-in-id',datetime('now'),42,44,45)""")
     conn.close()
     for i in (1, 2, 3):
         subprocess.run([MAGICK, "-size", "160x120", "xc:teal", str(root / f"hash{i}.jpg")], check=True)
@@ -90,6 +90,7 @@ def main(root):
         page.locator("#btn-status").click()
         expect(page.locator("#archive-content")).to_contain_text("Models and privacy")
         expect(page.locator("#archive-content")).to_contain_text("2 were unavailable")
+        expect(page.locator("#archive-content")).to_contain_text("45 reported")
         expect(page.locator("#archive-content")).not_to_contain_text("omit-check-in-id")
         page.keyboard.press("Escape")
         expect(page.locator("#archive")).to_be_hidden()

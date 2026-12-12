@@ -65,6 +65,41 @@ class CheckinTests(TestCase):
                 fs.import_file(self.c, path)
             self.assertEqual(self.c.execute("SELECT count(*) FROM checkins").fetchone()[0], 1)
 
+    def test_exports_do_not_roll_back_edits_even_after_reordering_or_overlap(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "file.json"
+        path.write_text(json.dumps([checkin(1), checkin(2)]))
+        self.assertEqual(fs.import_file(self.c, path)["new"], 2)
+        fs.sync(self.c, fetch=lambda *_: ([checkin(1, "Edited")], 1))
+        path.write_text(json.dumps([checkin(2), checkin(1) | {"shout": "omit"}], indent=2))
+        self.assertEqual(fs.import_file(self.c, path)["changed"], 0)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM source_imports").fetchone()[0], 2)
+        path.write_text(json.dumps([checkin(1), checkin(3)]))
+        self.assertEqual(fs.import_file(self.c, path), {"read": 2, "changed": 0, "new": 1})
+        self.assertEqual(self.c.execute("SELECT venue_name FROM checkins WHERE external_id='1'").fetchone()[0], "Edited")
+        path.write_text(json.dumps([checkin(1), checkin(1, "Conflicting")]))
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            fs.import_file(self.c, path)
+        self.assertEqual(fs.sync(self.c, fetch=lambda *_: ([checkin(1)], 1))["changed"], 1)
+
+    def test_late_writer_cannot_replace_the_newer_completion_marker(self):
+        def interrupted(*_):
+            fs.sync(self.c, fetch=lambda *_: ([checkin(3), checkin(2)], 2))
+
+        with self.assertRaisesRegex(ValueError, "Another Foursquare"):
+            fs.sync(self.c, fetch=lambda *_: ([checkin(2)], 1), progress=interrupted)
+        self.assertEqual(self.c.execute("SELECT newest_id FROM sync_state").fetchone()[0], "3")
+        self.assertEqual(fs.coverage(self.c)["latest_reported"], 2)
+        self.assertEqual(fs.coverage(self.c)["last_full"]["readable"], 2)
+
+    def test_empty_history_requires_an_explicit_zero(self):
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            fs.sync(self.c, fetch=lambda *_: ([], None))
+        self.assertIsNone(fs.coverage(self.c))
+        fs.sync(self.c, fetch=lambda *_: ([], 0))
+        info = fs.coverage(self.c)
+        self.assertEqual((info["latest_reported"], info["last_full"]["readable"]), (0, 0))
+        self.assertEqual(fs.sync(self.c, fetch=lambda *_: ([checkin(2)], 1))["new"], 1)
+
     def test_unknown_count_repeated_pages_and_http_errors(self):
         with self.assertRaisesRegex(ValueError, "repeated"):
             fs.sync(self.c, fetch=lambda token, offset: ([checkin(4)], None))
@@ -140,6 +175,7 @@ class CheckinTests(TestCase):
         self.assertTrue(full["completed_at"])
         fs.sync(self.c, fetch=lambda *_: ([checkin(5), checkin(4)], 6))
         self.assertEqual(fs.coverage(self.c)["last_full"], full)
+        self.assertEqual(fs.coverage(self.c)["latest_reported"], 6)
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             fs.sync(self.c, full=True, fetch=lambda *_: ([], 6))
         self.assertEqual(fs.coverage(self.c)["last_full"], full)

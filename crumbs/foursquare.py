@@ -2,9 +2,9 @@
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import hashlib
 from http.client import HTTPException
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -129,7 +129,7 @@ def _items(data):
         total = checkins.get("count")
     except (AttributeError, KeyError, TypeError):
         raise ValueError("Expected Foursquare response.checkins.items or an array of check-ins") from None
-    if not isinstance(items, list) or (total is not None and (type(total) is not int or total < 0)):
+    if not isinstance(items, list) or (total is not None and (type(total) is not int or not 0 <= total < 2**63)):
         raise ValueError("Invalid Foursquare page")
     return items, total
 
@@ -157,7 +157,7 @@ def _record(item):
     lat, lon = location.get("lat"), location.get("lng")
     if lat is None or lon is None or (lat, lon) == (0, 0):
         lat = lon = None
-    elif any(type(v) not in (float, int) or not math.isfinite(v) or abs(v) > bound
+    elif any(type(v) not in (float, int) or not -bound <= v <= bound
              for v, bound in ((lat, 90), (lon, 180))):
         raise ValueError("Invalid venue coordinates")
     if not isinstance(venue.get("categories") or [], list):
@@ -168,7 +168,7 @@ def _record(item):
             _text(primary.get("name")), lat, lon)
 
 
-def _store(conn, rows, import_id):
+def _store(conn, rows, import_id, *, archive=False):
     new = changed = 0
     for row in rows:
         prior = conn.execute(
@@ -176,6 +176,11 @@ def _store(conn, rows, import_id):
             "WHERE provider='foursquare' AND external_id=? ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()
         if prior and tuple(prior) == row[1:]:
             continue
+        if prior and archive and conn.execute(
+            """SELECT 1 FROM checkin_observations WHERE provider='foursquare' AND external_id=?
+               AND checked_utc IS ? AND offset_min IS ? AND venue_id IS ? AND venue_name IS ?
+               AND category IS ? AND lat IS ? AND lon IS ? LIMIT 1""", row).fetchone():
+            continue  # the same old version may also occur in an overlapping export
         conn.execute("INSERT INTO checkin_observations(provider,external_id,checked_utc,offset_min,"
                      "venue_id,venue_name,category,lat,lon,import_id) VALUES ('foursquare',?,?,?,?,?,?,?,?,?)",
                      (*row, import_id))
@@ -192,20 +197,45 @@ def _start(conn, source):
 
 
 def import_file(conn, path: Path):
-    items, _ = _items(json.loads(path.read_text()))
+    try:
+        items, _ = _items(json.loads(path.read_bytes()))
+    except (json.JSONDecodeError, UnicodeError, RecursionError):
+        raise ValueError("Expected a Foursquare JSON export") from None
+    # Ignore changes to omitted fields, ordering and whitespace. No provider
+    # revision clock exists, so a file replay must never undo newer live edits.
+    rows = {}
+    for item in items:
+        row = _record(item)
+        if rows.setdefault(row[0], row) != row:
+            raise ValueError("Conflicting versions of a check-in in one export")
+    payload = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+    ref = "sha256:" + hashlib.sha256(payload).hexdigest()
     with conn:
-        new, changed = _store(conn, map(_record, items), _start(conn, "local JSON"))
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM source_imports WHERE kind='foursquare' AND source_ref=?", (ref,)).fetchone():
+            return {"read": len(items), "new": 0, "changed": 0}
+        new, changed = _store(conn, rows.values(), _start(conn, ref), archive=True)
     return {"read": len(items), "new": new, "changed": changed}
+
+
+def _generation(conn):
+    return conn.execute("SELECT max(id) FROM source_imports WHERE kind='foursquare'").fetchone()[0]
+
+
+def _begin_page(conn, expected):
+    conn.execute("BEGIN IMMEDIATE")
+    if _generation(conn) != expected:
+        raise ValueError("Another Foursquare import started. Retry after it finishes.")
 
 
 def coverage(conn):
     """Owner-visible sync details without source IDs or credentials."""
-    row = conn.execute("SELECT completed_at,full_at,full_readable,full_reported FROM sync_state "
+    row = conn.execute("SELECT completed_at,full_at,full_readable,full_reported,latest_reported FROM sync_state "
                        "WHERE provider='foursquare'").fetchone()
     if row is None:
         return None
-    completed, scanned, readable, reported = row
-    return {"completed_at": completed, "last_full": {
+    completed, scanned, readable, reported, latest = row
+    return {"completed_at": completed, "latest_reported": latest, "last_full": {
         "completed_at": scanned, "readable": readable, "reported": reported,
         "reported_but_unavailable": max(0, reported - readable) if reported is not None else None,
     } if scanned else None}
@@ -218,6 +248,7 @@ def sync(conn, full=False, fetch=page, progress=None):
     a run, a repeated row is harmless and the next run picks up newer records.
     """
     token = access_token()
+    generation = _generation(conn)
     last = conn.execute("SELECT newest_id FROM sync_state WHERE provider='foursquare'").fetchone()
     boundary = last[0] if last and not full else None
     stats = {"pages": 0, "read": 0, "new": 0, "changed": 0}
@@ -230,6 +261,8 @@ def sync(conn, full=False, fetch=page, progress=None):
         if total is not None:
             reported = total
         if not items:
+            if newest is None and reported != 0:
+                raise ValueError("Incomplete Foursquare page, retry to resume")
             if reported is not None and len(seen) < reported:
                 # The provider can report a larger lifetime count than the
                 # readable history. Require both a short page and an empty
@@ -247,7 +280,7 @@ def sync(conn, full=False, fetch=page, progress=None):
         seen.update(ids)
         newest = newest or rows[0][0]
         with conn:
-            conn.execute("BEGIN IMMEDIATE")
+            _begin_page(conn, import_id or generation)
             import_id = import_id or _start(conn, "users/self/checkins")
             new, changed = _store(conn, rows, import_id)
         stats["pages"] += 1
@@ -259,12 +292,15 @@ def sync(conn, full=False, fetch=page, progress=None):
         reached_boundary = boundary in ids
         if reached_boundary or (reported is not None and len(seen) >= reported):
             break
-    if newest:
-        with conn:
-            conn.execute("""INSERT INTO sync_state(provider,newest_id) VALUES ('foursquare',?)
-                         ON CONFLICT(provider) DO UPDATE SET newest_id=excluded.newest_id,
-                         completed_at=excluded.completed_at""", (newest,))
-            if not reached_boundary:
-                conn.execute("UPDATE sync_state SET full_at=completed_at,full_readable=?,full_reported=? "
-                             "WHERE provider='foursquare'", (len(seen), reported))
+    with conn:
+        _begin_page(conn, import_id or generation)
+        if import_id is None:
+            _start(conn, "users/self/checkins")
+        conn.execute("""INSERT INTO sync_state(provider,newest_id,latest_reported) VALUES ('foursquare',?,?)
+                     ON CONFLICT(provider) DO UPDATE SET newest_id=excluded.newest_id,
+                     completed_at=excluded.completed_at,latest_reported=excluded.latest_reported""",
+                     (newest or "", reported))
+        if not reached_boundary:
+            conn.execute("UPDATE sync_state SET full_at=completed_at,full_readable=?,full_reported=? "
+                         "WHERE provider='foursquare'", (len(seen), reported))
     return stats

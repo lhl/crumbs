@@ -169,8 +169,11 @@ def _similar(conn, media_id, limit, index):
     results = []
     for score, neg_id in best:
         item = conn.execute(
-            """SELECT m.id AS media_id,m.captured_local,
+            """SELECT m.id AS media_id,m.captured_precision AS precision,m.captured_at_source AS time_source,
+                      CASE WHEN m.captured_precision='day' THEN substr(m.captured_local,1,10)
+                           ELSE m.captured_local END AS captured_local,
                       (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
+                      (SELECT tz_source FROM current_media_time WHERE media_id=m.id) AS tz_source,
                       json_extract(c.labels_json,'$.category') AS category,vm.visit_id,tv.trip_id
                FROM media_items m LEFT JOIN current_classification c ON c.media_id=m.id
                LEFT JOIN visit_media vm ON vm.media_id=m.id LEFT JOIN trip_visits tv ON tv.visit_id=vm.visit_id

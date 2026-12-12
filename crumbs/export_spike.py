@@ -11,7 +11,7 @@ import json
 
 def export_geojson(conn) -> dict:
     rows = conn.execute(
-        """SELECT m.id, m.rel_path, t.precision,
+        """SELECT m.id, m.rel_path, t.precision, t.time_source,
                   CASE WHEN t.precision='day' THEN substr(t.local,1,10) ELSE t.local END AS captured_at,
                   t.utc AS captured_utc, t.offset_min,
                   t.tz_source, m.gps_lat, m.gps_lon,
@@ -32,7 +32,7 @@ def export_geojson(conn) -> dict:
             "geometry": {"type": "Point", "coordinates": [r["gps_lon"], r["gps_lat"]]},
             "properties": {
                 "media_id": r["id"], "rel_path": r["rel_path"], "captured_at": r["captured_at"],
-                "precision": r["precision"], "captured_utc": r["captured_utc"],
+                "precision": r["precision"], "time_source": r["time_source"], "captured_utc": r["captured_utc"],
                 "offset_min": r["offset_min"], "tz_source": r["tz_source"],
                 "visit_id": r["visit_id"], "trip_id": r["trip_id"],
                 "category": r["category"] or "unclassified",

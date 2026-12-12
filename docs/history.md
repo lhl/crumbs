@@ -13,6 +13,8 @@ Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**.
 
 In Photos, open a thumbnail to step through the current results or choose **See evidence** on a grouped photo to inspect its stop. **With privacy cues** selects possible issues flagged by the description model. Other photos can still contain private content. Status shows how many photos have descriptions and captions for the active vision checkpoint. Searches and evidence views make no inference requests.
 
+Use **Estimated offsets** to inspect [camera time estimates](pipeline.md#camera-clocks-and-gps), including those based on check-ins. **Missing UTC offset** selects photos with local clock time that cannot yet join a UTC-ordered stop. **Date only** selects folder dates without a time. **Undated** selects photos without a date. On a dated photo outside a stop, choose **See day** to inspect the other records from that date.
+
 When a [Live Photo pair](pipeline.md#match-live-photos) is available, **Open paired photo** in Videos or Calendar opens the still. In Photos, choose **View keyframes** on its tile to inspect the clip’s sampled frames. Grouped tiles show the ID of each paired photo even if the cover is another shot. Both resources keep their recorded clocks, which can disagree.
 
 Turn on **Group similar shots** to fold consecutive photos from one moment into a single tile. **View 2 shots** (or the indicated count) opens the group's previews in capture order. Switching grouping off restores the full grid. Nothing is deleted or relabeled.
@@ -60,7 +62,7 @@ The first page of `?trip=5` also returns `trip_days` with counts of photo stops,
 
 The day of a stop is the local date of its first photo. A night uses the previous evening's date for the local 03:00 observation. A check-in must fall between the first and last stop in UTC, inclusive. Its date uses the recorded offset, or UTC if missing. That date may lie outside the camera dates. Time overlap alone cannot identify a stop or establish that the venue was part of the trip. The full calendar (`?day=…`) is independent of trip membership.
 
-`GET /v1/photos?q=soup&scope=all` searches up to 160 characters across current readings with an in-memory index. Results include at most 24 photos per page, newest first and undated last. Send `next` or `previous` as `offset`. Other scopes are `caption`, `text`, `privacy`, `ungrouped` and `undated`. Only the active vision model, checkpoint and description version contribute captions.
+`GET /v1/photos?q=soup&scope=all` searches up to 160 characters across current readings with an in-memory index. Results include at most 24 photos per page, newest first and undated last. Send `next` or `previous` as `offset`. Other scopes are `caption`, `text`, `privacy`, `ungrouped`, `estimated`, `no-offset`, `date-only` and `undated`. Only the active vision model, checkpoint and description version contribute captions.
 
 With `grouped=1`, only groups that match in full are folded before pagination. `matched` counts all matching photos and `total` counts tiles. Each cover includes `burst.photos` and the minimum pairwise cosine in `burst.minimum`. By default `grouped=0`.
 

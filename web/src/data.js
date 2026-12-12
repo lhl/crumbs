@@ -146,6 +146,7 @@ export function parseMapData(data, source) {
       capturedAt: p.precision === 'day' ? p.captured_at?.slice(0, 10) : p.captured_at,
       precision: p.precision,
       tzSource: p.tz_source,
+      timeSource: p.time_source,
       offsetMin: p.offset_min,
       title: (p.rel_path || '').split('/').pop() || `photo ${p.media_id}`,
       category: cat, emoji: EMOJI_ALL[cat] || '📍',

@@ -25,6 +25,23 @@ class PhotoSearchTests(TestCase):
             self.c.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
                               VALUES (?,?,?,?,?,?)""", (mid, *descriptions.active_key(), json.dumps(record), run))
 
+    def test_time_scope_tracks_estimates_without_a_change_to_the_photo(self):
+        from crumbs import tz
+
+        c = self.c
+        self.assertEqual(self.query(scope="estimated")["total"], 0)
+        c.execute("UPDATE media_items SET captured_offset_min=NULL WHERE id=2")
+        local, = self.query(scope="no-offset")["items"]
+        self.assertEqual((local["media_id"], local["offset_min"], local["tz_source"]), (2, None, None))
+        c.execute("""INSERT INTO tz_estimates(media_id,offset_min,method,created_by)
+                     VALUES(2,345,'checkin-bracket',?)""", (tz.ALGO,))
+        found, = self.query(scope="estimated")["items"]
+        self.assertEqual((found["media_id"], found["tz_source"], found["offset_min"]), (2, "checkin-bracket", 345))
+        self.assertEqual(self.query(scope="no-offset")["total"], 0)
+        c.execute("DELETE FROM tz_estimates")
+        self.assertEqual(self.query(scope="estimated")["total"], 0)
+        self.assertEqual(self.query(scope="no-offset")["total"], 1)
+
     def test_active_captions_cues_and_food_evidence_can_be_combined(self):
         self.assertEqual(self.query("train")["total"], 0)
         self.save(1, TRAIN)
@@ -114,6 +131,9 @@ class PhotoSearchTests(TestCase):
         self.assertEqual(self.query("2015")["items"][0]["captured_local"], "2015-01-01")
         self.assertEqual(self.query("00:00")["total"], 0)
         self.assertEqual(self.query(scope="undated")["items"][0]["media_id"], 3)
+        day, = self.query(scope="date-only")["items"]
+        self.assertEqual((day["media_id"], day["offset_min"], day["tz_source"]), (2, None, None))
+        self.assertEqual(self.query(scope="no-offset")["total"], 0)
         with patch.object(photo_search, "PAGE", 2):
             first = self.query()
             self.assertEqual([r["media_id"] for r in first["items"]], [1, 2])

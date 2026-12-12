@@ -3,6 +3,7 @@ import { localTime } from './checkins.js';
 import { drawPlans } from './itinerary.js';
 import { setImg } from './api.js';
 import { drawVideos } from './videos.js';
+import { clockEvidence } from './photo-clock.js';
 
 const label = { photos: 'Photos', videos: 'Videos', checkins: 'Check-ins', travel: 'Plans and flights',
   timeline: 'Google estimates', gps: 'GPS (UTC)' };
@@ -71,6 +72,7 @@ export function drawEvents(content, data, { esc, showPhotos, showPhoto }) {
       const btn = document.createElement('button');
       const label = p.precision === 'day' ? 'Date only' : p.captured_local.slice(11, 16);
       btn.innerHTML = `<img alt=""><small>${esc(label)} · ${esc(p.time_source || 'unknown')}</small>
+        ${p.precision === 'second' ? `<small>${esc(clockEvidence(p))}</small>` : ''}
         ${p.visit_day ? `<small>Visit on ${esc(p.visit_day)}</small>` : ''}`;
       btn.onclick = () => showPhotos({ evidence: { photos: ungrouped } }, start + pos);
       grid.append(btn);

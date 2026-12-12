@@ -49,6 +49,8 @@ def _on_day(conn, day):
     tracks = {}
     for row in conn.execute("""
         SELECT e.*,c.offset_min,c.venue_name,c.category,v.id AS visit_id,
+               CASE WHEN e.kind='photo' AND e.precision='second' THEN
+                   (SELECT offset_min FROM current_media_time WHERE media_id=e.record_id) END AS camera_offset,
                coalesce(v.local_date,substr(v.started_at,1,10)) AS visit_day
         FROM source_events e
         LEFT JOIN checkin_observations c ON e.kind='checkin' AND c.id=e.record_id
@@ -60,7 +62,7 @@ def _on_day(conn, day):
             photos.append({"media_id": row["record_id"], "visit_id": row["visit_id"], "visit_day": row["visit_day"],
                            "captured_local": row["local_time"] or day, "utc": row["utc"],
                            "precision": row["precision"], "time_source": row["time_source"],
-                           "tz_source": row["zone_source"]})
+                           "offset_min": row["camera_offset"], "tz_source": row["zone_source"]})
         elif kind == "video":
             clips.append(row["record_id"])
         elif kind == "checkin":

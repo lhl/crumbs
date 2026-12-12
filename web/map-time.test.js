@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseMapData } from './src/data.js';
+import { clockEvidence } from './src/photo-clock.js';
+
+test('camera evidence distinguishes recorded, inferred and unknown offsets', () => {
+  const photo = { precision: 'second', captured_local: '2024-03-01 10:10:00' };
+  assert.equal(clockEvidence(photo), 'UTC offset unknown');
+  assert.equal(clockEvidence({ ...photo, precision: 'day' }), '');
+  assert.equal(clockEvidence({ ...photo, offset_min: 0, tz_source: 'exif-offset' }),
+    'UTC+00:00 · Recorded camera offset');
+  assert.equal(clockEvidence({ ...photo, time_source: 'filename', offset_min: -210, tz_source: 'checkin-bracket' }),
+    'Filename time · UTC−03:30 · Offset estimated from check-ins before and after');
+});
 
 test('untimed points stay on the map without borrowing the browser time zone', () => {
   function point(id, local, utc = null, precision = 'second') {

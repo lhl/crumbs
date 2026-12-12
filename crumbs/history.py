@@ -144,6 +144,7 @@ def _inspect(conn, vid, ex):
     for r in conn.execute(
             ask.VISIT_TIMES + """
                SELECT m.id,m.captured_local,m.gps_lat,m.gps_lon,t.offset_min,t.tz_source,
+                      m.captured_precision AS precision,m.captured_at_source AS time_source,
                       c.model AS classifier,c.checkpoint AS triage,
                       json_extract(c.labels_json,'$.category') AS category,
                       e.model AS reader,e.checkpoint AS extraction

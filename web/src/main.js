@@ -13,6 +13,7 @@ import { createCueReview } from './cues.js';
 import { earlierNames, localTime, venueSummary } from './checkins.js';
 import { drawPlans } from './itinerary.js';
 import { drawStayPlan } from './stay-plans.js';
+import { clockEvidence, utcOffset } from './photo-clock.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
 // Data is fetched by tools/fetch-tiles.sh into basemap/ (git-ignored); see README.
@@ -189,10 +190,9 @@ function updateStats(list = visiblePhotos()) {
 // -- Photos: gallery panel + full-size viewer ---------------------------------
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // The camera's wall-clock time where the photo was taken, with its UTC offset when known.
-const utcOffset = (m) => m == null ? '' : ` UTC${m < 0 ? '−' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`;
 function when(p) {
   if (p.precision === 'day' && p.capturedAt) return `${p.capturedAt.slice(0, 10)} · Date only`;
-  if (p.capturedAt) return p.capturedAt.slice(0, 16) + utcOffset(p.offsetMin);
+  if (p.capturedAt) return [p.capturedAt.slice(0, 16), utcOffset(p.offsetMin)].filter(Boolean).join(' ');
   return Number.isFinite(p.time) ? new Date(p.time).toLocaleString() : 'Undated';
 }
 const tripName = (id) => TRIPS.find((t) => t.id === id)?.name ?? (id === 'unassigned' ? 'no trip' : id);
@@ -201,7 +201,10 @@ function describe(p) {
   const v = visitMeta.get(p.visitId);
   const visit = v ? `Visit ${esc(String(v.started_at).slice(0, 16))} → ${esc(String(v.ended_at).slice(11, 16))} · ${v.photo_count} photo${v.photo_count === 1 ? '' : 's'}` : 'not in a visit';
   const ev = (p.evidence || []).map((e) => `<span class="chip">${esc(e)}</span>`).join('');
+  const clock = clockEvidence({ captured_local: p.capturedAt, precision: p.precision,
+    offset_min: p.offsetMin, tz_source: p.tzSource, time_source: p.timeSource }, false);
   return `<div><b>${esc(when(p))}</b> · ${esc(p.emoji || '')} ${esc(p.category)} ${ev}</div>
+    ${clock ? `<div class="muted">${esc(clock)}</div>` : ''}
     <div class="muted">${esc(p.title)} · <span data-trip-label="${esc(p.tripId)}">${esc(tripName(p.tripId))}</span> · ${visit}${p.lat != null ? ` · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : ''}</div>`;
 }
 
@@ -501,6 +504,7 @@ function evidencePhoto(id, visitId, tripId, row) {
   return byMedia(id) || {
     id: `m${id}`, mediaId: id, title: `photo ${id}`, capturedAt: row?.captured_local,
     category: row?.category || 'unclassified', offsetMin: row?.offset_min, visitId,
+    precision: row?.precision, tzSource: row?.tz_source, timeSource: row?.time_source,
     tripId: tripId ? `trip-${tripId}` : 'unassigned',
   };
 }

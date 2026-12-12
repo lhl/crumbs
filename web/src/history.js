@@ -13,6 +13,7 @@ import { boundaryReview } from './boundaries.js';
 import { videoBrowser } from './videos.js';
 import { tripMap } from './trip-map.js';
 import { tripDates, dateNav } from './trip-days.js';
+import { clockEvidence, utcOffset } from './photo-clock.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -270,8 +271,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         const h = document.createElement('h3');
         let clock = dateRange(moment.start, moment.end);
         if (differentClocks && moment.offset_min != null) {
-          const mins = Math.abs(moment.offset_min);
-          clock += ` UTC${moment.offset_min < 0 ? '−' : '+'}${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
+          clock += ` ${utcOffset(moment.offset_min)}`;
         }
         h.textContent = `${moment.date} · ${clock} · ${count(moment.media.length, 'photo')}`;
         box.append(h);
@@ -288,6 +288,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       const labels = [...p.names, ...p.dishes].map((x) => `${esc(x.name)} (${esc(x.basis || 'inferred').replaceAll('_', ' ')})`);
       row.innerHTML = `<button aria-label="Open photo ${i + 1}"><img alt=""></button>
         <div><b>${esc(time(p.captured_local))} · ${esc(p.category || 'unclassified')}</b>
+        <small>${esc(clockEvidence(p))}</small>
         ${labels.length ? `<p>${labels.join(' · ')}</p>` : ''}
         ${(p.directory || []).map(directoryClue).join('')}
         ${descriptionMarkup(p.description, esc)}

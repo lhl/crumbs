@@ -1,6 +1,7 @@
 // Local, owner-only evidence. A search never requests a model prediction.
 import { setImg } from './api.js';
 import { keyframes } from './videos.js';
+import { clockEvidence } from './photo-clock.js';
 
 export function photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos }) {
   let filter;
@@ -37,6 +38,7 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
       const text = document.createElement('div');
       text.innerHTML = `<b>${esc(when)}</b>
         <small>Photo ${p.media_id} · ${esc(p.category || 'unclassified')}</small>
+        ${p.precision === 'second' ? `<small>${esc(clockEvidence(p))}</small>` : ''}
         ${p.caption ? `<p>${esc(p.caption)}</p>` : ''}
         ${p.snippets.map(s => `<small><b>${esc(s.field)}</b> · ${esc(s.value)}</small>`).join('')}`;
       cell.append(image, text);
@@ -49,6 +51,9 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
       }
       if (p.visit_id) {
         cell.append(button('See evidence', () => push('visit', p.visit_id, `Photo ${p.media_id} · Visit evidence`)));
+      } else if (p.captured_local) {
+        const day = p.captured_local.slice(0, 10);
+        cell.append(button('See day', () => push('day', day, day)));
       }
       grid.append(cell);
     }
@@ -70,6 +75,9 @@ export function photoBrowser({ tools, content, panel, status, read, push, esc, s
         <option value="caption">With captions</option>
         <option value="privacy">With privacy cues</option>
         <option value="ungrouped">Outside stops</option>
+        <option value="estimated">Estimated offsets</option>
+        <option value="no-offset">Missing UTC offset</option>
+        <option value="date-only">Date only</option>
         <option value="undated">Undated</option>
       </select><button>Search</button>
       <label><input type="checkbox"> Group similar shots</label></form>`;

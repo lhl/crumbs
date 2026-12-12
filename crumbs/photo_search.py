@@ -6,9 +6,12 @@ import unicodedata
 from . import bursts, descriptions, embed, videos
 
 PAGE = 24
-SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated"}
+SCOPES = {"all", "caption", "text", "privacy", "ungrouped", "undated", "date-only", "no-offset", "estimated"}
 SELECT = """
     SELECT m.id AS media_id,m.captured_local,m.captured_precision AS precision,
+           m.captured_at_source AS time_source,
+           (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
+           (SELECT tz_source FROM current_media_time WHERE media_id=m.id) AS tz_source,
            (SELECT min(visit_id) FROM visit_media WHERE media_id=m.id) AS visit_id,
            c.labels_json,e.data_json,d.data_json AS description
     FROM media_items m
@@ -108,7 +111,22 @@ def _index(conn, key):
             scopes.add("ungrouped")
         if "date" not in fields:
             scopes.add("undated")
+        elif row["precision"] == "day":
+            scopes.add("date-only")
+        elif row["precision"] == "second":
+            if row["offset_min"] is None:
+                scopes.add("no-offset")
+            elif row["tz_source"] != "exif-offset":
+                scopes.add("estimated")
         yield row["media_id"], scopes, folded("\n".join(fields.values()))
+
+
+def _photo(row):
+    return {k: row[k] for k in ("media_id", "precision", "time_source", "visit_id")} | {
+        "captured_local": _date(row),
+        "offset_min": row["offset_min"] if row["precision"] == "second" else None,
+        "tz_source": row["tz_source"] if row["precision"] == "second" else None,
+    }
 
 
 def _preview(row, terms):
@@ -127,8 +145,8 @@ def _preview(row, terms):
                          + ("…" if len(text) > start + 128 else "")})
         if len(snippets) == 2:
             break
-    return {k: row[k] for k in ("media_id", "precision", "visit_id")} | {
-        "captured_local": _date(row), "category": fields.get("category"),
+    return _photo(row) | {
+        "category": fields.get("category"),
         "caption": fields.get("caption"), "snippets": snippets,
     }
 
@@ -147,8 +165,7 @@ def _page(conn, key, terms, ids, groups):
         item = _preview(rows[mid], terms)
         if group := groups.get(mid):
             item["burst"] = {"minimum": group.minimum, "photos": [
-                {k: rows[i][k] for k in ("media_id", "captured_local", "precision", "visit_id")}
-                | {"category": item["category"]} for i in group.media]}
+                _photo(rows[i]) | {"category": item["category"]} for i in group.media]}
         if paired:
             members = group.media if group else (mid,)
             if matches := [paired[i] for i in members if i in paired]:
@@ -168,7 +185,7 @@ class PhotoSearch:
 
     def _bursts(self, conn, key, version):
         revisions = tuple(conn.execute("""SELECT dataset,revision FROM revisions WHERE dataset IN (
-            'tz_estimates','visits','moments','moment_media','moment_snapshot','labels','embeddings')
+            'visits','moments','moment_media','moment_snapshot','labels','embeddings')
             ORDER BY dataset"""))
         version = (version, embed.MODEL_LABEL, revisions)
         if self.burst_version != version:
@@ -191,7 +208,8 @@ class PhotoSearch:
         try:
             with self.lock:
                 revisions = tuple(conn.execute("""SELECT dataset,revision FROM revisions WHERE dataset IN (
-                    'media_items','visit_media','classifications','extractions','photo_descriptions') ORDER BY dataset"""))
+                    'media_items','tz_estimates','visit_media','classifications','extractions','photo_descriptions')
+                    ORDER BY dataset"""))
                 selectors = tuple(conn.execute("""SELECT sql FROM sqlite_temp_master
                     WHERE name IN ('current_classification','current_extraction') ORDER BY name"""))
                 version = (conn, key, revisions, selectors)

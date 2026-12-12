@@ -5,7 +5,7 @@ from pathlib import Path
 from .. import group, pipeline
 
 STAGE_HELP = {
-    "tz": "estimate camera offsets from photo metadata, GPS tracks and neighbors",
+    "tz": "estimate camera offsets from photo metadata, GPS tracks, neighbors and check-ins",
     "group": "rebuild photo stops and trips together",
     "trips": "rebuild home periods and trips from the existing stops",
     "moments": "derive photo moments inside the existing stops",

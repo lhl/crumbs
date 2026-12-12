@@ -119,7 +119,8 @@ class RemovalTests(TestCase):
         self.assertEqual(plan["effects"]["open_questions"], 1)
         self.assertEqual(plan["effects"]["visit_links"], 1)
         self.assertFalse(self.c.execute("SELECT 1 FROM review_questions WHERE checkin_id IS NOT NULL").fetchone())
-        self.assertEqual(plan["effects"]["may_rebuild"], ["place-links", "reconcile"])
+        # Check-in clocks can affect all photo stages. Only changed outputs propagate.
+        self.assertEqual(plan["effects"]["may_rebuild"], [s.name for s in pipeline.stages() if s.name != "stays"])
         self.assertEqual(pipeline.run(self.c, inference=False), {})
 
     def test_history_only_does_not_clear_sync_or_displace_primary(self):

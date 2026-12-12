@@ -28,7 +28,7 @@ def _record(conn, stage, version, action, **kwargs):
 
 def stages():
     return (
-        Stage("tz", tz.ALGO, ("media_items", "location_records"), ("tz_estimates",),
+        Stage("tz", tz.ALGO, ("media_items", "location_records", "checkin_observations"), ("tz_estimates",),
               lambda c: _record(c, "tz", tz.ALGO, tz.estimate)),
         Stage("group", group.STOPS_ALGO, ("media_items", "tz_estimates", "stop_edits"),
               ("visits", "visit_media", "stop_basis"), group.build_stops),

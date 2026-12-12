@@ -132,6 +132,68 @@ class TimeViewTests(unittest.TestCase):
 
 
 class EstimateTests(unittest.TestCase):
+    def test_anonymous_cameras_use_nearby_clocks_but_have_no_default(self):
+        c = _new()
+        _photo(c, 1, "2025-03-01 13:00:00", camera=None, offset=-240)
+        _photo(c, 2, "2025-03-01 16:00:00", camera="Known", offset=345)
+        _photo(c, 3, "2025-03-01 16:03:00", camera=None)
+        _photo(c, 4, "2025-03-08 12:00:00", camera=None)
+        _photo(c, 5, "2025-03-08 12:00:00", camera="  ")
+        tz.estimate(c)
+        t = _times(c)
+        self.assertEqual((t[3]["offset_min"], t[3]["tz_source"]), (345, "propagated-other"))
+        self.assertIsNone(t[4]["utc"])
+        self.assertIsNone(t[5]["utc"])
+
+    def test_both_sides_and_only_one_offset_in_window(self):
+        c = _new()
+        local = datetime(2025, 3, 1, 12)
+
+        def insert(key, stamp, offset):
+            c.execute("""INSERT INTO checkin_observations(provider,external_id,checked_utc,offset_min,import_id)
+                         VALUES ('foursquare',?,?,?,1)""", (key, stamp, offset))
+
+        insert("start", "2025-02-28 18:15:00", 345)
+        insert("equal", "2025-03-01 06:15:00", 345)
+        insert("after", "2025-03-01 18:15:01", 345)
+        insert("missing", "2025-03-01 13:00:00", None)
+        self.assertIsNone(tz.CheckinClocks(c).bracket(local))
+        insert("after", "2025-03-01 18:15:00", 345)
+        self.assertEqual(tz.CheckinClocks(c).bracket(local), 345)
+        insert("other", "2025-03-01 05:00:00", 330)
+        self.assertIsNone(tz.CheckinClocks(c).bracket(local))
+        c.execute("UPDATE checkin_observations SET historical=1 WHERE external_id='other'")
+        self.assertEqual(tz.CheckinClocks(c).bracket(local), 345)
+
+    def test_bracket_refresh_and_withdrawal_keep_stronger_evidence(self):
+        from test_checkins import add
+        from crumbs import pipeline
+
+        c = _new()
+        _photo(c, 1, "2025-03-01 13:00:00", camera=None)
+        _photo(c, 2, "2025-03-01 13:00:00", camera=None, precision="day")
+        _photo(c, 3, "2025-03-10 13:00:00", camera=None, offset=330)
+        _photo(c, 4, "2025-03-10 14:00:00", camera=None)
+        add(c, "start", when="2025-03-01 03:00:00")
+        add(c, "other1", when="2025-03-10 03:00:00")
+        add(c, "other2", when="2025-03-10 07:00:00")
+        pipeline.run(c, inference=False)
+        self.assertIsNone(_times(c)[1]["utc"])
+        add(c, "end", when="2025-03-01 05:00:00")
+        self.assertIn("group", pipeline.run(c, inference=False))
+        t = _times(c)
+        self.assertEqual((t[1]["utc"], t[1]["tz_source"]), ("2025-03-01 04:00:00", "checkin-bracket"))
+        self.assertIsNone(t[2]["utc"])
+        self.assertEqual(t[3]["tz_source"], "exif-offset")
+        self.assertEqual((t[4]["offset_min"], t[4]["tz_source"]), (330, "propagated-other"))
+        add(c, "far", when="2020-04-02 01:00:00")
+        self.assertEqual(list(pipeline.run(c, inference=False)), ["tz", "place-links", "reconcile"])
+        with c:
+            c.execute("DELETE FROM checkin_observations WHERE external_id='end'")
+        self.assertIn("group", pipeline.run(c, inference=False))
+        self.assertIsNone(_times(c)[1]["utc"])
+        self.assertFalse(c.execute("SELECT 1 FROM visit_media WHERE media_id=1").fetchone())
+
     def test_off_grid_fix_falls_back_to_zone_without_changing_recorded_offset(self):
         local = "2025-03-01 12:00:00"
         clock = datetime.fromisoformat(local)

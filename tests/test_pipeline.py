@@ -35,7 +35,7 @@ class PipelineTests(TestCase):
         c.execute("INSERT INTO checkin_observations(provider,external_id,checked_utc,import_id) "
                   "VALUES ('synthetic','example','2025-11-24 03:00:00',1)")
         c.commit()
-        self.assertEqual(list(pipeline.run(c)), ["place-links", "reconcile"])
+        self.assertEqual(list(pipeline.run(c)), ["tz", "place-links", "reconcile"])
         c.execute("UPDATE media_items SET captured_local='2026-01-20 12:00:00' WHERE id=1")
         c.commit()
         self.assertEqual(list(pipeline.run(c)), [s for s in expected if s not in ("stays", "place-links")])

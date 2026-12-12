@@ -291,7 +291,7 @@ class SyncTests(TestCase):
             self.assertEqual(self.request(body, path=path)["completed"], [])
             self.fetch.return_value = ([checkin("omit-1")], 1)
             self.request({"scope": "checkins"})
-            self.assertEqual(self.request(body, path=path)["completed"], ["place-links", "reconcile"])
+            self.assertEqual(self.request(body, path=path)["completed"], ["tz", "place-links", "reconcile"])
             self.assertEqual(self.request(path="/v1/status")["stale"], [])
             self.fetch.assert_called_once()
             model.assert_not_called()

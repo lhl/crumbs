@@ -154,7 +154,7 @@ The owner API accepts `GET /v1/checkins?trip=KEY` using `trip_key` from the trip
 
 ### Look up a photo stop by its linked venue
 
-Run `crumbs reconcile` after syncing. It rebuilds the stop links using the same ambiguity rules as the comparison report. A single matched check-in supplies a tentative place name and the evidence card shows the distance and time gap. A competing map guess stays visible. Both Ask modes can retrieve these stops by name. The link is inferred, even though the source check-in is observed.
+Run `crumbs run --no-inference` after syncing. It checks [camera clock estimates](pipeline.md#camera-clocks-and-gps) before rebuilding stop links using the same ambiguity rules as the comparison report. A single matched check-in supplies a tentative place name and the evidence card shows the distance and time gap. A competing map guess stays visible. Both Ask modes can retrieve these stops by name. The link is inferred, even though the source check-in is observed.
 
 The review inbox can ask about a link. Confirming records an owner-provided name. Rejecting suppresses that association while preserving the original check-in. New sync data takes effect on the next reconciliation. Hosted Ask can see matching place names when enabled.
 

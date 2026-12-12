@@ -21,18 +21,20 @@ available, and records which method produced it:
    not on local time). Among equally consistent offsets the one with the
    smallest total distance wins, then whole hours, then the smallest.
 4. ``propagated``: photos without GPS take the offset of the nearest photo
-   from the same camera within 24 h of wall-clock time, observed or
+   from the same known camera model within 24 h of wall-clock time, observed or
    estimated; then (``propagated-other``) the nearest photo from any
    camera within 24 h, since the owner's devices travel together (glasses
-   and screenshots record no offset, the phone does); failing both, the
-   camera's most common offset (``camera-default``).
+   and screenshots can lack offsets).
+5. ``checkin-bracket``: if no such photo exists, require Foursquare check-ins
+   before and after the camera time with a single offset throughout ±12 h.
+   The final fallback is a known model's most common offset (``camera-default``).
 
 Estimates are rows keyed by (photo, algorithm) and read through the
 `current_media_time` view, which prefers a recorded offset and computes
 UTC. Nothing here changes `media_items`.
 """
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -40,13 +42,14 @@ from zoneinfo import ZoneInfo
 
 from .timeutil import utc_naive
 
-ALGO = "tz-v3(exif>gps-time-5min>gps-zone>track>propagated,15min)"
+ALGO = "tz-v4(exif>gps-time-5min>gps-zone>track>propagated>checkins-12h>camera,15min)"
 PREFIX = "tz-"
 STEP_MIN = 15
 GPS_TIME_TOLERANCE_MIN = 5  # must be less than half a step to reject off-grid fixes
 TRACK_AGREE_M = 300
 TRACK_DISAGREE_M = 2000
 PROPAGATE_HOURS = 24
+CHECKIN_SPAN = timedelta(hours=12)
 
 
 def snap(minutes: float) -> int:
@@ -102,6 +105,45 @@ def _track_distances(track, ts_list, local: datetime, lat, lon, haversine_m, pos
     return dist
 
 
+class CheckinClocks:
+    """Index provider wall clocks. No coordinates or venue identities are needed."""
+
+    def __init__(self, conn):
+        self.times, self.offsets = [], []
+        for local, offset in conn.execute("""
+                SELECT datetime(checked_utc,printf('%+d minutes',offset_min)) AS local,offset_min
+                FROM checkins WHERE provider='foursquare' AND offset_min IS NOT NULL
+                ORDER BY local"""):
+            if local:
+                self.times.append(datetime.fromisoformat(local))
+                self.offsets.append(offset)
+
+    def bracket(self, local: datetime) -> int | None:
+        left = bisect_left(self.times, local - CHECKIN_SPAN)
+        right = bisect_right(self.times, local + CHECKIN_SPAN)
+        if right - left < 2 or not self.times[left] < local < self.times[right-1]:
+            return None
+        offsets = set(self.offsets[left:right])
+        candidate = self.offsets[left]
+        if len(offsets) == 1 and -720 <= candidate <= 840 and candidate % STEP_MIN == 0:
+            return candidate
+        return None
+
+
+def _write_estimates(conn, estimates):
+    # A check-in can change without affecting a single camera offset. Preserve
+    # revision counters so those syncs do not trigger a full regroup.
+    conn.execute("DELETE FROM tz_estimates WHERE created_by LIKE ? AND created_by!=?", (PREFIX + "%", ALGO))
+    previous = {mid: tuple(fields) for mid, *fields in conn.execute(
+        "SELECT media_id,offset_min,zone,method,track_distance_m FROM tz_estimates WHERE created_by=?", (ALGO,))}
+    conn.executemany("DELETE FROM tz_estimates WHERE media_id=? AND created_by=?",
+                     [(mid, ALGO) for mid, fields in previous.items() if estimates.get(mid) != fields])
+    conn.executemany(
+        "INSERT INTO tz_estimates (media_id, offset_min, zone, method, track_distance_m, created_by) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        [(mid, *fields, ALGO) for mid, fields in estimates.items() if previous.get(mid) != fields])
+
+
 def estimate(conn, track_loader=None) -> dict:
     """Write this algorithm's estimates for every timed photo without a
     recorded offset (no commit; callers wrap it in a run)."""
@@ -112,10 +154,8 @@ def estimate(conn, track_loader=None) -> dict:
     t_lo, t_hi = (ts_list[0], ts_list[-1]) if ts_list else (0, -1)
     rows = conn.execute(
         """SELECT id, captured_local, captured_offset_min, gps_lat, gps_lon, gps_utc,
-                  COALESCE(camera_model, '') AS camera
+                  trim(COALESCE(camera_model, '')) AS camera
            FROM media_items WHERE captured_precision = 'second' ORDER BY captured_local, id""").fetchall()
-    conn.execute("DELETE FROM tz_estimates WHERE created_by LIKE ?", (PREFIX + "%",))
-
     est: dict[int, tuple] = {}  # media_id -> (offset_min, zone, method, track_distance_m)
     observed: dict[int, int] = {}
     day_track: dict[tuple, list] = defaultdict(list)
@@ -140,7 +180,7 @@ def estimate(conn, track_loader=None) -> dict:
             dist = _track_distances(track, ts_list, local, r["gps_lat"], r["gps_lon"], haversine_m, track_position_at)
             if dist:
                 est[r["id"]] = (z, zone, "gps-zone", round(dist[z], 1) if z in dist else None)
-                if dist.get(z, float("inf")) > TRACK_DISAGREE_M and min(dist.values()) <= TRACK_AGREE_M:
+                if r["camera"] and dist.get(z, float("inf")) > TRACK_DISAGREE_M and min(dist.values()) <= TRACK_AGREE_M:
                     day_track[(r["camera"], r["captured_local"][:10])].append((r["id"], dist))
 
     overrides = 0
@@ -174,9 +214,10 @@ def estimate(conn, track_loader=None) -> dict:
     by_camera: dict[str, list] = defaultdict(list)
     for r in rows:
         by_camera[r["camera"]].append(r)
-    counts = Counter()
-    for items in by_camera.values():
-        anchors = [(datetime.fromisoformat(r["captured_local"]), offset_of(r)) for r in items if offset_of(r) is not None]
+    clocks = None
+    for camera, items in by_camera.items():
+        anchors = [(datetime.fromisoformat(r["captured_local"]), offset_of(r))
+                   for r in items if camera and offset_of(r) is not None]
         anchor_ts = [t for t, _ in anchors]
         common = Counter(o for _, o in anchors).most_common(1)
         for r in items:
@@ -184,17 +225,19 @@ def estimate(conn, track_loader=None) -> dict:
                 continue
             t = datetime.fromisoformat(r["captured_local"])
             for method, o in (("propagated", nearest(anchor_ts, anchors, t)),
-                              ("propagated-other", nearest(all_ts, all_anchors, t)),
-                              ("camera-default", common[0][0] if common else None)):
+                              ("propagated-other", nearest(all_ts, all_anchors, t))):
                 if o is not None:
                     est[r["id"]] = (o, None, method, None)
-                    counts[method] += 1
                     break
+            else:
+                if clocks is None:
+                    clocks = CheckinClocks(conn)
+                if (offset := clocks.bracket(t)) is not None:
+                    est[r["id"]] = (offset, None, "checkin-bracket", None)
+                elif common:
+                    est[r["id"]] = (common[0][0], None, "camera-default", None)
 
-    conn.executemany(
-        "INSERT INTO tz_estimates (media_id, offset_min, zone, method, track_distance_m, created_by) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        [(mid, o, z, m, d, ALGO) for mid, (o, z, m, d) in est.items()])
+    _write_estimates(conn, est)
     methods = Counter(v[2] for v in est.values())
     return {
         "timed_photos": len(rows), "observed_offset": len(observed),

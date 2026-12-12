@@ -334,6 +334,14 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .checkin-search { width: 100%; }
 .checkin-trip { width: 100%; line-height: 1.6; overflow-wrap: anywhere; }
 #history .checkin-search input { flex: 1 1 215px; min-width: 0; }
+#checkin-options { display: contents; }
+.checkin-search [aria-controls=checkin-options] { display: none; }
+@media (max-width: 650px) {
+  .checkin-search [aria-controls=checkin-options] { display: block; max-width: 100%; overflow-wrap: anywhere; }
+  .checkin-search [aria-expanded=false] + #checkin-options { display: none; }
+  #history .checkin-search > input { flex-basis: 145px; }
+  #history .checkin-search select, #history .checkin-search button { padding: 8px 11px; }
+}
 .ask-checkin, .ask-night { margin: 8px 0; overflow-wrap: anywhere; }
 #ask-answer :is(.plan,.stay-plan), .ask-trip { margin-top: 8px; padding: 9px; border: 1px solid #ddd; border-radius: 8px; overflow-wrap: anywhere; }
 .ask-trip button { margin-top: 6px; display: block; }
@@ -342,6 +350,11 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .checkin-row { background: white; border-bottom: 1px solid #e2e8e4; padding: 14px; font-size: 15px; }
 .checkin-row:first-child { border-radius: 14px 14px 0 0; }
 .checkin-row > div { flex: 1 1 250px; }
+.venue-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: 14px; }
+#history .venue-actions button { font-size: 13px; padding: 7px 12px; color: #14523f; }
+#history .venue-actions button[aria-pressed=true] { background: #14523f; border-color: #14523f; color: white; }
+#history .venue-actions button:disabled { opacity: .6; cursor: default; }
+.venue-actions [role=alert] { color: #982a26; }
 .checkin-list > button { margin: 16px 8px 0 0; }
 
 /* Owner annotations from the viewer and the prediction-free sample. */

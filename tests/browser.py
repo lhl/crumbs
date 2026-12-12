@@ -36,6 +36,7 @@ from test_place_links import attribute, source
 from test_plan_checkins import observation
 from test_similarity import add_vectors, put
 from test_stop_boundaries import sample as stop_sample
+from test_venue_preferences import record as venue_record
 
 
 def map_clocks(browser, web, url, errors):
@@ -85,6 +86,66 @@ def serve(handler):
         finally:
             server.shutdown()
             thread.join()
+
+
+def venue_choices(browser, root, web, errors):
+    from crumbs import checkins, foursquare, venue_preferences
+
+    store = root / "choices.db"
+    with closing(db.connect(store)) as c:
+        db.init_schema(c)
+        items = [venue_record(i, f"tea-{i}", i, f"Tea room {i}") for i in range(41)]
+        items.append(venue_record(42, "tea-40", 42, "Sea Garden"))
+        items.append(venue_record(43, "old", 43, "Former cafe"))
+        foursquare.import_bytes(c, json.dumps(items).encode())
+        for start in ("0", "40"):
+            rows = checkins.owner_timeline(c, {"view": ["venues"], "offset": [start]})["items"]
+            for row in rows:
+                if row["name"] != "Sea Garden":
+                    venue_preferences.change(c, row["id"], row["preference"]["key"], True, False)
+        replacement = venue_record(43, "new", 43, "Replacement cafe")
+        foursquare.import_bytes(c, json.dumps([replacement]).encode())
+    with live_api(api.create_app(db.ThreadLocalConnection(store))) as base:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"localStorage.crumbsApi = '{base}'")
+        page.goto(web)
+        page.set_default_timeout(8000)
+        page.locator("#btn-history").click()
+        page.locator("[data-section=checkins]").click()
+        page.get_by_label("Check-in view").select_option("venues")
+        top = page.locator(".checkin-row", has_text="Sea Garden")
+        top.get_by_text("Save venue").click()
+        expect(top.get_by_text("Saved", exact=True)).to_have_attribute("aria-pressed", "true")
+        top.get_by_text("Like", exact=True).click()
+        expect(top.get_by_text("Liked", exact=True)).to_have_attribute("aria-pressed", "true")
+        assert page.locator("#history").evaluate("el=>el.scrollWidth <= el.clientWidth")
+        preference = page.get_by_label("Venue preference")
+        preference.select_option("liked")
+        expect(page.locator(".checkin-row")).to_have_count(1)
+        top.get_by_text("See check-ins").click()
+        expect(page.locator(".venue-actions button[aria-pressed=true]")).to_have_count(4)
+        page.get_by_text("Back to venues").click()
+        expect(preference).to_have_value("liked")
+        page.route("**/v1/checkins/*/preference", lambda r: r.fulfill(status=409, json={"error": "Stale."}), times=1)
+        top.get_by_text("Liked", exact=True).click()
+        expect(top.get_by_role("alert")).to_contain_text("Stale.")
+        top.get_by_text("Refresh check-ins").click()
+        top.get_by_text("Liked", exact=True).click()
+        expect(page.locator("#history-status")).to_contain_text("No matching liked venues")
+        preference.select_option("saved")
+        page.get_by_text("More venues").click()
+        expect(page.locator(".checkin-row")).to_have_count(1)
+        page.locator(".checkin-row").get_by_text("Saved", exact=True).click()
+        expect(page.locator("#history-status")).to_contain_text("1–40 of 40 venues")
+        page.get_by_text("Inactive choices (1)").click()
+        expect(page.locator(".checkin-row")).to_contain_text("Former cafe")
+        page.get_by_text("Clear choices").click()
+        expect(page.locator("#history-status")).to_contain_text("No inactive choices.")
+        page.get_by_text("All check-ins", exact=True).click()
+        expect(page.locator(".checkin-row").first).to_contain_text("Replacement cafe")
+        expect(page.locator(".checkin-row").first).to_contain_text("Save venue")
+        page.close()
 
 
 def photo_offsets(browser, root, web, errors):
@@ -589,12 +650,15 @@ def main(root):
         assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
         view.select_option("")
         expect(page.locator(".checkin-row")).to_have_count(40)
+        page.get_by_text("More filters", exact=True).click()
         photo_filter = page.get_by_label("Check-in photos")
         photo_filter.select_option("same-day")
         expect(page.locator(".checkin-row")).to_have_count(1)
         expect(page.locator(".checkin-row")).to_contain_text("Check-in Inn")
         photo_filter.select_option("no-photos")
         expect(page.locator("#history-status")).to_contain_text("of 41")
+        page.get_by_text("Fewer filters", exact=True).click()
+        page.get_by_text("More filters · No photos on date").click()
         page.locator(".checkin-row").first.get_by_text("See day", exact=True).click()
         expect(page.locator("#history-title")).to_contain_text("2012-01-01")
         expect(page.locator(".day-events")).to_contain_text("Prior Inn")
@@ -1131,6 +1195,7 @@ def main(root):
         assert not any("/v1/" in u for u in requests)
         map_clocks(browser, web, url, errors)
         photo_offsets(browser, root, web, errors)
+        venue_choices(browser, root, web, errors)
         route_db = root / "route.db"
         with closing(db.connect(route_db)) as route:
             db.init_schema(route)

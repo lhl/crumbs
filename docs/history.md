@@ -276,7 +276,11 @@ The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ord
 
 ### Saved and liked venues
 
+In **History → Check-ins**, choose **Save venue** to keep a place for later or **Like** to say you liked it. Choose **Saved** or **Liked** again to undo that choice. Change **All preferences** to **Saved venues** or **Liked venues** to review them. Switch to **Venues · most check-ins** for one row per venue and use **See check-ins** for the underlying dates. On phones, **More filters** reveals area, month, year and photo and directory evidence. Collapsing the filters keeps them in effect.
+
 A saved venue belongs on your private shortlist. A like records an explicit preference. Either, both or neither may apply. A repeat check-in never sets either choice. These choices cover all dates at the same Foursquare venue ID, including future check-ins and name changes. A different branch with the same name has its own choices.
+
+If **Inactive choices** appears, a source edit left some choices without a current check-in. Open it to inspect the earlier venue names and use **Clear choices** to remove both preferences for one of those venues.
 
 On `GET /v1/checkins`, use `preference=saved` or `preference=liked` with the usual filters, including `view=venues`. Rows with a venue ID include a `preference` object with an opaque `key` and booleans `saved` and `liked`. Post that object with the desired two booleans to `/v1/checkins/{id}/preference` using the row's local ID. A stale key or unchanged request returns 409. These routes require owner access. No choices are sent to a provider or used in place rankings.
 

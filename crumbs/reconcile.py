@@ -30,6 +30,7 @@ import json
 import math
 from collections import Counter
 
+from . import checkins
 from .locations import _track, haversine_m, track_position_at
 from .names import core, specific
 from .timeutil import utc_ms
@@ -162,6 +163,7 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
     settled = {r[0] for r in conn.execute("SELECT visit_id FROM review_questions")}
     settled |= {r[0] for r in conn.execute("SELECT visit_id FROM visit_resolutions WHERE created_by = 'user'")}
 
+    links = checkins.link(conn)
     visits = conn.execute("SELECT * FROM visits ORDER BY started_utc").fetchall()
     stats = Counter(visits=len(visits))
     asks = []
@@ -187,9 +189,18 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
             (v["id"], top["place_id"] if top else None, status, tier_,
              json.dumps({"ranked": ranked[:3], "track_min_distance_m": None if facts["track_d"] == float("inf")
                          else round(facts["track_d"])}, ensure_ascii=False), ALGO))
-        if v["id"] in settled or status == "candidate-strong":
+        if v["id"] in settled:
             continue
         photos = v["photo_count"] or 1
+        ref = checkins.evidence(conn, v["id"])
+        if ref and (not top or ref["place_id"] != top["place_id"]):
+            asks.append({"visit_id": v["id"], "kind": "checkin", "place_id": None, "media_id": None,
+                         "checkin_id": ref["id"], "subject": ref["name"], "photos": photos,
+                         "u": 1.0 if status == "candidate-strong" else 0.65,
+                         "question": f"A nearby check-in names “{ref['name']}”. Was that this stop?"})
+            continue
+        if status == "candidate-strong":
+            continue
         if facts["food_photos"] and top:
             asks.append({"visit_id": v["id"], "kind": "place", "place_id": top["place_id"], "media_id": None,
                          "subject": top["name"],
@@ -227,11 +238,12 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
     for a in chosen:
         conn.execute(
             "INSERT OR REPLACE INTO review_questions (visit_id, question, kind, priority, place_id, media_id, subject, "
-            "created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (a["visit_id"], a["question"], a["kind"], a["priority"], a["place_id"], a["media_id"], a["subject"], ALGO))
+            "checkin_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (a["visit_id"], a["question"], a["kind"], a["priority"], a["place_id"], a["media_id"], a["subject"],
+             a.get("checkin_id"), ALGO))
     conn.commit()
     out = {k: stats[k] for k in ("visits", "candidate-strong", "candidate-weak", "unknown")}
-    out.update(questions_eligible=len(asks), questions_open=len(chosen),
+    out.update(checkins=links, questions_eligible=len(asks), questions_open=len(chosen),
                eligible_by_kind=dict(Counter(a["kind"] for a in asks)),
                open_by_kind=dict(Counter(a["kind"] for a in chosen)))
     return out

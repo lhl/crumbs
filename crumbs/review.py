@@ -3,7 +3,8 @@ or names the place behind a visit.
 
 Question kinds (reconcile.py): `place` (confirm/reject a candidate, or name
 another), `sign` (confirm means "yes, the sign names this place": recorded
-as a named answer with the sign text), `unknown-food` (name it or skip).
+as a named answer with the sign text), `checkin` (verify the inferred link),
+`regroup` and `unknown-food` (name it or skip).
 
 Provenance rule: every answer is recorded in `corrections`, keyed to the
 visit's photos so it survives regrouping (corrections.py), and projected
@@ -14,7 +15,7 @@ and answered questions alone. Each question accepts one answer. A fresh question
 
 import json
 
-from . import corrections
+from . import checkins, corrections
 from .ask import _latest_extractions, visit_card
 
 ANSWERS = ("confirm", "reject", "name", "skip")
@@ -47,11 +48,16 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
         top = q["place_id"]
         record = {"question_id": question_id, "answer": answer, "kind": q["kind"],
                   "asked_place_id": top, "subject": q["subject"]}
-        if q["kind"] == "sign" and answer == "confirm":
+        if q["kind"] == "checkin":
+            ref = checkins.evidence(conn, q["visit_id"])
+            if not ref or ref["id"] != q["checkin_id"] or ref["name"] != q["subject"]:
+                raise ValueError("check-in changed, refresh review")
+            record["checkin_id"] = ref["id"]
+        if q["kind"] in ("sign", "checkin") and answer == "confirm":
             answer, name = "name", q["subject"]
-            record["confirmed_sign"] = True
-        elif q["kind"] == "sign" and answer == "reject":
-            record["rejected_sign"] = True
+            record["confirmed_" + q["kind"]] = True
+        elif q["kind"] in ("sign", "checkin") and answer == "reject":
+            record["rejected_" + q["kind"]] = q["checkin_id"] or True
             answer = "skip"
 
         if answer in ("confirm", "reject"):
@@ -105,7 +111,8 @@ def inbox(conn):
                    FROM corrections c LEFT JOIN places p ON p.id = c.place_id
                    WHERE c.target = 'visit_place' ORDER BY c.id DESC LIMIT 20"""):
             answer = json.loads(r["answer_json"])
-            history.append({"status": "rejected sign" if answer.get("rejected_sign") else r["status"],
+            status = "rejected sign" if answer.get("rejected_sign") else r["status"]
+            history.append({"status": "rejected check-in" if answer.get("rejected_checkin") else status,
                             "name": answer.get("name") or answer.get("subject") or r["name"],
                             "question": r["question"], "created_at": r["created_at"]})
     return {"question": question, "counts": counts, "history": history}

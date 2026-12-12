@@ -464,7 +464,7 @@ function cardHtml(c) {
   const rejected = c.place.rejected ? `<div class="muted">You said it wasn't ${esc(c.place.rejected)}.</div>` : '';
   let review = '';
   if (c.review) {
-    const canConfirm = c.review.kind === 'sign' || c.review.kind === 'place' && c.review.place_id;
+    const canConfirm = ['checkin', 'sign'].includes(c.review.kind) || c.review.kind === 'place' && c.review.place_id;
     review = `<form class="review" data-q="${c.review.question_id}">
       <strong>${esc(c.review.question)}</strong>
       ${canConfirm ? '<button type="button" data-answer="confirm">Yes</button><button type="button" data-answer="reject">No</button>' : ''}
@@ -476,6 +476,7 @@ function cardHtml(c) {
   }
   return `<div class="ask-card" data-visit="${c.visit_id}">
     <div class="ask-head"><b>${esc(c.date || 'undated')}</b>${c.moment ? ` <span class="src">${esc(c.moment)}</span>` : ''} · ${placeHtml(c)}</div>
+    ${c.checkin ? `<div class="muted">Check-in · ${esc(c.checkin.name)} · ${Math.round(c.checkin.distance_m)} m away · ${c.checkin.gap_s ? Math.ceil(c.checkin.gap_s / 60) + ' min from stop' : 'during stop'}</div>` : ''}
     ${thumbs ? `<div class="thumbs">${thumbs}</div>` : ''}
     ${dishes ? `<div class="dishes">${dishes}</div>` : ''}
     ${rejected}${review}

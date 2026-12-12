@@ -31,6 +31,7 @@ Families, in order:
 import json
 import re
 
+from . import checkins
 from .places import haversine_m
 
 # Public city/area centers and radii (geography, not personal data) for name
@@ -185,6 +186,13 @@ def visit_place(conn, visit_id):
                     "status": "confirmed", "rejected": None}
         if user["status"] == "rejected":
             rejected = user["top_place_id"]
+    ref = checkins.evidence(conn, visit_id)
+    if ref and not user:
+        source = "nearby check-in"
+        if ref["alternative"] and ref["alternative"] != ref["name"]:
+            source += f", map suggests {ref['alternative']}"
+        return {"name": ref["name"], "place_id": ref["place_id"], "source": source,
+                "status": "candidate-checkin", "rejected": None}
     algo = conn.execute(
         "SELECT top_place_id, status, reasons_json FROM visit_resolutions "
         "WHERE visit_id = ? AND created_by != 'user' ORDER BY id DESC LIMIT 1", (visit_id,)).fetchone()
@@ -216,6 +224,7 @@ def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
         "visit_id": visit_id,
         "date": (v["started_at"] or "")[:10] or None,
         "place": place,
+        "checkin": checkins.evidence(conn, visit_id),
         "text_names": _visit_text_names(conn, visit_id, ex)[:3],
         "dishes": dishes[:6],
         "media": ordered[:4],
@@ -310,6 +319,35 @@ def _dish_search(conn, terms, area, window, ex):
     return [(vid, media) for _, _, vid, media in ranked]
 
 
+def named_visits(conn, query, ex, *, fragment=False):
+    """Owner-provided and check-in names need not exist in the map registry."""
+    needle = query.casefold().strip()
+    selected = []
+    best = 0
+    for vid, name in conn.execute(
+            """SELECT v.id, COALESCE(json_extract(u.reasons_json,'$.name'), c.venue_name) AS name
+               FROM visits v LEFT JOIN visit_checkins l ON l.visit_id=v.id
+               LEFT JOIN checkins c ON c.id=l.checkin_id
+               LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'
+               WHERE u.status='named' OR (u.id IS NULL AND c.id IS NOT NULL)
+               ORDER BY v.started_utc DESC"""):
+        word = (name or "").casefold().strip()
+        if fragment:
+            if needle not in word:
+                continue
+        elif len(word) < max(3, best) or word not in needle or not re.search(
+                r"(?<!\w)" + re.escape(word) + r"(?!\w)", needle):
+            continue
+        place = visit_place(conn, vid)
+        if place["status"] not in ("confirmed", "candidate-checkin"):
+            continue
+        if not fragment and len(word) > best:
+            selected.clear()
+            best = len(word)
+        selected.append(visit_card(conn, vid, ex))
+    return selected
+
+
 def place_visit_cards(conn, place, ex):
     """(visits whose best place is `place`, close-candidate food visits)."""
     vids = [r[0] for r in conn.execute(
@@ -354,6 +392,11 @@ def ask(conn, question: str, lat=None, lon=None) -> dict:
         if not rows:
             return _unknown("No past visits found within 1 km of your current location.")
         return _answer("Your past visits near here:", [visit_card(conn, vid, ex) for vid in rows])
+
+    if any(w in q for w in (" at ", " been to ", " visit ", " visited ")):
+        named = named_visits(conn, q, ex)
+        if named:
+            return _answer("Stops matching an owner name or nearby check-in:", named[:8])
 
     place = _find_place_in_query(conn, q)
     area = _find_area(q)

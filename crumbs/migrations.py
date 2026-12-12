@@ -305,6 +305,17 @@ def m14_checkins(conn):
     """)
 
 
+def m15_visit_checkins(conn):
+    conn.execute("""CREATE TABLE visit_checkins (
+        visit_id INTEGER PRIMARY KEY REFERENCES visits(id) ON DELETE CASCADE,
+        checkin_id INTEGER UNIQUE NOT NULL REFERENCES checkin_observations(id),
+        place_id INTEGER REFERENCES places(id),
+        distance_m REAL NOT NULL, gap_s INTEGER NOT NULL,
+        created_by TEXT NOT NULL, provenance TEXT NOT NULL DEFAULT 'inferred'
+    )""")
+    _add_column(conn, "review_questions", "checkin_id", "INTEGER REFERENCES checkin_observations(id)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -319,6 +330,7 @@ MIGRATIONS = [
     (12, "connection-local model views", m12_local_views),
     (13, "spatial place index and import attribution", m13_place_index),
     (14, "observed check-ins and completed sync cursors", m14_checkins),
+    (15, "inferred visit check-in evidence", m15_visit_checkins),
 ]
 
 

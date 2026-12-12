@@ -24,3 +24,9 @@ Run `crumbs evaluate-places` after `crumbs candidates` and `crumbs reconcile`. T
 A candidate agrees if a normalized primary or alternate name matches exactly and the two venue coordinates are within 100 m. Name changes, different writing systems, moved venues and noisy locations can lower agreement even for a correct resolution. A check-in can also refer to a different nearby business. These numbers measure agreement with the proxy, not verified accuracy.
 
 The report separates all linked stops from those with food photos. Candidate recall and top-1 agreement use every reference, including abstentions. Answered and strong agreement use only the corresponding algorithmic decisions. Missing denominators yield null. Owner answers and check-in suggestions are excluded from the score.
+
+## Use check-ins in Ask
+
+Run `crumbs reconcile` after syncing. It rebuilds the stop links using the same ambiguity rules as the comparison report. A single matched check-in supplies a tentative place name and the evidence card shows the distance and time gap. A competing map guess stays visible. Both Ask modes can retrieve these stops by name. The link is inferred, even though the source check-in is observed.
+
+The review inbox can ask about a link. Confirming records an owner-provided name. Rejecting suppresses that association while preserving the original check-in. New sync data takes effect on the next reconciliation. Hosted Ask can see matching place names when enabled.

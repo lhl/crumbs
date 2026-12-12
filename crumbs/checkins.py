@@ -90,3 +90,36 @@ def evaluate(conn):
             "ambiguous_visits": len(touched) - len(unique), "window_min": WINDOW_MIN,
             "radius_m": RADIUS_M, "identity_m": IDENTITY_M,
             **{k: report(v) for k, v in metrics.items()}}
+
+
+ALGO = "checkin-v1(30min,150m,unique-stop-and-venue)"
+
+
+def link(conn):
+    """Rebuild only inferred links. Check-ins never enter the independent GPS score."""
+    unique, touched = matches(conn)
+    conn.execute("DELETE FROM visit_checkins")
+    for vid, ref in unique.items():
+        candidates = conn.execute(
+            """SELECT DISTINCT p.id,p.name,p.names_json,p.lat,p.lon FROM visit_place_candidates vc
+               JOIN places p ON p.id=vc.place_id WHERE vc.visit_id=?""", (vid,))
+        ids = [p["id"] for p in candidates if agrees(p, ref)]
+        conn.execute(
+            "INSERT INTO visit_checkins(visit_id,checkin_id,place_id,distance_m,gap_s,created_by) "
+            "VALUES (?,?,?,?,?,?)", (vid, ref["id"], ids[0] if len(ids) == 1 else None,
+                                     ref["distance_m"], ref["gap_s"], ALGO))
+    return {"linked": len(unique), "ambiguous_visits": len(touched) - len(unique)}
+
+
+def evidence(conn, visit_id):
+    row = conn.execute(
+        """SELECT c.id, c.venue_name AS name, l.place_id, l.distance_m, l.gap_s,
+                  p.name AS alternative
+           FROM visit_checkins l JOIN checkins c ON c.id=l.checkin_id
+           LEFT JOIN visit_resolutions r ON r.visit_id=l.visit_id AND r.created_by LIKE 'reconcile-%'
+                AND r.status IN ('candidate-strong', 'candidate-weak')
+           LEFT JOIN places p ON p.id=r.top_place_id AND p.id IS NOT l.place_id
+           WHERE l.visit_id=? AND NOT EXISTS (
+              SELECT 1 FROM review_questions q WHERE q.visit_id=l.visit_id
+              AND json_extract(q.answer,'$.rejected_checkin')=c.id)""", (visit_id,)).fetchone()
+    return dict(row) if row else None

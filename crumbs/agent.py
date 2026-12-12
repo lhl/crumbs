@@ -32,7 +32,7 @@ import urllib.error
 
 from . import config, model_endpoints
 from .ask import (AREAS, _dish_search, _find_area, _latest_extractions, _terms, ask as parse_ask,
-                  food_visit_cards, place_visit_cards, visit_card)
+                  food_visit_cards, named_visits, place_visit_cards, visit_card)
 from .moments import day_visits, find_photos, moment_card, moment_line, visit_moments
 from .places import haversine_m, search_name
 
@@ -160,6 +160,9 @@ class Tools:
         name = (name or "").strip()
         if len(name) < 2:
             return {"error": "name required"}
+        named = named_visits(self.conn, name, self.ex, fragment=True)
+        if named:
+            return self._keep(named) | {"note": "Owner names or nearby check-ins. Check-in links are inferred."}
         hits = search_name(self.conn, name)
         if hits:
             primary, near = place_visit_cards(self.conn, hits[0], self.ex)

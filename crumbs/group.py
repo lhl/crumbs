@@ -57,7 +57,7 @@ def _clear(conn) -> None:
     # reconcile); user answers are kept in `corrections` and re-projected.
     corrections.backfill(conn)
     own, p = runs.owned(PREFIX)
-    for child in ("visit_place_candidates", "visit_stays", "visit_resolutions", "review_questions"):
+    for child in ("visit_checkins", "visit_place_candidates", "visit_stays", "visit_resolutions", "review_questions"):
         conn.execute(f"DELETE FROM {child} WHERE visit_id IN (SELECT id FROM visits WHERE {own})", p)
     conn.execute(f"DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE {own})", p)
     conn.execute(f"DELETE FROM trips WHERE {own}", p)

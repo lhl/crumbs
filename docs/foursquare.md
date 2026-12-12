@@ -55,6 +55,15 @@ Each row includes all earlier rules. `strict` uses the normal benchmark. `compac
 - `top1` counts agreement with the existing top guess. `photo_text` counts agreement with any extracted place name at the stop. The latter can include a menu or receipt.
 - The command leaves place links, owner decisions and rankings unchanged. Broader rules can increase both matches and ambiguity.
 
+### Compare repeat visits
+
+`crumbs evaluate-repeats` measures how well visual similarity and GPS proximity retrieve an earlier visit to the same Foursquare venue. The local report uses the same unambiguous check-in references as `evaluate-places`. It compares visit centers within 150 m on different local dates. An earlier stop must have ended before the new stop began. It uses the highest cosine across pairs of photos with compatible vectors from the active embedding model. A stop with many photos has more opportunities to match.
+
+- `nearby_pairs` includes pairs without usable embeddings. `scored` counts only comparable pairs. `same` requires identical provider and venue IDs. For each minimum cosine, agreement uses qualifying pairs and recall uses all scored same-venue pairs.
+- `top1` compares nearest GPS and highest cosine using the same available earlier stops. Distance breaks visual ties, then visit ID. `repeat_with_alternative` restricts the comparison to later stops that have both a matching venue and another venue among earlier choices.
+
+Among 926 scored pairs in the local archive, 124 shared an ID. With a minimum cosine of 0.80, 50 of 68 pairs agreed. Among 38 stops with a repeat and an alternative, nearest GPS agreed 29 times and highest cosine agreed 28 times. These proxy results leave the place ranking unchanged.
+
 ## Link venues across sources
 
 `crumbs run --no-inference` compares the latest check-ins to the local place directory, including years without photos. The `place-links` stage reports distinct venues and counts of pairs. `crumbs status` counts current pairs across all states. An edit to either source hides old links until the next run.

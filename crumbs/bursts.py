@@ -35,19 +35,6 @@ class _Frame:
     score: float
 
 
-def _vector(row):
-    import numpy as np
-
-    blob, dim = row["vector"], row["dim"]
-    if not isinstance(blob, bytes) or not isinstance(dim, int) or not 0 < dim <= 65536 or len(blob) != dim * 4:
-        return None
-    v = np.frombuffer(blob, dtype="<f4").astype(np.float64)
-    norm = np.linalg.norm(v)
-    if not np.isfinite(norm) or not norm:
-        return None
-    return v / norm
-
-
 def _group(rows):
     import numpy as np
 
@@ -63,7 +50,7 @@ def _group(rows):
     for row in rows:
         mid = row["id"]
         stamp = datetime.fromisoformat(row["captured_local"])
-        vector = None if row["labeled"] or not row["category"] else _vector(row)
+        vector = None if row["labeled"] or not row["category"] else embed.unit_vector(row["dim"], row["vector"])
         evidence = (row["dim"], row["category"], row["types"], row["data_json"], row["description"])
         similarities = []
         if (frames and len(frames) < MAX_FRAMES and vector is not None and

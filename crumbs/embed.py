@@ -92,6 +92,19 @@ def _blocks(conn, dim, exclude=None):
             yield ids[good], data[good], norms[good]
 
 
+def unit_vector(dim, blob):
+    """Normalize stored features, rejecting malformed, zero or non-finite data."""
+    import numpy as np
+
+    if not isinstance(blob, bytes) or not isinstance(dim, int) or not 0 < dim <= 65536 or len(blob) != dim * 4:
+        return None
+    ref = np.frombuffer(blob, dtype="<f4").astype(np.float64)
+    norm = np.linalg.norm(ref)
+    if not np.isfinite(norm) or not norm:
+        return None
+    return ref / norm
+
+
 def similar_photos(conn, media_id: int, limit: int = 12) -> dict:
     """Exact cosine neighbors. No service, model weights or full matrix needed."""
     import numpy as np
@@ -103,13 +116,9 @@ def similar_photos(conn, media_id: int, limit: int = 12) -> dict:
     if row is None:
         raise LookupError("No embedding for this photo under the active model")
     dim, blob = row
-    if not isinstance(blob, bytes) or not isinstance(dim, int) or dim <= 0 or len(blob) != dim * 4:
+    ref = unit_vector(dim, blob)
+    if ref is None:
         raise ValueError("Invalid reference embedding")
-    ref = np.frombuffer(blob, dtype="<f4").astype(np.float64)
-    norm = np.linalg.norm(ref)
-    if not np.isfinite(norm) or not norm:
-        raise ValueError("Invalid reference embedding")
-    ref /= norm
     best = []
     for ids, data, norms in _blocks(conn, dim, media_id):
         scores = np.einsum("ij,j->i", data, ref) / norms

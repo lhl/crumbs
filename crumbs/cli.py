@@ -55,6 +55,7 @@ def main(argv=None) -> int:
         search.add_argument("--sector", choices=get_args(Sector), help="limit results to a place sector")
     sub.add_parser("evaluate-names", help="compare offline name variants against check-ins without changing scores")
     sub.add_parser("evaluate-places", help="compare offline place guesses against check-in references")
+    sub.add_parser("evaluate-repeats", help="compare visual and GPS repeat visits against check-in venue IDs")
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
     p_events = sub.add_parser("events", help="summarize source history or inspect one calendar day")
     p_events.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
@@ -296,6 +297,11 @@ def main(argv=None) -> int:
             print(json.dumps(evaluate(conn), indent=2))
         except ValueError as e:
             ap.error(str(e))
+    elif args.cmd == "evaluate-repeats":
+        import json
+        from .repeats import evaluate
+
+        print(json.dumps(evaluate(conn), indent=2))
     elif args.cmd == "evaluate-places":
         import json
 

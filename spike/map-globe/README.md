@@ -103,3 +103,9 @@ The header says which source is shown. Real data is personal data: the API serve
 **Status pills** poll `GET /v1/health` every 15 s. They show whether the API is reachable and whether the Glimmer model server is ready, loading, or offline. The Muse Glimmer agent toggle is disabled unless Glimmer is ready; Ask then uses the built-in parser.
 
 Trips are runs of days away from home (more than 75 km from where you sleep), named offline from GeoNames; photos from life at home are in no trip, so "All trips" still shows them and a trip filter does not. Visits are single stops. No accuracy claim attaches to the categories beyond the scored food slice.
+
+## Review places
+
+Choose **Review places** to see the highest-ranked open question, evidence photos, nearby candidates, progress and the last 20 corrections. Confirm or reject a suggested place or sign, type a name, or skip. A skip closes that question for the visit. After the queue is exhausted, run `crumbs reconcile` to rank the next set. Refresh if another client has answered or the queue was rebuilt. This inbox requires owner access.
+
+After `npm run build`, run `PYTHONPATH=. python3 tests/browser.py` from the repository root with Crumbs, Python Playwright, Chromium and ImageMagick installed. It serves only the built application assets and a temporary synthetic archive on loopback.

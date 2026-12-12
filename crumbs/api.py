@@ -196,6 +196,12 @@ def make_handler(conn):
                     return self._json(self._anchor(q, tier))
                 if path.startswith("/v1/media/") and path.endswith("/preview"):
                     return self._preview(int(path.split("/")[3]), q.get("size", ["small"])[0])
+                if path == "/v1/review/inbox":
+                    if self._role() != "owner":
+                        return self._json({"error": "owner only"}, 403)
+                    from .review import inbox
+
+                    return self._json(inbox(conn))
                 if path == "/v1/review":
                     from .review import open_questions
 

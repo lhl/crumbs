@@ -3,14 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Crumbs — globe + map spike</title>
+    <title>Crumbs · Travel and food history</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥖</text></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <div id="app">
       <header>
-        <strong>🥖 Crumbs<span class="spike-tag"> spike</span></strong>
+        <strong>🥖 Crumbs</strong>
+        <button id="btn-review" aria-controls="inbox" aria-expanded="false">Review places</button>
         <span class="muted">globe + flat map · photos · time trail</span>
         <span id="api-status" class="pill unknown">API …</span>
         <span id="glimmer-status" class="pill unknown">Ask model …</span>
@@ -18,6 +19,16 @@
         <span id="fps" class="muted"></span>
         <span id="tile-status" class="muted"></span>
       </header>
+      <section id="inbox" aria-labelledby="inbox-title" hidden>
+        <div class="inbox-bar"><h1 id="inbox-title">Review places</h1>
+          <button id="review-refresh">Refresh</button><button id="review-close">Back to map</button>
+        </div>
+        <div id="inbox-status" role="status"></div>
+        <div class="inbox-layout">
+          <div id="inbox-focus"></div>
+          <aside><h2>Recent answers</h2><ol id="inbox-history"></ol></aside>
+        </div>
+      </section>
       <div id="controls">
         <div class="group" role="group" aria-label="Projection">
           <button id="btn-globe" class="on">🌐 Globe</button>

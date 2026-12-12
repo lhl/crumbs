@@ -78,3 +78,34 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
                      ("skipped" if record["answer"] == "skip" else "answered", payload, question_id))
         card = visit_card(conn, q["visit_id"])
     return {"ok": True, "question_id": question_id, "answer": record["answer"], "visit": card}
+
+
+def inbox(conn):
+    """The owner's next question, supporting candidates and recent answers."""
+    with conn:
+        conn.execute("BEGIN")
+        queue = open_questions(conn, 1)
+        counts = dict(conn.execute("SELECT status, count(*) FROM review_questions GROUP BY status"))
+        question = queue[0] if queue else None
+        if question:
+            card = question["visit"]
+            vid = card["visit_id"]
+            # A regrouping question can concern a stop with no food or text.
+            card["media"] = list(dict.fromkeys(card["media"] + corrections.visit_media_ids(conn, vid)))[:8]
+            question["candidates"] = [dict(r) for r in conn.execute(
+                """SELECT p.id, p.name, p.source, MIN(c.distance_m) AS distance_m,
+                          GROUP_CONCAT(DISTINCT c.evidence) AS evidence
+                   FROM visit_place_candidates c JOIN places p ON p.id = c.place_id
+                   WHERE c.visit_id = ? GROUP BY p.id
+                   ORDER BY p.id IS ? DESC, distance_m, p.id LIMIT 5""",
+                (vid, card["review"]["place_id"] if card["review"] else None))]
+        history = []
+        for r in conn.execute(
+                """SELECT c.status, c.question, c.created_at, c.answer_json, p.name
+                   FROM corrections c LEFT JOIN places p ON p.id = c.place_id
+                   WHERE c.target = 'visit_place' ORDER BY c.id DESC LIMIT 20"""):
+            answer = json.loads(r["answer_json"])
+            history.append({"status": "rejected sign" if answer.get("rejected_sign") else r["status"],
+                            "name": answer.get("name") or answer.get("subject") or r["name"],
+                            "question": r["question"], "created_at": r["created_at"]})
+    return {"question": question, "counts": counts, "history": history}

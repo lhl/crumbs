@@ -4,6 +4,7 @@ import { Protocol } from 'pmtiles';
 import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
 import { generatePhotos, loadRealData, photoThumb, TRIPS } from './data.js';
 import { API, apiFetch, apiSetting, setImg } from './api.js';
+import { createInbox } from './review.js';
 import { createGallery } from './gallery.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
@@ -202,9 +203,9 @@ const gallery = createGallery({
   viewer: $('viewer'),
   describe,
   actions: [
-    { label: 'Show on map', run: (p) => { gallery.close(); selectPhoto(p.id, { fly: true }); } },
+    { label: 'Show on map', when: (p) => p.lat != null, run: (p) => { gallery.close(); inbox.close(); selectPhoto(p.id, { fly: true }); } },
     { label: 'All photos from this visit', when: (p) => (photosByVisit.get(p.visitId)?.length || 0) > 1,
-      run: (p) => { gallery.close(); showVisit(p.visitId); } },
+      run: (p) => { gallery.close(); inbox.close(); showVisit(p.visitId); } },
   ],
 });
 
@@ -459,16 +460,19 @@ function placeHtml(c) {
 
 function cardHtml(c) {
   const dishes = c.dishes.map((d) => `<span class="dish" title="${esc(d.basis)}">${esc(d.name)}<i>${esc(d.basis)}</i></span>`).join('');
-  const thumbs = c.media.map((m, i) => `<button class="card-thumb" data-i="${i}"><img alt="" data-media="${m}"></button>`).join('');
+  const thumbs = c.media.map((m, i) => `<button class="card-thumb" data-i="${i}" aria-label="Open evidence photo ${i + 1}"><img alt="" data-media="${m}"></button>`).join('');
   const rejected = c.place.rejected ? `<div class="muted">You said it wasn't ${esc(c.place.rejected)}.</div>` : '';
   let review = '';
   if (c.review) {
     const canConfirm = c.review.kind === 'sign' || c.review.kind === 'place' && c.review.place_id;
-    review = `<div class="review" data-q="${c.review.question_id}">
-      ${canConfirm ? `<span>${esc(c.review.question)}</span>
-      <button data-answer="confirm">Yes</button><button data-answer="reject">No</button>` :
-      `<span>${esc(c.review.question)}</span><input placeholder="Name it" /><button data-answer="name">Save</button>`}
-    </div>`;
+    review = `<form class="review" data-q="${c.review.question_id}">
+      <strong>${esc(c.review.question)}</strong>
+      ${canConfirm ? '<button type="button" data-answer="confirm">Yes</button><button type="button" data-answer="reject">No</button>' : ''}
+      <button type="button" data-answer="skip">Skip</button>
+      <label><input aria-label="Place name" maxlength="200" placeholder="${canConfirm ? 'Another place' : 'Place name'}" required />
+      <button type="submit" data-answer="name">Save name</button></label>
+      <span role="status"></span>
+    </form>`;
   }
   return `<div class="ask-card" data-visit="${c.visit_id}">
     <div class="ask-head"><b>${esc(c.date || 'undated')}</b>${c.moment ? ` <span class="src">${esc(c.moment)}</span>` : ''} · ${placeHtml(c)}</div>
@@ -487,29 +491,41 @@ function renderCards(container, cards) {
       time: NaN, lat: null, lon: null, tripId: 'unassigned', evidence: [] });
     el.querySelectorAll('.card-thumb').forEach((b) => b.addEventListener('click', () => gallery.open(list, Number(b.dataset.i))));
   });
-  container.querySelectorAll('.review button').forEach((b) => b.addEventListener('click', () => answerReview(b)));
+  container.querySelectorAll('.review').forEach((form) => {
+    form.addEventListener('submit', (event) => { event.preventDefault(); answerReview(form, 'name'); });
+    form.querySelectorAll('[type=button]').forEach((b) => b.addEventListener('click', () => answerReview(form, b.dataset.answer)));
+  });
 }
 
-async function answerReview(btn) {
-  const box = btn.closest('.review');
-  const card = btn.closest('.ask-card');
-  const body = { answer: btn.dataset.answer };
+const inbox = createInbox({ renderCards, esc, onClose: () => map.resize() });
+
+async function answerReview(box, answer) {
+  if (box.dataset.saving) return;
+  const body = { answer };
   if (body.answer === 'name') {
     body.name = box.querySelector('input').value.trim();
     if (!body.name) return;
   }
-  box.textContent = 'Saving your answer…';
+  box.dataset.saving = '1';
+  box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  box.querySelector('[role=status]').textContent = 'Saving…';
   try {
     const r = await apiFetch(`/v1/review/${box.dataset.q}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
-    const tmp = document.createElement('div');
-    renderCards(tmp, [d.visit]);
-    card.replaceWith(tmp.firstElementChild);
+    const fromInbox = box.closest('#inbox');
+    for (const form of document.querySelectorAll(`.review[data-q="${box.dataset.q}"]`)) {
+      const tmp = document.createElement('div');
+      renderCards(tmp, [d.visit]);
+      form.closest('.ask-card').replaceWith(tmp.firstElementChild);
+    }
+    if (fromInbox) inbox.refresh();
   } catch (e) {
-    box.textContent = `Could not save: ${e.message}`;
+    delete box.dataset.saving;
+    box.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+    box.querySelector('[role=status]').textContent = `Could not save: ${e.message}`;
   }
 }
 

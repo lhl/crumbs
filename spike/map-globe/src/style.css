@@ -105,3 +105,36 @@ button.on { background: #222; color: #fff; border-color: #222; }
 body.demo #controls, body.demo #stats, body.demo #fps, body.demo #tile-status, body.demo header .muted,
 body.demo .spike-tag, body.demo #photo-card, body.demo #gallery, body.demo .pill, body.demo #timeline,
 body.demo .maplibregl-ctrl-top-right { display: none !important; }
+
+/* The review inbox shares the evidence viewer and answer form with Ask. */
+#app:has(#inbox:not([hidden])) > :is(#controls, #main, #timeline) { display: none; }
+#btn-review { color: #14523f; border-color: #95bdae; font-weight: 600; }
+#btn-review[aria-expanded=true], #inbox [data-answer=confirm] { color: white; background: #14523f; }
+#inbox { flex: 1; padding: 24px max(16px, calc((100% - 1000px) / 2)); overflow: auto; background: #f6f7f5; color: #192925; }
+.inbox-bar, .review label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.inbox-bar h1 { margin: 0 auto 0 0; font-size: 24px; }
+#inbox-status { padding: 10px 0 20px; color: #52665d; font-size: 14px; }
+.inbox-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; overflow-wrap: anywhere; }
+#inbox .ask-card, #inbox-focus section, #inbox aside { background: white; padding: 18px; border: 1px solid #e1e6e2; border-radius: 14px; }
+#inbox h2 { font-size: 16px; margin: 0 0 10px; }
+#inbox .ask-head { font-size: 14px; margin-bottom: 14px; }
+#inbox .thumbs { gap: 8px; }
+#inbox .card-thumb { max-width: 260px; border-radius: 9px; }
+#inbox .card-thumb:only-child { grid-column: 1 / -1; }
+#inbox .thumbs img { display: block; }
+#inbox .review { margin-top: 16px; font-size: 15px; }
+#inbox .review strong { font-size: 18px; line-height: 1.4; margin-bottom: 8px; }
+.review strong, .review label { width: 100%; }
+.review [role=status] { color: #9a3518; }
+#inbox button, #inbox input { padding: 9px 15px; font-size: 14px; }
+#inbox input { width: 100px; }
+#inbox [data-answer=skip] { margin-left: auto; }
+#inbox aside { align-self: start; }
+#inbox-history { margin: 0; padding: 0; list-style: none; }
+#inbox li, #inbox .candidate { padding: 10px 0; border-top: 1px solid #eee; font-size: 14px; line-height: 1.5; }
+#inbox time { font-size: 12px; color: #586761; }
+@media (max-width: 720px) {
+  .inbox-layout { grid-template-columns: minmax(0, 1fr); }
+  .inbox-bar h1 { width: 100%; }
+  header { overflow-wrap: anywhere; }
+}

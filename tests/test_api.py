@@ -117,12 +117,18 @@ class ApiTests(unittest.TestCase):
         c.close()
         base = self.start_server()
         auth = {"Authorization": "Bearer synthetic-test-token", "Content-Type": "application/json"}
+        def inbox():
+            with urllib.request.urlopen(urllib.request.Request(base + "/v1/review/inbox", headers=auth), timeout=3) as r:
+                return json.load(r)
+        self.assertEqual(inbox()["counts"], {"open": 2})
         req = urllib.request.Request(base + "/v1/review/10", headers=auth, data=b'{"answer":"confirm"}')
         with urllib.request.urlopen(req, timeout=3) as response:
             self.assertEqual(json.load(response)["visit"]["place"]["status"], "confirmed")
         with self.assertRaises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(req, timeout=3)
         self.assertIn("already answered", json.load(err.exception)["error"])
+        self.assertEqual(inbox()["counts"], {"open": 1, "answered": 1})
+        self.assertEqual(inbox()["history"][0]["name"], "Synthetic Grill")
 
     def test_review_and_preview_routes_on_empty_store(self):
         base = self.start_server()
@@ -179,6 +185,9 @@ class ApiTests(unittest.TestCase):
             self.assertEqual((len(a["results"]), a["agent"]), (10, {"used": True, "latency_s": 1.0, "error": None, "lookups": 1}))
             self.assertEqual(a["current_location"], {"as_of": None, "age_s": None})  # phone never posted
             self.assertEqual((len(o["results"]), len(o["agent"]["trace"])), (15, 2))
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                get("/v1/review/inbox", "synthetic-agent")
+            self.assertEqual(err.exception.code, 403)
             for path in ("/v1/review/1", "/v1/current"):
                 req = urllib.request.Request(base + path, method="POST", data=b'{"lat": 1, "lon": 2}',
                                              headers={"Authorization": "Bearer synthetic-agent"})

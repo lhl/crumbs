@@ -140,7 +140,7 @@ def classification_targets(conn, *, target=None, labeled_only=False, cue=None):
     ).fetchall()
 
 
-def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cue=None) -> dict:
+def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cue=None, run=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
     if cue is not None and (not labeled_only or cue not in EVIDENCE_ENUM):
@@ -176,5 +176,5 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cu
                 readers.append(partial(classify_photo, decision, target=server))
             else:
                 readers.append(partial(classify_one, target=server))
-        stats = model_batch.process(rows, workers, readers, save, "classified")
+        stats = model_batch.process(rows, workers, readers, save, "classified", run=run)
         return {**stats, "pending_before": len(rows)}

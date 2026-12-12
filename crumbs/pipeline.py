@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 import json
 from typing import Callable
 
-from . import (checkins, classify, config, embed, extract, foursquare, group, locations, model_endpoints, moments,
+from . import (checkins, classify, config, embed, extract, foursquare, group, locations, model_batch, model_endpoints, moments,
                place_links, places, reconcile, runs, segments, signage, tz)
 
 
@@ -109,9 +109,15 @@ def status(conn):
     for table in ("classifications", "extractions"):
         counts["comparator_" + table] = conn.execute(
             f"SELECT count(*) FROM {table} WHERE role='comparator'").fetchone()[0]
-    failures = [dict(r) for r in conn.execute(
-        """SELECT stage,status,finished_at FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY stage)
-           AND status!='ok' ORDER BY id DESC""")]
+    failures = []
+    for row in conn.execute(
+        """SELECT stage,status,finished_at,stats_json FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY stage)
+           AND status!='ok' ORDER BY id DESC"""):
+        issue = dict(row)
+        progress = model_batch.progress(row["stage"], issue.pop("stats_json"))
+        if progress:
+            issue["progress"] = progress
+        failures.append(issue)
     return {"models": models, "batch": model_endpoints.batch_summary(), "selected_evidence": model_endpoints.production_models(),
             "embedding_configured": bool(config.DINOV3_MODEL), "counts": counts, "pending": pending,
             "standalone_pending": standalone,
@@ -191,6 +197,6 @@ def _models(conn, workers, done):
         target = model_endpoints.endpoint(role)
         if target.storage_model != model_endpoints.production_models()[index]:
             raise ValueError("Active inputs differ from the writer. Unset CRUMBS_PRODUCTION_MODEL or use individual stages.")
-        done[name] = _record(conn, name, target.storage_model, reader, pending=targets, workers=workers)
+        done[name] = model_batch.record(conn, name, target.storage_model, reader, pending=targets, workers=workers)
     if config.DINOV3_MODEL and _pending_vectors(conn):
         done["embed"] = _record(conn, "embed", embed.MODEL_LABEL, embed.embed_all)

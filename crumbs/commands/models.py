@@ -48,21 +48,29 @@ def evaluate_text(conn, args):
     print(json.dumps(evaluate(conn), indent=2))
 
 
+def _batch(conn, args, role, reader, **kwargs):
+    from .. import model_batch, model_endpoints
+
+    model = model_endpoints.endpoint(role).storage_model
+    try:
+        stats = model_batch.record(conn, args.cmd, model, reader, workers=args.workers, **kwargs)
+    except model_batch.Incomplete as error:
+        stats = error.stats
+    print("extract:" if args.cmd == "extract" else args.cmd, stats)
+    return int(bool(stats["failed"] or stats["unattempted"]))
+
+
 def classify(conn, args):
     from ..classify import classify_all
 
-    stats = classify_all(conn, workers=args.workers, labeled_only=args.cmd == "classify-labeled",
-                         cue=getattr(args, "cue", None))
-    print(args.cmd, stats)
-    return int(stats["failed"] > 0)
+    return _batch(conn, args, "decision", classify_all, labeled_only=args.cmd == "classify-labeled",
+                  cue=getattr(args, "cue", None))
 
 
 def extract(conn, args):
     from ..extract import extract_all
 
-    stats = extract_all(conn, workers=args.workers)
-    print("extract:", stats)
-    return int(bool(stats["failed"] or stats["unattempted"]))
+    return _batch(conn, args, "vision", extract_all)
 
 
 def describe(conn, args):

@@ -60,11 +60,32 @@ class PipelineTests(TestCase):
             with self.assertRaisesRegex(ValueError, "extract incomplete"):
                 pipeline.run(c, workers=1)
         self.assertEqual(pipeline.status(c)["pending"]["extract"], 2)
+        progress = pipeline.status(c)["unfinished_runs"][0]["progress"]
+        self.assertEqual([progress[key] for key in ("total", "saved", "failed")], [3, 1, 1])
         with patch("crumbs.extract.extract_one", return_value=evidence) as retry:
             self.assertEqual(list(pipeline.run(c)), ["extract", "candidates", "reconcile"])
             self.assertEqual(retry.call_count, 2)
         self.assertEqual(pipeline.status(c)["unfinished_runs"], [])
         self.assertEqual(pipeline.run(c), {})
+
+    def test_model_progress_omits_private_and_invalid_values(self):
+        progress = {"total": 5, "saved": 2, "failed": 1, "updated_at": "2025-11-24 12:34:56"}
+        row = self.c.execute("INSERT INTO runs(stage,created_by) VALUES ('describe','synthetic')").lastrowid
+
+        def report(stats, stage="describe"):
+            self.c.execute("UPDATE runs SET stage=?,stats_json=? WHERE id=?", (stage, stats, row))
+            return pipeline.status(self.c)["unfinished_runs"][0]
+
+        valid = json.dumps({"progress": {**progress, "filename": "omit"}, "extra": "omit"})
+        result = report(valid)
+        self.assertEqual(result["progress"], progress)
+        self.assertNotIn("omit", json.dumps(result))
+        self.assertNotIn("progress", report(valid, "group"))
+        for bad in (None, "invalid", "[]", '{"progress":null}', *(
+            json.dumps({"progress": progress | values})
+            for values in ({"total": 2}, {"saved": True}, {"saved": -1}, {"failed": "omit"}, {"updated_at": "omit"})
+        )):
+            self.assertNotIn("progress", report(bad))
 
     def test_transactional_invalidation_and_no_hidden_imports(self):
         pipeline.run(self.c)

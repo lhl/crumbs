@@ -14,7 +14,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from crumbs import classify, config, db, extract, model_endpoints, pipeline
+from crumbs import classify, config, db, extract, model_batch, model_endpoints, pipeline
 
 
 EVIDENCE = {"visible_text": "Synthetic Cafe", "dish_candidates": [],
@@ -192,22 +192,30 @@ class PipelineTests(unittest.TestCase):
     def test_extraction_commits_before_next_model_wait_and_resumes(self):
         other = sqlite3.connect(self.path, timeout=0.1, check_same_thread=False)
         calls = []
+        progress = []
 
         def read(path, *, target):
             # A separate writer must succeed between every pair of model calls.
             other.execute("INSERT INTO labels (media_id, field, value) VALUES (1, 'category', 'food')")
             other.commit()
             calls.append(path)
+            with contextlib.closing(db.connect(self.path)) as observer:
+                progress.append(pipeline.status(observer)["unfinished_runs"][0]["progress"])
             return {"parsed": EVIDENCE, "content": json.dumps(EVIDENCE)}
 
         try:
             with patch.object(extract, "extract_one", read), contextlib.redirect_stdout(io.StringIO()):
-                result = extract.extract_all(self.conn, workers=1)
+                result = model_batch.record(self.conn, "extract", "sample", extract.extract_all, workers=1)
                 resumed = extract.extract_all(self.conn, workers=1)
             self.assertEqual(result["extracted"], 5)
             self.assertEqual(result["failed"], 0)
             self.assertEqual(resumed["targets"], 0)
             self.assertEqual(len(calls), 5)
+            self.assertEqual([p["saved"] for p in progress[:2]], [0, 1])
+            self.assertTrue(all(p["total"] == 5 and p["failed"] == 0 for p in progress))
+            self.assertEqual(pipeline.status(self.conn)["unfinished_runs"], [])
+            stored = self.conn.execute("SELECT stats_json FROM runs WHERE stage='extract'").fetchone()[0]
+            self.assertEqual(json.loads(stored), result)
         finally:
             other.close()
 
@@ -246,6 +254,9 @@ class PipelineTests(unittest.TestCase):
             failed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(failed.returncode, 1, failed.stderr)
             self.assertIn("'unattempted': 3", failed.stdout)
+            issue, = pipeline.status(self.conn)["unfinished_runs"]
+            self.assertEqual((issue["stage"], issue["status"]), ("extract", "failed"))
+            self.assertEqual([issue["progress"][key] for key in ("total", "saved", "failed")], [5, 0, 2])
             self.assertEqual(len(ModelHandler.bodies), 4)  # two workers, one retry each
             ModelHandler.unavailable = False
             passed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
@@ -262,6 +273,7 @@ class PipelineTests(unittest.TestCase):
                                               text=True, timeout=15)
             self.assertEqual(len(ModelHandler.bodies), count)
             self.assertEqual(json.loads(checked)["pending"]["extract"], 0)
+            self.assertEqual(json.loads(checked)["unfinished_runs"], [])
             self.assertEqual(json.loads(checked)["standalone_pending"], {"classify": 5, "extract": 5})
             for body in ModelHandler.bodies:
                 self.assertEqual(body["model"], "synthetic-fp8")

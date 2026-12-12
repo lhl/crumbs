@@ -3,11 +3,53 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import partial
 import json
 import re
+import time
 
 from . import config, model_endpoints, runs
 
 
-def process(rows, workers, readers, save, verb):
+class Incomplete(ValueError):
+    def __init__(self, stage, stats):
+        self.stats = stats
+        super().__init__(f"{stage} incomplete. Check the model service and analysis files, then rerun.")
+
+
+def record(conn, stage, model, reader, *, workers, **kwargs):
+    """Use the same run history for direct commands and the incremental pipeline."""
+    with runs.run(conn, stage, model, {"workers": workers}) as run:
+        run.stats = reader(conn, workers=workers, run=run, **kwargs)
+        if run.stats["failed"] or run.stats["unattempted"]:
+            raise Incomplete(stage, run.stats)
+    return run.stats
+
+
+def _publish(run, total, saved, failed):
+    # One replaceable snapshot, committed separately from network requests.
+    # A failed or interrupted batch keeps its most recent counts.
+    with run.conn:
+        run.conn.execute("""
+            UPDATE runs SET stats_json=json_object('progress', json_object(
+                'total', ?, 'saved', ?, 'failed', ?, 'updated_at', datetime('now')))
+            WHERE id=? AND status='running'""", (total, saved, failed, run.id))
+
+
+def progress(stage, stats):
+    """Expose counts only, including when reading an older or imported run."""
+    if stage not in {"classify", "classify-labeled", "extract", "describe", "read-documents"} or not stats:
+        return None
+    try:
+        data = json.loads(stats)["progress"]
+        total, saved, failed, updated = (data[key] for key in ("total", "saved", "failed", "updated_at"))
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None
+    if not all(type(n) is int and 0 <= n <= 2**53 - 1 for n in (saved, failed, total)) or saved + failed > total:
+        return None
+    if not isinstance(updated, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}", updated):
+        return None
+    return {"total": total, "saved": saved, "failed": failed, "updated_at": updated}
+
+
+def process(rows, workers, readers, save, verb, *, run=None):
     """Keep free slots busy. Retire failed endpoints until an explicit resume.
 
     Never replay a submitted image on a different endpoint automatically.
@@ -20,6 +62,10 @@ def process(rows, workers, readers, save, verb):
     counts = [{"attempted": 0, "failed": 0} for _ in readers]
     pending = {}
     index = done = failed = 0
+    if run is not None:
+        _publish(run, len(rows), done, failed)
+    last_update = -float("inf")
+    last_print = time.monotonic()
     with ThreadPoolExecutor(max_workers=workers) as pool:
         while True:
             while available and len(pending) < workers and index < len(rows):
@@ -48,11 +94,16 @@ def process(rows, workers, readers, save, verb):
                     counts[i]["failed"] += 1
                     failed += 1
                     print(f"media {mid} failed on server {i + 1}: {reason}", flush=True)
-                    continue
-                save(mid, result)
-                done += 1
-                if done % 20 == 0:
-                    print(f"{verb} {done}/{len(rows)}", flush=True)
+                else:
+                    save(mid, result)
+                    done += 1
+                    if done % 20 == 0 or time.monotonic() - last_print >= 20:
+                        print(f"{verb} {done}/{len(rows)}", flush=True)
+                        last_print = time.monotonic()
+                finished = not pending and (not available or index == len(rows))
+                if run is not None and (finished or time.monotonic() - last_update >= 1):
+                    _publish(run, len(rows), done, failed)
+                    last_update = time.monotonic()
     if not available:
         print("Model servers unavailable. Rerun to resume.", flush=True)
     stats: dict = {verb: done, "failed": failed, "unattempted": len(rows) - done - failed}
@@ -109,7 +160,7 @@ def read_selected(conn, ids, workers, *, stage, algo, reader):
                                  (mid, *key, json.dumps(result, ensure_ascii=False), run.id))
 
             readers = [partial(reader, target=server) for server in servers]
-            run.stats = process(missing, workers, readers, save, verb)
+            run.stats = process(missing, workers, readers, save, verb, run=run)
             if run.stats["failed"] or run.stats["unattempted"]:
                 raise ValueError(f"{failure} incomplete. Check the vision endpoint and analysis files, then rerun.")
             summary.update(run.stats)

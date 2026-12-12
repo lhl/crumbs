@@ -115,7 +115,7 @@ def extract_one(image_path, *, target=None) -> dict:
         return {"parsed": parsed, "content": content, "timings": resp.get("timings", {})}
 
 
-def extract_all(conn, workers: int = 4, *, pending=None) -> dict:
+def extract_all(conn, workers: int = 4, *, pending=None, run=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
     servers = model_endpoints.batch_targets("vision")
@@ -133,5 +133,5 @@ def extract_all(conn, workers: int = 4, *, pending=None) -> dict:
             )
 
     readers = [partial(extract_one, target=server) for server in servers]
-    stats = model_batch.process(targets, workers, readers, save, "extracted")
+    stats = model_batch.process(targets, workers, readers, save, "extracted", run=run)
     return {**stats, "targets": len(targets)}

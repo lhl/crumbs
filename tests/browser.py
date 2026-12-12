@@ -727,6 +727,8 @@ def main(root):
         analysis.update(caption="Grilled fish on a blue plate.", subjects=["food"], serving="plated",
                         dishes_visible=["fish"], privacy_cues=["people"])
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('describe','test')").lastrowid
+        progress = {"total": 3, "saved": 1, "failed": 1, "updated_at": "2025-11-24 12:34:56"}
+        conn.execute("UPDATE runs SET stats_json=? WHERE id=?", (json.dumps({"progress": progress}), run))
         conn.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
                         VALUES (1,?,?,?,?,?)""", (*descriptions.active_key(), json.dumps(analysis), run))
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('read-documents','test')").lastrowid
@@ -780,6 +782,9 @@ def main(root):
         page.set_default_timeout(8000)
         page.locator("#btn-status").click()
         expect(page.locator("#archive-content")).to_contain_text("Models and privacy")
+        expect(page.locator("#archive-content")).to_contain_text("Photo descriptions · running · 1 of 3 saved · 1 failed")
+        expect(page.locator("#archive-content")).to_contain_text("Last update 2025-11-24 12:34:56 UTC")
+        expect(page.locator("#archive-content")).to_contain_text("read-documents · running · check crumbs runs")
         expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 3 with classify")
         # The lodging photo already has a reading but no longer routes to extraction.
         expect(page.locator("#archive-content")).to_contain_text("0 pending with run · 2 with extract")

@@ -27,6 +27,8 @@ Open **Status → Processing** for the server’s pending photo counts. When the
 
 Individual commands can select thousands of photos even if `run` has nothing left to do. Comparison results never satisfy production work. Check again after a scan or classification pass, which can change the extraction count. These figures count photos. Retries and multiple prompts can increase requests. In `batch`, a positive `remote` count means a batch can send photos off the server.
 
+While photos are processing, refresh **Status** or check `unfinished_runs` in `crumbs status`. The latest unfinished classification, extraction, caption or document batch for each stage shows how many photos were saved and how many failed, with the time of the last update in UTC. Cached results do not count toward the batch. An interrupted process can leave a run marked `running`. Check the original terminal before restarting. For a failed batch, `crumbs runs` lists the recorded error.
+
 ## Run incremental stages
 
 `run` optionally scans a photo tree, deduplicating by content. It fills missing classifications and eligible extractions for the selected models. Embeddings are computed when `DINOV3_MODEL` is configured. A missing or failed model leaves completed work in place. Fix the service or input and repeat the command.

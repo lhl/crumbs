@@ -14,6 +14,23 @@ const stages = {
   candidates: 'place candidates', reconcile: 'place matches',
 };
 
+const batchNames = {
+  classify: 'Photo classification', 'classify-labeled': 'Labeled photo comparison',
+  extract: 'Photo reading', describe: 'Photo descriptions', 'read-documents': 'Document reading',
+};
+
+function runNotice({ stage, status, progress }) {
+  if (!progress) return element('p', `${stage} · ${status} · check crumbs runs`, 'archive-warning');
+  const { total, saved, failed, updated_at } = progress;
+  const line = element('p', '', 'archive-warning');
+  line.append(element('strong', `${batchNames[stage] || stage} · ${status}`),
+    ` · ${amount(saved)} of ${amount(total)} saved · ${amount(failed)} failed`,
+    element('br', ''), `Last update ${updated_at} UTC. `);
+  if (status === 'running') line.append('Refresh to check progress.');
+  else line.append('Check ', element('code', 'crumbs runs'), ' before retrying.');
+  return line;
+}
+
 function reviewPending() {
   const pending = element('button', 'Review pending stages');
   pending.onclick = () => {
@@ -169,7 +186,7 @@ function report(body, data, reload, saved) {
   if (data.rebuild && (stale.length || data.rebuild.state !== 'idle')) {
     body.append(updateControls('rebuild', data, reload));
   }
-  for (const issue of issues) body.append(element('p', `${issue.stage} · ${issue.status} · check crumbs runs`, 'archive-warning'));
+  for (const issue of issues) body.append(runNotice(issue));
   const direct = data.standalone_pending;
   const compare = direct && (direct.classify !== pending.classify || direct.extract !== pending.extract);
   for (const [role, title, key] of [['decision', 'Classified', 'classify'], ['vision', 'Photos read', 'extract'], ['embed', 'Visual embeddings', 'embed']]) {

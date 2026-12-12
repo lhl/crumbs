@@ -41,20 +41,16 @@ def geolocate(conn, lat, lon) -> dict:
     GeoNames data on disk; coordinates never leave the machine) plus the
     nearest cached place within 50 km."""
     from .geo import locate
-    from .places import haversine_m
+    from .places import nearest_name
 
     out = {"lat": round(lat, 5), "lon": round(lon, 5)}
     hit = locate(lat, lon)
     if hit:
         out.update(city=hit["city"], region=hit["region"], country=hit["country"])
-    best, best_d = None, None
-    for p in conn.execute("SELECT name, kind, lat, lon FROM places"):
-        d = haversine_m(lat, lon, p["lat"], p["lon"])
-        if best_d is None or d < best_d:
-            best, best_d = p, d
-    if best is not None and best_d is not None and best_d <= 50000:
-        out["nearest_place"] = best["name"]
-        out["nearest_place_m"] = round(best_d)
+    nearest = nearest_name(conn, lat, lon)
+    if nearest:
+        out["nearest_place"] = nearest[0]
+        out["nearest_place_m"] = round(nearest[1])
     return out
 
 
@@ -244,15 +240,27 @@ _ITEM_SQL = """SELECT m.id AS media_id, m.rel_path, m.captured_local AS captured
            LEFT JOIN current_classification c ON c.media_id = m.id"""
 
 
-def _queue(conn, exclude=()):
-    rows = conn.execute(
-        _ITEM_SQL + """
-           WHERE NOT EXISTS (SELECT 1 FROM labels l WHERE l.media_id = m.id AND l.field = 'category')
-           ORDER BY CASE json_extract(c.labels_json, '$.category')
-                      WHEN 'food' THEN 0 WHEN 'unknown' THEN 1 ELSE 2 END, m.id"""
-    ).fetchall()
-    excl = {int(x) for x in exclude}
-    return [r for r in rows if r["media_id"] not in excl]
+def _next_row(conn, cache, exclude=()):
+    """Only the ranked IDs are cached. Recheck labels and exclusions for each request."""
+    conn.execute("SAVEPOINT label_queue")
+    try:
+        revisions = tuple(r[0] for r in conn.execute(
+            "SELECT revision FROM revisions WHERE dataset IN ('media_items','classifications') ORDER BY dataset"))
+        view = conn.execute("SELECT sql FROM sqlite_temp_master WHERE name='current_classification'").fetchone()
+        key = revisions, view[0]
+        if key not in cache:
+            ids = [r[0] for r in conn.execute(
+                """SELECT m.id FROM media_items m LEFT JOIN current_classification c ON c.media_id=m.id
+                   ORDER BY CASE json_extract(c.labels_json, '$.category')
+                     WHEN 'food' THEN 0 WHEN 'unknown' THEN 1 ELSE 2 END, m.id""")]
+            cache.clear()
+            cache[key] = ids
+        skip = {int(x) for x in exclude}
+        skip.update(r[0] for r in conn.execute("SELECT media_id FROM labels WHERE field='category'"))
+        mid = next((m for m in cache[key] if m not in skip), None)
+        return conn.execute(_ITEM_SQL + " WHERE m.id=?", (mid,)).fetchone() if mid is not None else None
+    finally:
+        conn.execute("RELEASE label_queue")
 
 
 def _build_item(conn, row):
@@ -298,6 +306,8 @@ def make_handler(conn, token: str | None = None):
     import hmac
     from http.cookies import SimpleCookie
     from urllib.parse import parse_qs, urlparse
+
+    queue = {}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -376,12 +386,12 @@ def make_handler(conn, token: str | None = None):
             elif self.path.startswith("/api/next"):
                 qs = parse_qs(urlparse(self.path).query)
                 exclude = [x for x in qs.get("exclude", [""])[0].split(",") if x.strip().isdigit()]
-                q = _queue(conn, exclude)
+                row = _next_row(conn, queue, exclude)
                 labeled, total = _counts(conn)
-                if not q:
+                if row is None:
                     self._json({"item": None, "labeled": labeled, "total": total})
                     return
-                self._json({"item": _build_item(conn, q[0]), "labeled": labeled, "total": total})
+                self._json({"item": _build_item(conn, row), "labeled": labeled, "total": total})
             else:
                 self.send_error(404)
 

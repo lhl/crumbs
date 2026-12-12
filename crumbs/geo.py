@@ -28,7 +28,16 @@ def haversine_m(lat1, lon1, lat2, lon2) -> float:
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 6371000.0 * 2 * math.asin(math.sqrt(h))
+    return 6371000.0 * 2 * math.asin(math.sqrt(min(1.0, max(0.0, h))))
+
+
+def angular_radius(lat: float, radius_m: float) -> tuple[float, float]:
+    """A conservative spherical bounding box for the exact distance test."""
+    angle = max(0, radius_m) / 6371000.0
+    dlat = math.degrees(angle)
+    if abs(lat) + dlat >= 90:
+        return dlat, 180.0
+    return dlat, math.degrees(math.asin(min(1, math.sin(angle) / math.cos(math.radians(lat)))))
 
 
 def cell(lat: float, lon: float, deg: float = 0.01) -> tuple[int, int]:

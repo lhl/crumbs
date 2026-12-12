@@ -25,11 +25,11 @@ without sending any coordinates off the machine.
 """
 
 import json
-import math
 import time
 import urllib.parse
 import urllib.request
 
+from .geo import angular_radius, cell as grid_cell, haversine_m
 from .names import alternate_names
 
 # Public Overpass instances rate-limit and 504 under load; rotate + retry.
@@ -45,18 +45,10 @@ ALGO = "places-v2(cached-gps)"
 LEGACY_ALGOS = ("places-v1(overpass)",)
 
 
-def haversine_m(lat1, lon1, lat2, lon2) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lon2 - lon1)
-    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 6371000.0 * 2 * math.asin(math.sqrt(h))
-
-
 # -- grid cells ---------------------------------------------------------------
 
 def cell_of(lat: float, lon: float) -> tuple[int, int]:
-    return math.floor(lat / CELL_DEG), math.floor(lon / CELL_DEG)
+    return grid_cell(lat, lon, CELL_DEG)
 
 
 def cell_key(cell: tuple[int, int]) -> str:
@@ -67,15 +59,6 @@ def cell_bbox(cell: tuple[int, int]) -> tuple[float, float, float, float]:
     """(south, west, north, east) of a cell."""
     s, w = cell[0] * CELL_DEG, cell[1] * CELL_DEG
     return round(s, 6), round(w, 6), round(s + CELL_DEG, 6), round(w + CELL_DEG, 6)
-
-
-def angular_radius(lat: float, radius_m: float) -> tuple[float, float]:
-    """A conservative spherical bounding box for the exact distance test."""
-    angle = max(0, radius_m) / 6371000.0
-    dlat = math.degrees(angle)
-    if abs(lat) + dlat >= 90:
-        return dlat, 180.0
-    return dlat, math.degrees(math.asin(min(1, math.sin(angle) / math.cos(math.radians(lat)))))
 
 
 def cells_around(lat: float, lon: float, radius_m: float) -> set[tuple[int, int]]:
@@ -195,26 +178,43 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
 
 # -- offline candidates ---------------------------------------------------------
 
-def places_within(conn, lat: float, lon: float, radius_m: float, kind: str | None = None) -> list[dict]:
+def _within(conn, lat, lon, radius_m, kind=None, *, minimal=False):
+    """Use disjoint index windows, then the exact spherical distance."""
     dlat, dlon = angular_radius(lat, radius_m)
     west, east = lon - dlon, lon + dlon
-    spans = [(west, east)]
-    if west < -180:
-        spans.append((west + 360, 180))
-    if east > 180:
-        spans.append((-180, east - 360))
-    rows = {}
+    if dlon >= 180:
+        spans = [(-180, 180)]
+    elif west < -180:
+        spans = [(-180, east), (west + 360, 180)]
+    elif east > 180:
+        spans = [(west, 180), (-180, east - 360)]
+    else:
+        spans = [(west, east)]
+    fields = "p.id,p.name,p.lat,p.lon" if minimal else "p.*"
     for left, right in spans:
         for r in conn.execute(
-                """SELECT p.* FROM place_bounds b JOIN places p ON p.id=b.id
-                   WHERE b.north >= ? AND b.south <= ? AND b.east >= ? AND b.west <= ?""",
+                f"""SELECT {fields} FROM place_bounds b JOIN places p ON p.id=b.id
+                    WHERE b.north >= ? AND b.south <= ? AND b.east >= ? AND b.west <= ?""",
                 (lat - dlat, lat + dlat, left, right)):
-            rows[r["id"]] = r
-    out = []
-    for r in rows.values():
-        d = haversine_m(lat, lon, r["lat"], r["lon"])
-        if d <= radius_m and (kind is None or r["kind"] == kind):
-            out.append({**dict(r), "distance_m": round(d, 1)})
+            if kind is not None and r["kind"] != kind:
+                continue
+            d = haversine_m(lat, lon, r["lat"], r["lon"])
+            if d <= radius_m:
+                yield d, r
+
+
+def nearest_name(conn, lat, lon):
+    """Return the nearest named place and exact distance within 50 km for the labeler."""
+    for radius in (100, 1000, 10000, 50000):
+        found = min(_within(conn, lat, lon, radius, minimal=True),
+                    key=lambda hit: (hit[0], hit[1]["id"]), default=None)
+        if found:
+            return found[1]["name"], found[0]
+    return None
+
+
+def places_within(conn, lat: float, lon: float, radius_m: float, kind: str | None = None) -> list[dict]:
+    out = [{**dict(r), "distance_m": round(d, 1)} for d, r in _within(conn, lat, lon, radius_m, kind)]
     return sorted(out, key=lambda x: (x["distance_m"], x["id"]))
 
 

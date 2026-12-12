@@ -16,12 +16,13 @@ Best uses of this source, in order:
 """
 
 import json
-import math
-from bisect import bisect_left
-from datetime import datetime, timezone
+from bisect import bisect_left, bisect_right
+from datetime import datetime, timedelta, timezone
+from itertools import accumulate
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .geo import haversine_m
 from .timeutil import overnight_instants, utc_ms, utc_naive
 
 ACC_MAX_M = 200.0          # points worse than this are stored but not used for stays
@@ -61,13 +62,6 @@ def import_wanderings(conn, path: Path) -> dict:
     conn.commit()
     after = conn.execute("SELECT COUNT(*) FROM location_records").fetchone()[0]
     return {"points_in_file": len(rows), "new_points": after - before, "import_id": import_id}
-
-
-def haversine_m(lat1, lon1, lat2, lon2) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
-    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 6371000.0 * 2 * math.asin(math.sqrt(h))
 
 
 def dwell_clusters(pts) -> list[list]:
@@ -189,21 +183,25 @@ def correlate(conn) -> dict:
     ts_list = [p[0] for p in track]
     visits = conn.execute(
         "SELECT id, started_utc, ended_utc, center_lat, center_lon FROM visits "
-        "WHERE center_lat IS NOT NULL AND started_utc IS NOT NULL"
+        "WHERE center_lat IS NOT NULL AND center_lon IS NOT NULL AND started_utc IS NOT NULL AND ended_utc IS NOT NULL"
     ).fetchall()
-    stays = conn.execute("SELECT id, started_at, ended_at, center_lat, center_lon FROM stays").fetchall()
+    stays = [(utc_naive(s["started_at"]), utc_naive(s["ended_at"]), s) for s in conn.execute(
+        "SELECT id, started_at, ended_at, center_lat, center_lon FROM stays ORDER BY started_at")]
+    starts = [s[0] for s in stays]
+    # Stays can overlap or nest. Prefix maxima remain sorted in either case.
+    ends = list(accumulate((s[1] for s in stays), max))
+    padding = timedelta(hours=2)
 
     conn.execute("DELETE FROM visit_stays")
     matched_visits, matched_stays = set(), set()
     links = 0
     for v in visits:
         vs, ve = utc_naive(v["started_utc"]), utc_naive(v["ended_utc"])
-        for s in stays:
-            ss, se = utc_naive(s["started_at"]), utc_naive(s["ended_at"])
-            overlap = not (ve < ss or vs > se)
-            near = not overlap and (abs((ss - ve).total_seconds()) <= 7200 or abs((vs - se).total_seconds()) <= 7200)
-            if not (overlap or near):
+        first, stop = bisect_left(ends, vs - padding), bisect_right(starts, ve + padding)
+        for ss, se, s in stays[first:stop]:
+            if se < vs - padding:
                 continue
+            overlap = not (ve < ss or vs > se)
             d = haversine_m(v["center_lat"], v["center_lon"], s["center_lat"], s["center_lon"])
             if d <= 1000:
                 conn.execute(

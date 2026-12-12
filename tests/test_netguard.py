@@ -122,6 +122,36 @@ class LabelerGuardTests(unittest.TestCase):
         finally:
             srv.close()
 
+    def test_queue_applies_new_labels_exclusions_and_reclassifications(self):
+        from synth import finish_photos
+
+        c = self.conn
+        with c:
+            c.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES ('photos','test','test')")
+            for i, kind in enumerate(("personal", "unknown", "food"), 1):
+                c.execute("INSERT INTO media_items(content_hash,source_path,rel_path,import_id) "
+                          "VALUES (?,'test','test',1)", (str(i),))
+                c.execute("INSERT INTO classifications(media_id,model,checkpoint,labels_json) "
+                          "VALUES (?,'muse-glimmer-30b','test',?)", (i, json.dumps({"category": kind})))
+            finish_photos(c)
+        srv = _Server(label_server.make_handler(c), label_server.HTTPServer)
+        self.addCleanup(srv.close)
+
+        def next_id(params=""):
+            r, raw = srv.request("GET", "/api/next" + params)
+            self.assertEqual(r.status, 200)
+            return (json.loads(raw)["item"] or {}).get("media_id")
+
+        self.assertEqual(next_id(), 3)
+        self.assertEqual(next_id("?exclude=3"), 2)
+        self.assertIsNone(next_id("?exclude=1,2,3"))
+        with c:
+            c.execute("INSERT INTO labels(media_id,field,value) VALUES (3,'category','food')")
+        self.assertEqual(next_id(), 2)
+        with c:
+            c.execute("UPDATE classifications SET labels_json=? WHERE media_id=1", (json.dumps({"category": "food"}),))
+        self.assertEqual(next_id(), 1)
+
     def test_lan_bind_requires_token_then_cookie(self):
         with patch.dict(os.environ, {"CRUMBS_LABEL_TOKEN": ""}):
             token = label_server.label_token("0.0.0.0")

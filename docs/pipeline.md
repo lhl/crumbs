@@ -1,0 +1,18 @@
+# Incremental processing
+
+```sh
+crumbs status
+crumbs run ~/Pictures/export
+crumbs run
+crumbs runs
+```
+
+`status` reports the selected model roles, evidence counts, missing inferences, stale reconstruction stages, and the latest unsuccessful or unfinished stage runs. It does not contact model servers. `extract` counts only targets identifiable from existing classifications, so the number can increase after classification.
+
+`run` optionally scans a photo tree, deduplicating by content. It fills missing classifications and eligible extractions for the selected models. Existing results from the same storage model are reused across checkpoints. For a deliberate run with a different checkpoint use the individual `classify` and `extract` commands. Embeddings are computed when `DINOV3_MODEL` is configured. A missing or failed model leaves completed work in place. Fix the service or input and repeat the command.
+
+Use `crumbs run --no-inference` to process stored evidence without contacting models or creating embeddings. It leaves the missing reads in the status report. Explicit imports and syncs remain separate. The pipeline never calls Overpass or Foursquare on its own. `crumbs-shisa run` uses the [hosted profile](model-endpoints.md), which sends eligible photos to the provider. Check the data directory and pending work first.
+
+The first run after migration rebuilds derived records. Later runs use database revision counters and algorithm versions to refresh only affected stages. For example, new photos can change time estimates, stops, trips, correlations, candidates and questions. New track points also invalidate dwell stays. A check-in sync alone only affects reconciliation. A place import can change candidate matching and reconciliation. Stages that rebuild a grouping or ranking can change IDs. Refresh open review pages before answering.
+
+A directory scan rereads metadata and hashes files. There is no persistent directory watcher. Run again after adding photos, importing places, syncing check-ins or changing models.

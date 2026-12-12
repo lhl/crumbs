@@ -1,0 +1,136 @@
+"""Incremental local reconstruction. Import/sync of network sources is explicit."""
+
+from dataclasses import dataclass
+import json
+from typing import Callable
+
+from . import checkins, classify, config, embed, extract, group, locations, model_endpoints, places, reconcile, runs, signage, tz
+
+
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    version: str
+    inputs: tuple
+    outputs: tuple
+    action: Callable
+    model_dependent: bool = False
+
+
+def _record(conn, stage, version, action, **kwargs):
+    with runs.run(conn, stage, version) as run:
+        run.stats = action(conn, **kwargs)
+        if run.stats.get("failed") or run.stats.get("unattempted"):
+            raise ValueError(f"{stage} incomplete. Check the model service and analysis files, then rerun.")
+    return run.stats
+
+
+def stages():
+    return (
+        Stage("tz", tz.ALGO, ("media_items", "location_records"), ("tz_estimates",),
+              lambda c: _record(c, "tz", tz.ALGO, tz.estimate)),
+        Stage("group", group.ALGO, ("media_items", "tz_estimates", "location_records"),
+              ("visits", "visit_media", "home_periods", "trips", "trip_visits"), group.group_all),
+        Stage("stays", locations.STAY_ALGO, ("location_records",), ("stays",), locations.derive_stays),
+        Stage("correlate", "correlate-v1", ("visits", "stays", "location_records", "tz_estimates"),
+              ("visit_stays",), lambda c: _record(c, "correlate", "correlate-v1", locations.correlate)),
+        Stage("candidates", places.ALGO + signage.ALGO,
+              ("visits", "visit_media", "media_items", "places", "place_fetch_cells", "classifications", "extractions"),
+              ("visit_place_candidates",), places.build_candidates, True),
+        Stage("reconcile", reconcile.ALGO + checkins.ALGO,
+              ("visits", "visit_media", "stays", "visit_stays", "visit_place_candidates", "location_records",
+               "corrections", "checkin_observations", "reconcile_weights", "classifications", "extractions", "places"),
+              ("visit_resolutions", "visit_checkins", "review_questions"), reconcile.reconcile_all, True),
+    )
+
+
+def _signature(stage, revisions):
+    return json.dumps([stage.version, model_endpoints.production_models() if stage.model_dependent else None,
+                       {key: revisions[key] for key in stage.inputs + stage.outputs}], sort_keys=True)
+
+
+def _pending_classifications(conn):
+    return conn.execute("""SELECT m.id,m.content_hash FROM media_items m
+                           LEFT JOIN current_classification c ON c.media_id=m.id
+                           WHERE c.id IS NULL ORDER BY m.id""").fetchall()
+
+
+def _pending_vectors(conn):
+    return conn.execute("""SELECT count(*) FROM media_items m LEFT JOIN embeddings e
+                           ON e.media_id=m.id AND e.model=? WHERE e.media_id IS NULL""",
+                        (embed.MODEL_LABEL,)).fetchone()[0]
+
+
+def status(conn):
+    """Read-only plan, including downstream work caused by an earlier stale stage."""
+    models = {role: model_endpoints.endpoint(role).storage_model for role in ("decision", "vision", "general")}
+    counts = {name: conn.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in (
+        "media_items", "current_classification", "current_extraction", "visits", "trips", "stays", "places",
+        "checkins", "visit_checkins", "corrections")}
+    counts["open_questions"] = conn.execute("SELECT count(*) FROM review_questions WHERE status='open'").fetchone()[0]
+    pending = {"classify": len(_pending_classifications(conn)), "extract": len(extract.extraction_targets(conn, active=True)),
+               "embed": _pending_vectors(conn)}
+    counts["active_embeddings"] = counts["media_items"] - pending["embed"]
+    changes = set()
+    state = dict(conn.execute("SELECT stage,signature FROM pipeline_state"))
+    revs = dict(conn.execute("SELECT dataset,revision FROM revisions"))
+    stale = []
+    for stage in stages():
+        if changes.intersection(stage.inputs) or state.get(stage.name) != _signature(stage, revs):
+            stale.append(stage.name)
+            changes.update(stage.outputs)
+    failures = [dict(r) for r in conn.execute(
+        """SELECT stage,status,finished_at FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY stage)
+           AND status!='ok' ORDER BY id DESC""")]
+    return {"models": models, "selected_evidence": model_endpoints.production_models(),
+            "embedding_configured": bool(config.DINOV3_MODEL), "counts": counts, "pending": pending,
+            "stale": stale, "unfinished_runs": failures}
+
+
+def run(conn, root=None, workers=4, inference=True):
+    """Recheck each stage after upstream writes. Never hold a lock across inference."""
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
+    done = {}
+    if root is not None:
+        from .importer import import_photos
+
+        root = root.expanduser().resolve()
+        if not root.is_dir():
+            raise ValueError("Expected a directory of photos")
+        done["import-photos"] = import_photos(conn, root, "photo directory")
+        if done["import-photos"]["analysis_failed"]:
+            raise ValueError("Some analysis copies failed. Fix the originals or ImageMagick and rerun.")
+
+    if inference:
+        _models(conn, workers, done)
+
+    state = dict(conn.execute("SELECT stage,signature FROM pipeline_state"))
+    for stage in stages():
+        before = dict(conn.execute("SELECT dataset,revision FROM revisions"))
+        if state.get(stage.name) == _signature(stage, before):
+            continue
+        done[stage.name] = stage.action(conn)
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            after = dict(conn.execute("SELECT dataset,revision FROM revisions"))
+            if any(before[k] != after[k] for k in stage.inputs):
+                raise ValueError(f"Inputs changed while running {stage.name}. Rerun to refresh.")
+            conn.execute("INSERT OR REPLACE INTO pipeline_state(stage,signature) VALUES (?,?)",
+                         (stage.name, _signature(stage, after)))
+    return done
+
+
+
+def _models(conn, workers, done):
+    for index, (name, role, reader) in enumerate((
+            ("classify", "decision", classify.classify_all), ("extract", "vision", extract.extract_all))):
+        targets = _pending_classifications(conn) if name == "classify" else extract.extraction_targets(conn, active=True)
+        if not targets:
+            continue
+        target = model_endpoints.endpoint(role)
+        if target.storage_model != model_endpoints.production_models()[index]:
+            raise ValueError("Active inputs differ from the writer. Unset CRUMBS_PRODUCTION_MODEL or use individual stages.")
+        done[name] = _record(conn, name, target.storage_model, reader, pending=targets, workers=workers)
+    if config.DINOV3_MODEL and _pending_vectors(conn):
+        done["embed"] = _record(conn, "embed", embed.MODEL_LABEL, embed.embed_all)

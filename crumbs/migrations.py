@@ -316,6 +316,22 @@ def m15_visit_checkins(conn):
     _add_column(conn, "review_questions", "checkin_id", "INTEGER REFERENCES checkin_observations(id)")
 
 
+def m16_pipeline(conn):
+    """Transactionally invalidate stages on input edits, including direct SQL."""
+    conn.execute("CREATE TABLE revisions(dataset TEXT PRIMARY KEY, revision INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE pipeline_state(stage TEXT PRIMARY KEY, signature TEXT NOT NULL)")
+    for table in ("media_items", "location_records", "tz_estimates", "visits", "visit_media",
+                  "trips", "trip_visits", "home_periods", "stays", "visit_stays", "places",
+                  "place_fetch_cells", "visit_place_candidates", "reconcile_weights",
+                  "checkin_observations", "corrections", "visit_resolutions", "visit_checkins",
+                  "review_questions", "classifications", "extractions"):
+        conn.execute("INSERT INTO revisions VALUES (?,0)", (table,))
+        for event in ("INSERT", "UPDATE", "DELETE"):
+            conn.execute(f"""CREATE TRIGGER revision_{table}_{event} AFTER {event} ON {table} BEGIN
+                UPDATE revisions SET revision=revision+1 WHERE dataset='{table}';
+            END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -331,6 +347,7 @@ MIGRATIONS = [
     (13, "spatial place index and import attribution", m13_place_index),
     (14, "observed check-ins and completed sync cursors", m14_checkins),
     (15, "inferred visit check-in evidence", m15_visit_checkins),
+    (16, "incremental stage revisions", m16_pipeline),
 ]
 
 

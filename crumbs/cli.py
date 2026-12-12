@@ -16,6 +16,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="crumbs", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    sub.add_parser("status", help="show active models, coverage, pending work and failures")
+    p_run = sub.add_parser("run", help="process new photos and refresh stale derived stages")
+    p_run.add_argument("root", nargs="?", type=Path, help="optional directory of photos to import first")
+    p_run.add_argument("--no-inference", action="store_true", help="rebuild from stored evidence without calling models")
+    p_run.add_argument("--workers", type=int, default=4)
     sub.add_parser("init-db", help="create the SQLite schema")
     p_imp = sub.add_parser("import-photos", help="import a photo tree (IMP-01)")
     p_imp.add_argument("root")
@@ -98,7 +103,17 @@ def main(argv=None) -> int:
     except ValueError as e:
         ap.error(str(e))
 
-    if args.cmd == "init-db":
+    if args.cmd in ("run", "status"):
+        import json
+
+        from . import pipeline
+
+        try:
+            result = pipeline.status(conn) if args.cmd == "status" else pipeline.run(conn, args.root, args.workers, not args.no_inference)
+        except (ValueError, ImportError, OSError) as e:
+            ap.error(str(e))
+        print(json.dumps(result, indent=2))
+    elif args.cmd == "init-db":
         from .migrations import version
 
         print(f"schema ready at {config.DB_PATH} (schema version {version(conn)})")

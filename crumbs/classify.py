@@ -9,6 +9,7 @@ the parsed labels so every inference stays auditable and re-parseable.
 
 import base64
 import json
+import urllib.error
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -120,11 +121,13 @@ def classify_one(image_path: Path) -> dict:
     return {"parsed": normalize_labels(parsed), "raw": resp, "content": content}
 
 
-def classify_all(conn, workers: int = 4) -> dict:
+def classify_all(conn, workers: int = 4, *, pending=None) -> dict:
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     target = model_endpoints.endpoint("decision")
     target.key()  # fail before queuing the corpus if the credential is missing
     model, checkpoint = target.storage_model, target.checkpoint
-    rows = conn.execute(
+    rows = pending if pending is not None else conn.execute(
         """SELECT m.id, m.content_hash FROM media_items m
            LEFT JOIN classifications c ON c.media_id = m.id AND c.model = ? AND c.checkpoint = ?
            WHERE c.id IS NULL ORDER BY m.id""",
@@ -133,9 +136,10 @@ def classify_all(conn, workers: int = 4) -> dict:
 
     def work(r):
         try:
-            return r["id"], read(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg"), None
+            return r["id"], read(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg"), None, False
         except Exception as e:  # keep the run alive; failures are counted and resumable
-            return r["id"], None, f"{type(e).__name__}: {e}"
+            lost = isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
+            return r["id"], None, f"{type(e).__name__}: {e}", lost
 
     done, failed = 0, 0
     context = nullcontext()
@@ -145,22 +149,28 @@ def classify_all(conn, workers: int = 4) -> dict:
         context = client(target)
     with context as decision, ThreadPoolExecutor(max_workers=workers) as ex:
         read = classify_one if decision is None else lambda path: classify_photo(decision, path)
-        for media_id, result, err in ex.map(work, rows):
-            if err is not None:
-                failed += 1
-                print(f"media {media_id} failed: {err}", flush=True)
-                continue
-            with conn:
-                conn.execute(
-                    "INSERT INTO classifications (media_id, model, checkpoint, labels_json, raw_json) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (media_id, model, checkpoint,
-                     json.dumps(result["parsed"], ensure_ascii=False),
-                     json.dumps({"content_text": result.get("content", ""),
-                                 "timings": result["raw"].get("timings", {})}, ensure_ascii=False)),
-                )
-            done += 1
-            if done % 20 == 0:
-                print(f"classified {done}/{len(rows)}", flush=True)
+        for offset in range(0, len(rows), workers):
+            unavailable = False
+            for media_id, result, err, lost in ex.map(work, rows[offset:offset + workers]):
+                if err is not None:
+                    failed += 1
+                    unavailable |= lost
+                    print(f"media {media_id} failed: {err}", flush=True)
+                    continue
+                with conn:
+                    conn.execute(
+                        "INSERT INTO classifications (media_id, model, checkpoint, labels_json, raw_json) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (media_id, model, checkpoint,
+                         json.dumps(result["parsed"], ensure_ascii=False),
+                         json.dumps({"content_text": result.get("content", ""),
+                                     "timings": result["raw"].get("timings", {})}, ensure_ascii=False)),
+                    )
+                done += 1
+                if done % 20 == 0:
+                    print(f"classified {done}/{len(rows)}", flush=True)
+            if unavailable:
+                print("Classification stopped: server unavailable. Rerun to resume.", flush=True)
+                break
     conn.commit()
-    return {"classified": done, "failed": failed, "pending_before": len(rows)}
+    return {"classified": done, "failed": failed, "pending_before": len(rows), "unattempted": len(rows) - done - failed}

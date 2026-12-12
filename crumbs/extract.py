@@ -49,14 +49,15 @@ PROMPT = (
 EVIDENCE_EVIDENCE = {"menu", "receipt", "sign", "storefront", "dish", "document"}
 
 
-def extraction_targets(conn):
+def extraction_targets(conn, *, active=False):
     target = model_endpoints.endpoint("vision")
+    existing = ("current_extraction e ON e.media_id=m.id" if active else
+                "extractions e ON e.media_id=m.id AND e.model=? AND e.checkpoint=?")
     rows = conn.execute(
-        """SELECT m.id, m.content_hash, m.gps_lat, m.gps_lon, c.labels_json FROM media_items m
+        f"""SELECT m.id, m.content_hash, m.gps_lat, m.gps_lon, c.labels_json FROM media_items m
            JOIN current_classification c ON c.media_id = m.id
-           LEFT JOIN extractions e ON e.media_id = m.id AND e.model = ? AND e.checkpoint = ?
-           WHERE e.id IS NULL ORDER BY m.id""",
-        (target.storage_model, target.checkpoint),
+           LEFT JOIN {existing} WHERE e.id IS NULL ORDER BY m.id""",
+        () if active else (target.storage_model, target.checkpoint),
     ).fetchall()
     out = []
     for r in rows:
@@ -114,12 +115,12 @@ def extract_one(image_path) -> dict:
         return {"parsed": parsed, "content": content, "timings": resp.get("timings", {})}
 
 
-def extract_all(conn, workers: int = 4) -> dict:
+def extract_all(conn, workers: int = 4, *, pending=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
     target = model_endpoints.endpoint("vision")
     target.key()
-    targets = extraction_targets(conn)
+    targets = pending if pending is not None else extraction_targets(conn)
     done = failed = 0
 
     def work(r):

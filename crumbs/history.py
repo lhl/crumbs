@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, descriptions, events, flight_links, itinerary, lodging, moments, names, places, segments, trip_names
+from . import ask, descriptions, events, flight_links, itinerary, lodging, moments, names, places, review, segments, trip_names
 
 PAGE_SIZE = 16
 
@@ -204,6 +204,7 @@ def read(conn, params):
             stop["card"] = card
             if kind == "visit":
                 stop["evidence"] = _inspect(conn, vid, ex)
+                stop["place_review"] = review.stop_controls(conn, vid)
         out = {"total": len(stops), "offset": offset, "stops": page,
                "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}
         if daily:

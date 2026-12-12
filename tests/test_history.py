@@ -16,6 +16,39 @@ def add_trip(c):
 
 
 class HistoryTests(TestCase):
+    def test_request_a_review_even_when_the_stop_is_outside_the_queue(self):
+        c = self.c
+        def detail():
+            return history.read(c, {"visit": ["3"]})["stops"][0]
+        start = detail()["place_review"]["request"]
+        self.assertIsNone(detail()["card"]["review"])
+        self.assertFalse(c.execute("SELECT 1 FROM corrections").fetchone())
+        with self.assertRaises(ValueError):
+            review.request_review(c, 1, start["key"])
+        question = review.request_review(c, **start)
+        with self.assertRaises(ValueError):
+            review.request_review(c, **start)
+        self.assertEqual(detail()["card"]["review"]["question_id"], question["question_id"])
+        review.answer_question(c, question["question_id"], "name", "Fictional cafe")
+        self.assertEqual(detail()["card"]["place"]["name"], "Fictional cafe")
+        self.assertEqual(review.inbox(c)["calibration"]["answers"], 0)
+        self.assertEqual(review.inbox(c)["history"][1]["status"], "requested")
+        self.assertIsNone(review.inbox(c)["history"][1]["reopen"])
+        review.reopen(c, **detail()["place_review"]["reopen"])
+        self.assertIsNone(detail()["card"]["place"]["name"])
+
+    def test_request_bound_to_current_photos_and_direct_owner_reads(self):
+        c = self.c
+        controls = history.read(c, {"visit": ["1"]})["stops"][0]["place_review"]
+        self.assertEqual(controls["candidates"][0]["id"], 1)
+        self.assertNotIn("place_review", history.read(c, {"trip": ["5"]})["stops"][0])
+        start = review.stop_controls(c, 3)["request"]
+        with c:
+            c.execute("UPDATE visit_media SET visit_id=3 WHERE media_id=1")
+        with self.assertRaises(ValueError):
+            review.request_review(c, **start)
+        self.assertEqual(c.execute("SELECT count(*) FROM corrections").fetchone()[0], 0)
+
     def setUp(self):
         self.c = fixture()
         self.addCleanup(self.c.close)

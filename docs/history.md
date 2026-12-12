@@ -19,7 +19,7 @@ Turn on **Group similar shots** to fold consecutive photos from one moment into 
 
 Groups span at most 60 seconds with a known clock offset. All pairs must have DINOv3 cosine similarity of at least 0.98, and the category, evidence tags, extraction and description must agree. Owner-labeled photos stay separate. A group can hold up to 32 photos. Its cover has the highest mean similarity to the others, with ties broken by resolution then capture order. Similar appearances can still represent different subjects.
 
-Use the review form on a stop to confirm, reject, skip, or name the place when a question is open. The owner’s answer takes precedence in the title. The original map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
+On any stop, choose **See evidence** to find the review form. If there is no question, choose **Review this stop** to add one, even for a strong suggestion or an unnamed stop. The question stays available in **Review places** until answered or skipped. Confirm, reject, choose another listing, type a name or skip. Your answer takes precedence in the title. The map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
 ## Calibrate place rankings
 
@@ -31,7 +31,7 @@ Look under **Nearby candidates** for up to five directory listings. If you recog
 
 Under **Recent answers**, expand **Review again** and choose **Reopen question**. Crumbs withdraws the current answer, removes it from the next calibration report and puts a fresh question at the front of **All questions**. The prompt follows the current evidence, which may have changed. The previous answer stays in the log. Reopening never changes previously fitted weights.
 
-Recent answers shows the last 20 actions. Only a current answer or skip that still matches the exact photos can be reopened here. If the stop was rebuilt in another tab, refresh before editing. Open owner requests stay in the queue across reranking, even if the automatic question budget is zero.
+**Recent answers** shows the last 20 actions. To reach an older answer, open the stop in **History → See evidence** and use **Review again** there. Only a current answer or skip that still matches the exact photos can be reopened. If the stop was rebuilt in another tab, refresh before editing. Open owner requests stay in the queue across reranking, even if the automatic question budget is zero.
 
 `crumbs calibrate` reports how many stops have a confirmation or rejection of a specific directory candidate that still has evidence. A typed name may be an alias, so it supplies no yes or no judgment. Skips, sign readings and check-in answers also stay out of calibration. Each stop counts at most once.
 

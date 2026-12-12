@@ -7,6 +7,7 @@ import { dayCell, drawEvents, legend } from './events.js';
 import { photoBrowser, descriptionMarkup } from './photo-search.js';
 import { tripNameEditor, unmatchedNames } from './trip-names.js';
 import { homeReview } from './home-review.js';
+import { stopReview } from './review.js';
 import { documentBrowser } from './documents.js';
 import { boundaryReview } from './trip-boundaries.js';
 import { videoBrowser } from './videos.js';
@@ -405,6 +406,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       content.append(row);
       renderCards(card, [s.card], s);
       if (s.evidence) {
+        stopReview(card, s.place_review, refresh);
         const box = document.createElement('section');
         row.append(box);
         inspect(box, s);

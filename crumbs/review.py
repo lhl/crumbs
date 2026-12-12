@@ -123,7 +123,7 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
 
 def _editable(conn, row):
     """Offer a change only for the answer still active on these exact photos."""
-    if row["status"] == "reopened":
+    if row["status"] in ("reopened", "requested"):
         return None
     media = json.loads(row["media_ids_json"])
     if not media:
@@ -140,6 +140,41 @@ def _editable(conn, row):
     basis = [q["id"], q["visit_id"], row["id"], row["answer_json"], media]
     key = hmac.digest(secret, b"reopen:" + json.dumps(basis).encode(), "sha256").hex()
     return q, {"revision": row["id"], "key": key}
+
+
+def stop_controls(conn, visit_id: int) -> dict:
+    """Describe the action available on one owner-only History detail page."""
+    q = conn.execute("SELECT * FROM review_questions WHERE visit_id=? ORDER BY id DESC LIMIT 1",
+                     (visit_id,)).fetchone()
+    if q and q["status"] == "open":
+        return {"candidates": _candidates(conn, visit_id, q["id"], q["place_id"])}
+    media = corrections.visit_media_ids(conn, visit_id)
+    if not media:
+        return {}
+    if q:
+        row = conn.execute(
+            """SELECT * FROM corrections WHERE target='visit_place' AND answer_json=?
+               AND media_ids_json=? ORDER BY id DESC LIMIT 1""", (q["answer"], json.dumps(media))).fetchone()
+        current = _editable(conn, row) if row else None
+        return {"reopen": current[1]} if current else {"changed": True}
+    if conn.execute("SELECT 1 FROM visit_resolutions WHERE visit_id=? AND created_by='user'", (visit_id,)).fetchone():
+        return {"changed": True}
+    secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+    key = hmac.digest(secret, b"request-review:" + json.dumps([visit_id, media]).encode(), "sha256").hex()
+    return {"request": {"visit_id": visit_id, "key": key}}
+
+
+def request_review(conn, visit_id: int, key: str) -> dict:
+    """Start an owner-directed review, including strong matches and unnamed stops."""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        available = stop_controls(conn, visit_id).get("request")
+        if not available or available["key"] != key:
+            raise ValueError("The stop or question changed. Reopen the evidence.")
+        revision = corrections.record(conn, visit_id, "request", {"answer": "request"},
+                                      question="Review this stop")
+        qid = reconcile.owner_question(conn, visit_id, revision)
+    return {"ok": True, "question_id": qid}
 
 
 def reopen(conn, revision: int, key: str) -> dict:

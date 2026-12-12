@@ -1,5 +1,73 @@
 import { apiFetch } from './api.js';
 
+export function nearbyChoices(focus, candidates, esc, answerReview) {
+  const form = focus.querySelector('form.review');
+  if (form && candidates.length) {
+    const list = document.createElement('section');
+    list.className = 'candidate-list';
+    list.innerHTML = '<h2>Nearby candidates</h2>';
+    for (const p of candidates) {
+      const row = document.createElement('div');
+      row.className = 'candidate';
+      const distance = p.distance_m == null ? '' : ` · ${Math.round(p.distance_m)} m`;
+      row.innerHTML = `<div><b>${esc(p.name)}</b>${distance}
+        <div class="muted">${esc(p.evidence)} · ${esc(p.source)}</div></div>`;
+      if (p.choice) {
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.textContent = 'Confirm this place';
+        pick.setAttribute('aria-label', `Confirm ${p.name}${distance}`);
+        pick.addEventListener('click', () => answerReview(form, 'select', p.choice));
+        row.appendChild(pick);
+      } else {
+        const tag = document.createElement('span');
+        tag.textContent = 'In question';
+        row.appendChild(tag);
+      }
+      list.appendChild(row);
+    }
+    form.appendChild(list);
+  }
+}
+
+async function openQuestion(data) {
+  const action = data.request ? 'request' : 'reopen';
+  const response = await apiFetch(`/v1/review/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data[action]),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || response.status);
+}
+
+export function stopReview(card, data, refresh) {
+  if (!data || (!data.request && !data.reopen && !data.changed)) return;
+  const box = document.createElement('div');
+  box.className = 'stop-review';
+  card.append(box);
+  if (data.changed) {
+    box.textContent = 'The saved answer covers a different set of photos.';
+    return;
+  }
+  box.innerHTML = data.reopen ? `<details><summary>Review again</summary>
+    <p>This withdraws the answer and keeps a copy in history.</p>
+    <button>Reopen question</button></details>` : '<button>Review this stop</button>';
+  const control = box.querySelector('button');
+  const message = document.createElement('div');
+  message.setAttribute('role', 'status');
+  box.append(message);
+  control.addEventListener('click', async () => {
+    control.disabled = true;
+    message.textContent = 'Opening question…';
+    try {
+      await openQuestion(data);
+      if (card.isConnected) refresh();
+    } catch (error) {
+      message.textContent = `Could not open the question. ${error.message}`;
+      control.disabled = false;
+    }
+  });
+}
+
 export function createInbox({ renderCards, answerReview, esc, onOpen, onClose }) {
   const get = (id) => document.getElementById(id);
   const panel = get('inbox');
@@ -27,11 +95,7 @@ export function createInbox({ renderCards, answerReview, esc, onOpen, onClose })
     const message = control.parentElement.querySelector('[role=status]');
     message.textContent = 'Reopening…';
     try {
-      const response = await apiFetch('/v1/review/reopen', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || response.status);
+      await openQuestion({ reopen: data });
       if (panel.hidden) return;
       kind.value = '';
       await refresh();
@@ -82,33 +146,7 @@ export function createInbox({ renderCards, answerReview, esc, onOpen, onClose })
         return;
       }
       renderCards(focus, [question.visit]);
-      const form = focus.querySelector('form.review');
-      if (form && question.candidates.length) {
-        const list = document.createElement('section');
-        list.className = 'candidate-list';
-        list.innerHTML = '<h2>Nearby candidates</h2>';
-        for (const p of question.candidates) {
-          const row = document.createElement('div');
-          row.className = 'candidate';
-          const distance = p.distance_m == null ? '' : ` · ${Math.round(p.distance_m)} m`;
-          row.innerHTML = `<div><b>${esc(p.name)}</b>${distance}
-            <div class="muted">${esc(p.evidence)} · ${esc(p.source)}</div></div>`;
-          if (p.choice) {
-            const pick = document.createElement('button');
-            pick.type = 'button';
-            pick.textContent = 'Confirm this place';
-            pick.setAttribute('aria-label', `Confirm ${p.name}${distance}`);
-            pick.addEventListener('click', () => answerReview(form, 'select', p.choice));
-            row.appendChild(pick);
-          } else {
-            const tag = document.createElement('span');
-            tag.textContent = 'In question';
-            row.appendChild(tag);
-          }
-          list.appendChild(row);
-        }
-        form.appendChild(list);
-      }
+      nearbyChoices(focus, question.candidates, esc, answerReview);
     } catch (e) {
       if (current === request) status.textContent = `Could not load the inbox. ${e.message}. Check the API and refresh.`;
     }

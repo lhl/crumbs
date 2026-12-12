@@ -280,7 +280,7 @@ class ApiTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     get(path, "synthetic-owner")
                 self.assertEqual(err.exception.code, code)
-            for path in ("/v1/review/1", "/v1/review/reopen", "/v1/current", "/v1/labels/1",
+            for path in ("/v1/review/1", "/v1/review/reopen", "/v1/review/request", "/v1/current", "/v1/labels/1",
                          "/v1/lodging", "/v1/trip-name"):
                 req = urllib.request.Request(base + path, method="POST", data=b'{"lat": 1, "lon": 2}',
                                              headers={"Authorization": "Bearer synthetic-agent"})

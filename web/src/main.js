@@ -5,7 +5,7 @@ import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
 import { generatePhotos, loadRealData, photoThumb, TRIPS, updateTripName } from './data.js';
 import { apiFetch, setImg } from './api.js';
 import { createStatus } from './status.js';
-import { createInbox } from './review.js';
+import { createInbox, nearbyChoices } from './review.js';
 import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
@@ -487,6 +487,7 @@ function renderCards(container, cards, stop) {
     form.addEventListener('submit', (event) => { event.preventDefault(); answerReview(form, 'name'); });
     form.querySelectorAll('[type=button]').forEach((b) => b.addEventListener('click', () => answerReview(form, b.dataset.answer)));
   });
+  if (stop?.place_review?.candidates) nearbyChoices(container, stop.place_review.candidates, esc, answerReview);
 }
 
 function evidencePhoto(id, visitId, tripId, row) {

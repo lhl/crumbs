@@ -17,7 +17,7 @@ removed them) is kept but not projected; `reproject` reports it as orphaned.
 import json
 
 ANSWER_STATUS = {"confirm": "confirmed", "reject": "rejected", "name": "named",
-                 "skip": "skipped", "reopen": "reopened"}
+                 "skip": "skipped", "reopen": "reopened", "request": "requested"}
 
 
 def visit_media_ids(conn, visit_id: int) -> list[int]:
@@ -94,7 +94,7 @@ def reproject(conn, question_algo: str) -> dict:
                 "VALUES (?, ?, 'regroup', 100, 'corrections-v1')",
                 (visit_id, "The photos in this stop changed. What place do they show?"))
             continue
-        if c["status"] == "reopened":
+        if c["status"] in ("reopened", "requested"):
             from .reconcile import owner_question
 
             owner_question(conn, visit_id, c["id"])

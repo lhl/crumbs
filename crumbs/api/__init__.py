@@ -452,6 +452,15 @@ def create_app(conn) -> FastAPI:
         except sqlite3.Error:
             return error(503, "Could not save. Please try again.")
 
+    @owner.post("/review/request")
+    def request_review(item: contract.RequestReview):
+        from ..review import request_review
+
+        try:
+            return request_review(conn, **item.model_dump())
+        except ValueError:
+            return error(409, "The stop or question changed. Reopen the evidence.")
+
     @owner.post("/review/reopen")
     def reopen_review(item: contract.ReopenReview):
         from ..review import reopen

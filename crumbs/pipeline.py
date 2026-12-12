@@ -95,8 +95,13 @@ def status(conn):
         "checkins", "visit_checkins", "current_place_links", "corrections", "itinerary_events", "flights",
         "current_trip_segments", "current_moments")}
     counts["open_questions"] = conn.execute("SELECT count(*) FROM review_questions WHERE status='open'").fetchone()[0]
-    pending = {"classify": len(_pending_classifications(conn)), "extract": len(extract.extraction_targets(conn, active=True)),
+    pending = {"classify": counts["media_items"] - counts["current_classification"],
+               "extract": len(extract.extraction_targets(conn, active=True)),
                "embed": _pending_vectors(conn)}
+    # The individual commands can select a much larger batch. Use their own
+    # selectors so this preview includes checkpoint and role differences.
+    standalone = {"classify": len(classify.classification_targets(conn)),
+                  "extract": len(extract.extraction_targets(conn))}
     counts["active_embeddings"] = counts["media_items"] - pending["embed"]
     counts["descriptions"], counts["captions"] = conn.execute("""
         SELECT count(*),count(json_extract(data_json,'$.caption')) FROM photo_descriptions
@@ -109,6 +114,7 @@ def status(conn):
            AND status!='ok' ORDER BY id DESC""")]
     return {"models": models, "batch": model_endpoints.batch_summary(), "selected_evidence": model_endpoints.production_models(),
             "embedding_configured": bool(config.DINOV3_MODEL), "counts": counts, "pending": pending,
+            "standalone_pending": standalone,
             "stale": stale_stages(conn), "unfinished_runs": failures, "foursquare": foursquare.coverage(conn)}
 
 

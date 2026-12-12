@@ -118,6 +118,28 @@ def classify_one(image_path: Path, *, target=None) -> dict:
     return {"parsed": normalize_labels(parsed), "raw": resp, "content": content}
 
 
+def classification_targets(conn, *, target=None, labeled_only=False, cue=None):
+    """Standalone commands reuse production and comparison rows separately per checkpoint."""
+    target = target or model_endpoints.endpoint("decision")
+    role = "comparator" if labeled_only else "production"
+    sample, params = "", ()
+    if cue is not None:
+        # Do not include category-only photos, superseded judgments or an unsure answer.
+        sample = """JOIN (SELECT media_id FROM labels WHERE value IN ('yes','no') AND id IN
+                  (SELECT max(id) FROM labels WHERE source='user' AND field=? GROUP BY media_id)) l
+                  ON l.media_id=m.id"""
+        params = ("cue:evidence_types." + cue,)
+    elif labeled_only:
+        sample = """JOIN (SELECT DISTINCT media_id FROM labels WHERE source='user' AND field='category') l
+                    ON l.media_id=m.id"""
+    return conn.execute(
+        f"""SELECT m.id, m.content_hash FROM media_items m {sample}
+           LEFT JOIN classifications c ON c.media_id = m.id AND c.model = ? AND c.checkpoint = ? AND c.role = ?
+           WHERE c.id IS NULL ORDER BY m.id""",
+        (*params, target.storage_model, target.checkpoint, role),
+    ).fetchall()
+
+
 def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cue=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
@@ -130,22 +152,8 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cu
         server.key()
     model, checkpoint = servers[0].storage_model, servers[0].checkpoint
     role = "comparator" if labeled_only else "production"
-    sample, params = "", ()
-    if cue is not None:
-        # Do not include category-only photos, superseded judgments or an unsure answer.
-        sample = """JOIN (SELECT media_id FROM labels WHERE value IN ('yes','no') AND id IN
-                  (SELECT max(id) FROM labels WHERE source='user' AND field=? GROUP BY media_id)) l
-                  ON l.media_id=m.id"""
-        params = ("cue:evidence_types." + cue,)
-    elif labeled_only:
-        sample = """JOIN (SELECT DISTINCT media_id FROM labels WHERE source='user' AND field='category') l
-                    ON l.media_id=m.id"""
-    rows = pending if pending is not None else conn.execute(
-        f"""SELECT m.id, m.content_hash FROM media_items m {sample}
-           LEFT JOIN classifications c ON c.media_id = m.id AND c.model = ? AND c.checkpoint = ? AND c.role = ?
-           WHERE c.id IS NULL ORDER BY m.id""",
-        (*params, model, checkpoint, role),
-    ).fetchall()
+    rows = pending if pending is not None else classification_targets(
+        conn, target=servers[0], labeled_only=labeled_only, cue=cue)
 
     def save(media_id, result):
         with conn:

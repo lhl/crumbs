@@ -13,9 +13,23 @@ crumbs runs
 
 The registry in `crumbs/sources/` handles CLI registration and inventory. New readers accept a connection and parsed arguments, validate the source-specific format, own their transactions and return aggregate statistics. Attach a reader to a source with a count query, source import kinds, evidence description and explicit network setting. Keep private values out of both output and validation messages.
 
-`status` reports the selected model roles, evidence counts, missing inferences, stale reconstruction stages, and the latest unsuccessful or unfinished stage runs. It does not contact model servers. `extract` counts only targets identifiable from existing classifications, so the number can increase after classification.
+`status` reports the selected model roles, evidence counts, missing inferences, stale reconstruction stages and the latest unsuccessful or unfinished stage runs. It does not contact model servers.
 
-`run` optionally scans a photo tree, deduplicating by content. It fills missing classifications and eligible extractions for the selected models. Existing results from the same storage model are reused across checkpoints. For a deliberate run with a different checkpoint use the individual `classify` and `extract` commands. Embeddings are computed when `DINOV3_MODEL` is configured. A missing or failed model leaves completed work in place. Fix the service or input and repeat the command.
+## Check batch size before sending photos
+
+Run `crumbs status` or `crumbs-shisa status` with the same archive and model settings as the intended command. The counts cover the photos currently in the archive.
+
+| Command | Status field | Which photos qualify |
+| --- | --- | --- |
+| `run` | `pending.classify` and `pending.extract` | Missing a production result for the selected model, allowing any checkpoint |
+| `classify` | `standalone_pending.classify` | Missing a production classification from the configured checkpoint |
+| `extract` | `standalone_pending.extract` | Eligible under the current classifications and missing an extraction from the configured checkpoint |
+
+Individual commands can select thousands of photos even if `run` has nothing left to do. Comparison results never satisfy production work. Check again after a scan or classification pass, which can change the extraction count. These figures count photos. Retries and multiple prompts can increase requests. In `batch`, a positive `remote` count means a batch can send photos off the server.
+
+## Run incremental stages
+
+`run` optionally scans a photo tree, deduplicating by content. It fills missing classifications and eligible extractions for the selected models. Embeddings are computed when `DINOV3_MODEL` is configured. A missing or failed model leaves completed work in place. Fix the service or input and repeat the command.
 
 Use `crumbs run --no-inference` to process stored evidence without contacting models or creating embeddings. It leaves the missing reads in the status report. Explicit imports and syncs remain separate. The pipeline never calls Overpass or Foursquare on its own. `crumbs-shisa run` uses the [hosted profile](model-endpoints.md), which sends eligible photos to the provider. Check the data directory and pending work first.
 

@@ -28,7 +28,9 @@ The profile uses `https://api.shisa.ai/openai/v1`. Shisa DE uses typed image dec
 
 Model requests retry a failed HTTP 502, 503 or 504 once after one second unless the service specifies a different wait. A 429 retries only with a short numeric `Retry-After`. Waits over ten seconds or unrecognized delays stop that request. Shisa DE retries the failed subrequest and can retry a connection attempt once. Repeated requests can incur charges. Authentication errors stop work on that server after in-flight requests. Resolve access or rate limits and repeat the command to resume missing work.
 
-Changing the decision or vision model selects its stored results rather than reusing Glimmer's. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines. Rerun `crumbs classify`, `crumbs extract`, `crumbs candidates`, and `crumbs reconcile` to rebuild model-derived evidence and place resolutions for the selected models. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
+Changing the decision or vision model selects its own stored results. Each connection selects its own models. Classification and extraction append model-specific evidence. The derived candidates, review queue and resolutions are shared within a database, so use separate stores for independent pipelines.
+
+Run `crumbs-shisa status` to [check batch size](pipeline.md#check-batch-size-before-sending-photos) before sending photos. `crumbs-shisa run` fills gaps and rebuilds derived records. The individual `classify` and `extract` commands can select more photos after a checkpoint change. Review `standalone_pending` first. Old model rows remain stored. Plain `crumbs ask` still uses the deterministic parser.
 
 ## Check Ask evidence
 

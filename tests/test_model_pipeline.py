@@ -14,7 +14,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from crumbs import classify, config, db, extract, model_endpoints
+from crumbs import classify, config, db, extract, model_endpoints, pipeline
 
 
 EVIDENCE = {"visible_text": "Synthetic Cafe", "dish_candidates": [],
@@ -69,6 +69,35 @@ class PipelineTests(unittest.TestCase):
     def tearDown(self):
         self.conn.close()
         self.temp.cleanup()
+
+    def test_status_reports_incremental_and_standalone_photo_counts(self):
+        c = self.conn
+        checkpoint = "synthetic-current"
+        c.execute("UPDATE classifications SET checkpoint=? WHERE media_id=1", (checkpoint,))
+        c.execute("UPDATE classifications SET labels_json='{}' WHERE media_id=4")
+        c.execute("UPDATE classifications SET role='comparator',checkpoint=? WHERE media_id=5", (checkpoint,))
+        for mid, source, role in ((1, "older", "production"), (2, checkpoint, "production"),
+                                  (3, checkpoint, "comparator")):
+            c.execute("INSERT INTO extractions(media_id,model,checkpoint,role,data_json) VALUES(?,?,?,?,?)",
+                      (mid, classify.MODEL, source, role, json.dumps(EVIDENCE)))
+        c.commit()
+        with patch.object(config, "GLIMMER_MODEL", checkpoint), \
+                patch.object(model_endpoints, "chat", side_effect=AssertionError("unexpected model request")):
+            before = c.total_changes
+            report = pipeline.status(c)
+            self.assertEqual(c.total_changes, before)
+            self.assertEqual(report["pending"], {"classify": 1, "extract": 1, "embed": 5})
+            self.assertEqual(report["standalone_pending"], {"classify": 4, "extract": 2})
+            with patch.object(extract, "extract_one", return_value={"parsed": EVIDENCE, "content": ""}) as reader:
+                extract.extract_all(c)
+                self.assertEqual(reader.call_count, report["standalone_pending"]["extract"])
+            with patch.object(classify, "classify_one", return_value={"parsed": TRIAGE, "raw": {}}) as classifier:
+                classify.classify_all(c)
+                self.assertEqual(classifier.call_count, report["standalone_pending"]["classify"])
+            # Newly routed photos now need reading in both modes.
+            updated = pipeline.status(c)
+            self.assertEqual(updated["standalone_pending"], {"classify": 0, "extract": 2})
+            self.assertEqual(updated["pending"]["extract"], 2)
 
     def test_truncated_extraction_retries_without_accepting_prefix(self):
         requests = []
@@ -217,6 +246,12 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(self.conn.execute("SELECT DISTINCT checkpoint FROM extractions").fetchall()[0][0],
                              "synthetic-fp8")
             self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM extractions").fetchone()[0], 5)
+            count = len(ModelHandler.bodies)
+            checked = subprocess.check_output([*command[:3], "status"], env=dict(env, GLIMMER_MODEL="other"),
+                                              text=True, timeout=15)
+            self.assertEqual(len(ModelHandler.bodies), count)
+            self.assertEqual(json.loads(checked)["pending"]["extract"], 0)
+            self.assertEqual(json.loads(checked)["standalone_pending"], {"classify": 5, "extract": 5})
             for body in ModelHandler.bodies:
                 self.assertEqual(body["model"], "synthetic-fp8")
                 self.assertIn("json_schema", body["response_format"])

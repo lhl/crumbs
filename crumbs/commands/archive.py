@@ -33,7 +33,13 @@ def register(add):
 def status(conn, args):
     from ..pipeline import status as report
 
-    print(json.dumps(report(conn), indent=2))
+    # Keep the two batch estimates consistent if a worker commits during the read.
+    conn.execute("SAVEPOINT status_read")
+    try:
+        result = report(conn)
+    finally:
+        conn.execute("RELEASE status_read")
+    print(json.dumps(result, indent=2))
 
 
 def initialize(conn, args):

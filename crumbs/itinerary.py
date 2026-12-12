@@ -243,6 +243,27 @@ def lodging_spans(conn):
                 continue
             if places.haversine_m(first["lat"], first["lon"], last["lat"], last["lon"]) > 150:
                 continue
-            pairs.append({"name": first["name"], "arrival": arrival.isoformat(), "departure": departure.isoformat(),
+            pairs.append({"name": first["name"], "provider": "tripit",
+                          "arrival": arrival.isoformat(), "departure": departure.isoformat(),
                           "events": [first["id"], last["id"]], "lat": first["lat"], "lon": first["lon"]})
     return pairs
+
+
+def lodging_reservations(conn):
+    """Confirmed email plans with property names and explicit stay dates. No implied location."""
+    from . import names
+
+    bookings = []
+    for row in conn.execute("""
+            SELECT id,name,starts_at,ends_at,starts_utc,ends_utc,time_kind
+            FROM itinerary_events WHERE provider='msgvault' AND status='confirmed'
+            AND kind='lodging' AND name IS NOT NULL AND ends_at IS NOT NULL ORDER BY id"""):
+        arrival, departure = row["starts_at"][:10], row["ends_at"][:10]
+        if not 0 < (date.fromisoformat(departure) - date.fromisoformat(arrival)).days <= 60:
+            continue
+        core = names.core(row["name"])
+        if not names.distinctive(core) or core in {"hotel", "motel", "hostel", "resort", "ホテル", "旅館"}:
+            continue
+        bookings.append(dict(row) | {"provider": "msgvault", "events": [row["id"]],
+                                     "arrival": arrival, "departure": departure})
+    return bookings

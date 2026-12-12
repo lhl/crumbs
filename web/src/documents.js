@@ -10,7 +10,7 @@ const basis = {
   'property-dates': 'Property and both dates',
   'merchant-day-time': 'Merchant and local date',
 };
-const provider = { tripit: 'TripIt', flighty: 'Flighty', foursquare: 'Foursquare' };
+const provider = { tripit: 'TripIt', flighty: 'Flighty', foursquare: 'Foursquare', msgvault: 'Booking email' };
 const el = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
 
 function card(item, showPhoto) {
@@ -28,7 +28,10 @@ function card(item, showPhoto) {
     const note = el('div', '', 'document-source');
     const gap = link.gap_seconds == null ? '' : ` · ${Math.round(link.gap_seconds / 60)} min apart`;
     note.append(el('strong', `Possible match · ${provider[link.provider]}`), el('small', basis[link.basis] + gap));
-    for (const record of link.records) note.append(el('div', `${record.name} · ${record.starts_at}`));
+    for (const record of link.records) {
+      const end = record.ends_at ? ' → ' + record.ends_at : '';
+      note.append(el('div', `${record.name} · ${record.starts_at}${end}`));
+    }
     article.append(note);
   }
   if (item.candidate_count > item.candidates.length) {

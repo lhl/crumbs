@@ -19,12 +19,13 @@ def _flights(conn, data):
         AND flight_number=? AND origin=? AND destination=? AND departure_day=? ORDER BY id""", (*route, data["date"])):
         yield {"provider": "flighty", "events": [row["id"]], "basis": "flight-route-day"}
     for row in conn.execute("""
-        SELECT id,starts_at,starts_utc FROM itinerary_events WHERE provider='tripit' AND kind='flight'
+        SELECT id,provider,starts_at,starts_utc FROM itinerary_events WHERE kind='flight'
+        AND (provider='tripit' OR (provider='msgvault' AND status='confirmed'))
         AND flight_number=? AND origin=? AND destination=? ORDER BY id""", route):
         day = (flighty.departure_day(data["origin"], row["starts_utc"]) if row["starts_utc"]
                else row["starts_at"][:10])
         if day == data["date"]:
-            yield {"provider": "tripit", "events": [row["id"]], "basis": "flight-route-day"}
+            yield {"provider": row["provider"], "events": [row["id"]], "basis": "flight-route-day"}
 
 
 def _receipts(conn, data, business):
@@ -55,6 +56,10 @@ class Candidates:
     def stays(self):
         return itinerary.lodging_spans(self.conn)
 
+    @cached_property
+    def reservations(self):
+        return itinerary.lodging_reservations(self.conn)
+
     def links(self, data):
         if not data["date"]:
             return []
@@ -65,8 +70,8 @@ class Candidates:
         if not names.distinctive(core) or core in {"hotel", "motel", "hostel", "resort", "ホテル", "旅館"}:
             return []
         if data["kind"] == "lodging_confirmation" and data["checkout"]:
-            return [{"provider": "tripit", "events": s["events"], "basis": "property-dates"}
-                    for s in self.stays if names.normalize(s["name"]) == business
+            return [{"provider": s["provider"], "events": s["events"], "basis": "property-dates"}
+                    for s in self.stays + self.reservations if names.normalize(s["name"]) == business
                     and s["arrival"] == data["date"] and s["departure"] == data["checkout"]]
         if data["kind"] == "receipt" and data["time"]:
             return list(_receipts(self.conn, data, business))
@@ -89,5 +94,8 @@ class Candidates:
                 plan = self.plans[link["provider"], eid]
                 name = (f"{plan['flight_number']} · {plan['origin']} → {plan['destination']}"
                         if plan["kind"] == "flight" else plan["name"])
-                records.append({"name": name, "starts_at": plan["starts_at"]})
+                record = {"name": name, "starts_at": plan["starts_at"]}
+                if plan["kind"] == "lodging":
+                    record["ends_at"] = plan["ends_at"]
+                records.append(record)
         return {**link, "records": records}

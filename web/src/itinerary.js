@@ -88,7 +88,9 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto, o
     row.innerHTML = `<div class="night-head"><b>Night of ${esc(n.night)}</b></div>
       <small>Location history · ${n.near ? 'near ' + esc(n.near) + ' · ' : ''}${esc(n.zone)} · ${n.points} points</small>
       <p>${esc(n.started_local)} → ${esc(n.ended_local)}</p>
-      ${n.plans.map((p) => `<p><b>Scheduled stay</b> · ${esc(p.name)} · ${p.distance_m} m away</p>`).join('')}
+      ${n.plans.map((p) => p.provider === 'msgvault'
+        ? `<p><b>Booking email</b> · ${esc(p.name)}<small>${esc(p.arrival)} → ${esc(p.departure)} · Name matches a nearby check-in. Stay unverified.</small></p>`
+        : `<p><b>Scheduled stay</b> · ${esc(p.name)} · ${p.distance_m} m away</p>`).join('')}
       ${n.checkins.map((r) => `<p><b>${esc(r.provider)} check-in</b> · ${esc(r.name)} · ${r.distance_m} m away
         <small>${esc(r.checked_utc)} UTC</small></p>`).join('')}
       ${n.nearby.length ? `<details><summary>Nearby lodging (${n.nearby_count})</summary>

@@ -80,6 +80,8 @@ def main(root):
     local_mail = root / "messages.db"
     with closing(vault(local_mail)) as sample:
         send(sample, 1, html(booking()))
+        send(sample, 2, html([booking(reservationFor={"name": name}, checkinTime="2025-11-24",
+                                      checkoutTime="2025-11-25") for name in ("Check-in Inn", "Planned Inn")]))
     rules = root / "rules.json"
     rules.write_text(json.dumps([{"domain": "reservations.example.invalid", "subject": "booking confirmed"}]))
     msgvault.import_mail(conn, local_mail, rules)
@@ -222,8 +224,10 @@ def main(root):
         page.locator("#history-back").click()
         expect(page.locator(".leg-list button")).to_be_focused()
         page.locator(".trip-context > summary").click()
-        expect(page.locator(".trip-context .plan")).to_have_count(4)
+        expect(page.locator(".trip-context .plan")).to_have_count(6)
         expect(page.locator(".trip-context .overnight")).to_contain_text("Planned Inn")
+        expect(page.locator(".trip-context .overnight")).to_contain_text("Name matches a nearby check-in")
+        expect(page.locator(".trip-context .overnight")).not_to_contain_text("undefined")
         page.locator(".stay-review summary").click()
         expect(page.locator(".stay-review input")).to_have_value("")
         page.locator(".stay-review input").fill("Fictional Cottage")
@@ -231,7 +235,7 @@ def main(root):
         expect(page.locator(".stay-review summary")).to_contain_text("You confirmed · Fictional Cottage")
         expect(page.locator(".leg-list button")).to_contain_text("1 confirmed")
         page.locator("[data-section=plans]").click()
-        expect(page.locator("#history .plan")).to_have_count(6)
+        expect(page.locator("#history .plan")).to_have_count(8)
         reservation = page.locator(".plan").filter(has_text="Blue Kite Inn")
         expect(reservation).to_contain_text("Booking email · confirmed")
         expect(reservation).to_contain_text("attendance unverified")
@@ -248,8 +252,8 @@ def main(root):
         page.set_viewport_size({"width": 390, "height": 844})
         readings = page.locator(".document-browser")
         readings.locator("summary").click()
-        expect(readings.locator(".document-source")).to_have_count(3)
-        for text in ("Flighty", "TripIt", "Foursquare", "4 min apart", "Property and both dates"):
+        expect(readings.locator(".document-source")).to_have_count(4)
+        for text in ("Flighty", "TripIt", "Foursquare", "Booking email", "4 min apart", "Property and both dates"):
             expect(readings).to_contain_text(text)
         expect(readings).not_to_contain_text("41.23")
         assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")

@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import areas, geo, home, itinerary, places
+from . import areas, geo, home, itinerary, names, places
 from .timeutil import overnight_instants, utc_naive
 
 
@@ -59,6 +59,26 @@ def _nearby(items, lat, lon, *fields):
         distance = places.haversine_m(lat, lon, r["lat"], r["lon"])
         if distance <= RADIUS_M:
             yield {**{key: r[key] for key in fields}, "distance_m": round(distance)}
+
+
+def _bookings(reservations, night, stamp, observed):
+    """An email has no GPS. Require a uniquely matching nearby hotel check-in."""
+    if not observed:
+        return
+    for plan in reservations:
+        if not plan["arrival"] <= night < plan["departure"]:
+            continue
+        if plan["starts_utc"] and not plan["starts_utc"] <= stamp.isoformat(" ") < plan["ends_utc"]:
+            continue
+        if plan["time_kind"] == "floating":
+            local = (datetime.fromisoformat(night) + timedelta(days=1, hours=3)).isoformat(" ")
+            if not plan["starts_at"] <= local < plan["ends_at"]:
+                continue
+        label = names.normalize(plan["name"])
+        matches = [r for r in observed if r["provider"] == "foursquare" and names.normalize(r["name"]) == label]
+        if len(matches) == 1:
+            yield {"provider": plan["provider"], "events": plan["events"], "name": plan["name"],
+                   "arrival": plan["arrival"], "departure": plan["departure"], "checkin_id": matches[0]["id"]}
 
 
 class StaleNight(Exception):
@@ -137,6 +157,7 @@ def _evidence(conn, trip_id, area):
         return {"nights": [], "other_checkins": [], "has_home": False}
     checkins = _hotel_checkins(conn)
     scheduled = itinerary.lodging_spans(conn)
+    reservations = itinerary.lodging_reservations(conn)
     linked = set()
     candidates = []
     away = list(_nights(conn, homes))
@@ -150,10 +171,10 @@ def _evidence(conn, trip_id, area):
             continue
         start = (stamp - timedelta(hours=12)).isoformat(" ")
         end = (stamp + timedelta(hours=6)).isoformat(" ")
-        candidates.append((stay, night, trip, start, end, key))
+        candidates.append((stay, night, trip, start, end, key, stamp))
     photos = _photos(conn, min(r[3] for r in candidates), max(r[4] for r in candidates)) if candidates else []
     nights = []
-    for stay, night, trip, start, end, key in candidates:
+    for stay, night, trip, start, end, key, stamp in candidates:
         lat, lon = stay["center_lat"], stay["center_lon"]
         observed = list(_nearby((r for r in checkins if start <= r["checked_utc"] <= end), lat, lon,
                                 "id", "provider", "name", "checked_utc"))
@@ -161,7 +182,8 @@ def _evidence(conn, trip_id, area):
         related = list(_nearby((r for r in photos if start <= r["utc"] <= end), lat, lon,
                                "media_id", "visit_id", "model", "captured_local"))
         plans = list(_nearby((r for r in scheduled if r["arrival"] <= night < r["departure"]), lat, lon,
-                             "name", "arrival", "departure", "events"))
+                             "provider", "name", "arrival", "departure", "events"))
+        plans.extend(_bookings(reservations, night, stamp, observed))
         pois = places.places_within(conn, lat, lon, RADIUS_M, sectors=("lodging",))
         hit = geo.locate(lat, lon)
         near = None

@@ -142,7 +142,9 @@ On the 440-photo comparison set, 73 photos had 91 positive marks for these cues.
 
 ### Check a single cue
 
-An owner can judge one question across photos without assigning a category, confirming a place or invoking a model. `GET /v1/cues?cue=evidence_types.dish&mode=sample` returns the available questions and a photo ID without predictions. To skip, request the same question with `after` set to that ID. `POST /v1/cues/{id}` takes the returned `cue`, `mode`, `revision` and `ticket` with a `verdict` of `yes`, `no` or `unsure`. A changed photo or answer invalidates the ticket.
+Choose **Review places → Check one cue** to judge one question across photos without assigning a category, confirming a place or invoking a model. Choose the cue and sample, then answer from what you can see. Use **Unsure** if the photo is inconclusive or **Skip** to move on without an answer.
+
+In the owner API, `GET /v1/cues?cue=evidence_types.dish&mode=sample` returns the available questions and a photo ID without predictions. To skip, request the same question with `after` set to that ID. `POST /v1/cues/{id}` takes the returned `cue`, `mode`, `revision` and `ticket` with a `verdict` of `yes`, `no` or `unsure`. A changed photo or answer invalidates the ticket.
 
 - `sample` starts with the full archive in content hash order. Skipped photos are available again on restart.
 - `stratified` includes only photos with a current read. It mixes up to five model positives, five negatives and five abstentions per block. It overrepresents rare predictions, so its accuracy cannot estimate archive-wide accuracy. Both queues exclude photos already judged for that question.

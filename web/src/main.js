@@ -9,6 +9,7 @@ import { createInbox, nearbyChoices } from './review.js';
 import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 import { createLabeler } from './labels.js';
+import { createCueReview } from './cues.js';
 import { earlierNames, localTime } from './checkins.js';
 import { drawPlans } from './itinerary.js';
 
@@ -211,6 +212,7 @@ function describe(p) {
 }
 
 const labelPhoto = createLabeler();
+if (!sample) createCueReview();
 const gallery = createGallery({
   panel: $('gallery'),
   viewer: $('viewer'),

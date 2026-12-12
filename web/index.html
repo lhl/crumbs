@@ -46,6 +46,7 @@
       <section id="inbox" aria-labelledby="inbox-title" hidden>
         <div class="inbox-bar"><h1 id="inbox-title">Review places</h1>
           <button id="label-sample">Label photos</button>
+          <button id="cue-open">Check one cue</button>
           <button id="review-refresh">Refresh</button><button id="review-close">Back to map</button>
         </div>
         <div class="inbox-bar inbox-controls">
@@ -137,6 +138,30 @@
       <p id="label-summary"></p>
       <div id="label-content"></div>
       <div id="label-message" role="status"></div>
+    </dialog>
+    <dialog id="cue-review" aria-labelledby="cue-title">
+      <div class="inbox-bar"><h1 id="cue-title">Check one cue</h1><button id="cue-close">Close</button></div>
+      <div class="cue-options">
+        <label>Look for<select id="cue-key"><option value="evidence_types.dish">Classifier cues · dish</option></select></label>
+        <label>Photos<select id="cue-mode">
+          <option value="sample">All photos</option>
+          <option value="stratified">Mixed predictions</option>
+          <option value="review">My previous answers</option>
+        </select></label>
+      </div>
+      <p id="cue-hint"></p>
+      <div id="cue-preview" class="label-preview"></div>
+      <p id="cue-progress" role="status"></p>
+      <div id="cue-actions" hidden>
+        <strong>Is it visible in this photo?</strong>
+        <div>
+          <button data-verdict="yes">Yes</button>
+          <button data-verdict="no">No</button>
+          <button data-verdict="unsure">Unsure</button>
+          <button id="cue-skip">Skip</button>
+        </div>
+      </div>
+      <button id="cue-restart" hidden>Restart</button>
     </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>

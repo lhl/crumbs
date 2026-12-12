@@ -20,7 +20,7 @@ import uvicorn
 
 from .. import config, current, db
 from ..status import glimmer_status, owner_status, remote_roles
-from . import contract, guard, queries
+from . import contract, guard, queries, sync
 from .guard import error
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "crumbs-skill.md"
@@ -96,6 +96,7 @@ def create_app(conn) -> FastAPI:
     agent_slots = anyio.CapacityLimiter(4)
     crop_slots = anyio.CapacityLimiter(2)
     map_data = queries.MapData()
+    checkin_sync = sync.CheckinSync()
     reads = APIRouter(prefix="/v1")
     owner = APIRouter(prefix="/v1", dependencies=[Depends(guard.owner)], include_in_schema=False)
 
@@ -220,7 +221,15 @@ def create_app(conn) -> FastAPI:
 
     @owner.get("/status")
     def status():
-        return owner_status(conn)
+        return {**owner_status(conn), "checkin_sync": checkin_sync.progress()}
+
+    @owner.get("/sync/foursquare")
+    def sync_progress():
+        return checkin_sync.progress()
+
+    @owner.post("/sync/foursquare")
+    def sync_checkins(body: contract.FoursquareSync):
+        return checkin_sync.start(conn)
 
     @owner.get("/map")
     def map_snapshot():

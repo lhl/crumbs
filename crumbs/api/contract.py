@@ -17,6 +17,11 @@ class Review(BaseModel):
     name: str | None = None
 
 
+class FoursquareSync(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    scope: Literal["checkins"]
+
+
 class LodgingReview(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     key: str = Field(pattern=r"^[0-9a-f]{64}$")

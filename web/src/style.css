@@ -266,9 +266,13 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .archive-overview { display: grid; grid-template-columns: repeat(4, 1fr); padding: 15px 8px; background: #e8f4ed; border-radius: 12px; text-align: center; }
 .archive-overview strong { font-size: 18px; }
 .archive-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #e0e7e4; }
+.archive-row strong { flex-shrink: 0; white-space: nowrap; }
 #archive small, #archive p { display: block; color: #4c645c; line-height: 1.5; font-size: 13px; }
 #archive p { margin: 6px 0 12px; }
 #archive .archive-warning, #archive .archive-warning strong { color: #925716; }
+#archive .archive-sync { margin: 0 0 12px; padding: 6px 14px; background: #f1f7f4; border-radius: 10px; }
+#archive .archive-sync button { color: white; background: #14523f; border-color: #14523f; }
+#archive .archive-sync button:disabled { opacity: .65; }
 #archive code { display: block; margin-top: 4px; }
 #archive p.archive-warning { padding: 10px; border-radius: 8px; background: #fff4e7; }
 @media (max-width: 450px) {

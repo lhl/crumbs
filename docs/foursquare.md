@@ -25,6 +25,14 @@ crumbs import-foursquare --historical data/exports/earlier.json
 - A check-in records the provider ID, UTC instant, supplied offset in minutes, and available venue identity, category and coordinates. Venue coordinates describe the venue. They are not a device GPS fix. Missing data stays unknown. A changed observation appends a new version. Missing upstream entries do not delete local history.
 - The sync requests only the owner's check-in endpoint. It sends the OAuth token to Foursquare over HTTPS, disables redirects and does not print request URLs. It discards unrelated response fields, including comments and photos. Use one account per database.
 
+## Sync from the owner app
+
+After setting up the token on the server, open **Status → Sources → Sync Foursquare**. The button contacts Foursquare and imports the check-ins into the archive served by this API. Check that you are using the intended archive, especially if you also have a separate test or hosted-model store. Opening Status or choosing **Refresh** only checks local state.
+
+The first sync reads available history. Subsequent web syncs use the same incremental path as `crumbs sync-foursquare`. The dialog shows records read, new and updated. You can close and reopen it while a sync runs. After an interruption, check `crumbs runs` and retry. To revisit older edits, use `crumbs sync-foursquare --full`. Reopen Check-ins after syncing. Run `crumbs run --no-inference` to refresh affected place links and review questions.
+
+The owner-only `POST /v1/sync/foursquare` accepts `{"scope":"checkins"}` and waits for the result. The server reads its own credential and accepts no token, URL or file path from the client. `GET /v1/sync/foursquare` reports progress and the last web result for the current server process. A concurrent web request returns 409. A failed import returns 502 with a generic message. Durable sync coverage remains in `GET /v1/status` across restarts.
+
 ## Compare place guesses
 
 Run `crumbs evaluate-places` after `crumbs candidates` and `crumbs reconcile`. The report uses check-ins as a reference for algorithmic guesses. A venue must be within 150 m of a stop and its check-in within 30 minutes of the stop's UTC window. Multiple venues at one stop or a check-in that could fit multiple stops exclude those visits from scoring. Repeat check-ins to the same venue count once per stop.

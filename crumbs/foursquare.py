@@ -252,6 +252,15 @@ def coverage(conn):
     } if scanned else None}
 
 
+def record_sync(conn, *, full=False, progress=None):
+    """Keep identical import and run semantics for the CLI and the owner app."""
+    from . import runs
+
+    with runs.run(conn, "sync-foursquare", "foursquare-v1", {"full": full}) as run:
+        run.stats = sync(conn, full=full, fetch=page, progress=progress)
+        return run.stats
+
+
 def sync(conn, full=False, fetch=page, progress=None):
     """Scan newest first. Commit complete pages but advance only a completed sync.
 

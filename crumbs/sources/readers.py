@@ -39,14 +39,12 @@ def checkins(conn, args):
 
 
 def sync(conn, args):
-    from .. import foursquare, runs
+    from .. import foursquare
 
     def progress(count, total):
         print(f"Read {count} of {total if total is not None else 'unknown'} check-ins", flush=True)
 
-    with runs.run(conn, args.cmd, "foursquare-v1", {"full": args.full}) as run:
-        run.stats = foursquare.sync(conn, full=args.full, progress=progress)
-        return run.stats
+    return foursquare.record_sync(conn, full=args.full, progress=progress)
 
 
 def places(conn, args):

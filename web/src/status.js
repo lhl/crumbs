@@ -16,7 +16,67 @@ function metric(title, count, detail = '') {
   return row;
 }
 
-function report(body, data) {
+function syncControls(initial, reload) {
+  const box = element('div', '', 'archive-sync');
+  const note = element('p', 'Contacts Foursquare using the server’s credential. Adds your check-ins to this archive. The first sync reads all available history. No model calls.');
+  const button = element('button', 'Sync Foursquare');
+  const message = element('p', '');
+  message.setAttribute('role', 'status');
+  box.append(note, button, message);
+
+  function show(result) {
+    button.disabled = result.state === 'running';
+    message.classList.toggle('archive-warning', result.state === 'failed');
+    if (result.state === 'done') {
+      message.textContent = `Last web sync · ${amount(result.read)} read · ${amount(result.new)} new · ${amount(result.changed)} updated`;
+    } else if (result.state === 'failed') {
+      message.textContent = result.error;
+    } else if (button.disabled) {
+      message.textContent = `Syncing… ${amount(result.read)} read` +
+        (result.reported == null ? '' : ` · ${amount(result.reported)} reported`);
+    }
+  }
+
+  function unavailable() {
+    show({ state: 'failed', error: 'Sync status unavailable. Refresh Status to check before retrying.' });
+  }
+
+  async function watch() {
+    if (!box.isConnected || !button.disabled) return;
+    try {
+      const r = await apiFetch('/v1/sync/foursquare');
+      if (!r.ok) throw new Error();
+      const result = await r.json();
+      if (!box.isConnected || !button.disabled) return;
+      if (result.state !== 'running') return reload();
+      show(result);
+      setTimeout(watch, 1200);
+    } catch {
+      if (box.isConnected && button.disabled) unavailable();
+    }
+  }
+
+  button.onclick = async () => {
+    show({ state: 'running', read: 0 });
+    setTimeout(watch, 1200);
+    try {
+      const r = await apiFetch('/v1/sync/foursquare', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'checkins' }),
+      });
+      if (!box.isConnected) return;
+      if (r.ok || r.status === 409 || r.status === 502) reload();
+      else unavailable();
+    } catch {
+      if (box.isConnected) unavailable();
+    }
+  };
+  show(initial);
+  if (button.disabled) setTimeout(watch, 1200);
+  return box;
+}
+
+function report(body, data, reload) {
   const { counts, pending, stale, unfinished_runs: issues, foursquare, remote_roles: remote } = data;
   const summary = element('div', '', 'archive-overview');
   for (const [key, title] of [['media_items', 'Photos'], ['visits', 'Stops'], ['trips', 'Trips'], ['stays', 'GPS stays']]) {
@@ -26,7 +86,7 @@ function report(body, data) {
   }
   body.replaceChildren(summary, element('h2', 'Processing'));
   if (stale.length) {
-    const names = { tz: 'photo times', group: 'stops and trips', stays: 'GPS stays', correlate: 'stay links',
+    const names = { tz: 'photo times', group: 'stops and trips', stays: 'GPS stays', segments: 'trip legs', correlate: 'stay links',
       'place-links': 'venue identities', candidates: 'place candidates', reconcile: 'place matches' };
     const line = element('p', `Refresh needed for ${stale.map((name) => names[name] || name).join(', ')}.`, 'archive-warning');
     line.append(element('code', 'crumbs run --no-inference'));
@@ -53,6 +113,9 @@ function report(body, data) {
   for (const source of data.sources) {
     const detail = [source.evidence, source.latest_import && `Import recorded ${source.latest_import} UTC`].filter(Boolean).join(' · ');
     body.append(metric(source.title, amount(source.records), detail));
+    if (source.key === 'foursquare' && data.checkin_sync) {
+      body.append(syncControls(data.checkin_sync, reload));
+    }
     if (source.key !== 'foursquare' || !foursquare) continue;
     const total = foursquare.latest_reported == null ? '' : ` · ${amount(foursquare.latest_reported)} reported`;
     body.append(element('p', `Last completed sync ${foursquare.completed_at} UTC${total}`));
@@ -72,7 +135,7 @@ export function createStatus() {
   const content = $('archive-content');
   const refresh = $('archive-refresh');
   let request = 0;
-  async function load() {
+  async function load(focusSync = false) {
     const version = ++request;
     refresh.disabled = true;
     content.textContent = 'Checking your archive…';
@@ -85,7 +148,14 @@ export function createStatus() {
       }
       if (!r.ok) throw new Error();
       const data = await r.json();
-      if (version === request) report(content, data);
+      if (version === request) {
+        report(content, data, () => load(true));
+        if (focusSync === true) {
+          const box = content.querySelector('.archive-sync');
+          box?.querySelector('button').focus({ preventScroll: true });
+          box?.scrollIntoView({ block: 'center' });
+        }
+      }
     } catch {
       if (version === request) content.textContent = 'Could not load archive status. Check that crumbs serve is running.';
     } finally {

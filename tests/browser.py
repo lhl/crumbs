@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright, expect
@@ -18,6 +18,7 @@ from crumbs import api, config, db, flighty, label_server, place_links, segments
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
+from test_foursquare import checkin
 from test_history import add_trip
 from test_lodging import add_night
 from test_place_links import attribute, source
@@ -89,6 +90,8 @@ def main(root):
     with patch.object(config, "DATA_DIR", root), patch.object(config, "ANALYSIS_DIR", root), \
             patch.dict(os.environ, {"CRUMBS_API_TOKEN": "", "CRUMBS_AGENT_TOKEN": ""}), \
             patch.object(api, "glimmer_status", return_value={"state": "offline"}), \
+            patch("crumbs.foursquare.access_token", return_value="synthetic"), \
+            patch("crumbs.foursquare.page", return_value=([checkin(12345)], 1)) as fetch, \
             live_api(api.create_app(db.ThreadLocalConnection(store))) as url, \
             serve(partial(Quiet, directory=str(site))) as web, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"), args=["--enable-unsafe-swiftshader"])
@@ -296,6 +299,38 @@ def main(root):
         expect(page.locator(".checkin-row")).to_have_count(40)
         page.locator("#history-close").click()
         expect(page.locator("#stats")).to_contain_text("Live from the local API")
+        page.locator("#btn-status").click()
+        sync = page.locator(".archive-sync")
+        expect(sync).to_contain_text("Contacts Foursquare")
+        fetch.assert_not_called()
+        paused = Event()
+        proceed = Event()
+
+        def hold_page(*_):
+            paused.set()
+            assert proceed.wait(8)
+            return [checkin(12345)], 1
+
+        fetch.side_effect = hold_page
+        try:
+            sync.locator("button").click()
+            assert paused.wait(3)
+            expect(sync.locator("button")).to_be_disabled()
+            page.keyboard.press("Escape")
+            page.locator("#btn-status").click()
+            expect(sync).to_contain_text("Syncing")
+            expect(sync.locator("button")).to_be_disabled()
+        finally:
+            proceed.set()
+        expect(sync).to_contain_text("1 read · 1 new · 0 updated")
+        fetch.side_effect = None
+        assert page.evaluate("document.querySelector('#archive').scrollWidth <= innerWidth")
+        assert page.locator(".archive-row strong").evaluate_all(
+            "(items) => items.every(i => i.offsetHeight < 2 * parseFloat(getComputedStyle(i).fontSize))")
+        sync.locator("button").click()
+        expect(sync).to_contain_text("1 read · 0 new · 0 updated")
+        assert fetch.call_count == 2
+        page.keyboard.press("Escape")
         page.route("**/v1/health", lambda r: r.fulfill(json={
             "status": "ok", "counts": {"media_items": 3}, "remote_roles": ["general", "vision"],
             "glimmer": {"state": "ready", "model": "synthetic"},

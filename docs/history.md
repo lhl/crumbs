@@ -52,7 +52,17 @@ Under **Recent answers**, expand **Review again** and choose **Reopen question**
 
 `crumbs calibrate` reports how many stops have a confirmation or rejection of a specific directory candidate that still has evidence. A typed name may be an alias, so it supplies no yes or no judgment. Skips, sign readings and check-in answers also stay out of calibration. Each stop counts at most once.
 
-With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. Its accuracy is measured on those same answers. To use the fit, run `crumbs calibrate --apply` and then `crumbs reconcile`. To return to hand-set weights, run `crumbs calibrate --reset` and then `crumbs reconcile`. Neither option changes owner answers.
+With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. The top-level scores measure the same answers used for fitting.
+
+### Compare with unseen listings
+
+Read `held_out` in `crumbs calibrate` before deciding whether to use the fit. Crumbs divides the reviewed directory listings into up to five groups. For each group it fits temporary weights on the other listings and measures both those weights (`fitted`) and the original defaults (`hand`) on the held-out answers. Each stop contributes once. All answers about one listing stay together. Different records for the same business can still fall into different groups. The comparison needs at least two distinct listings with confirmations and two with rejections so that every training group has both answers.
+
+- Higher `accuracy` means more answers matched the prediction at the weak-candidate threshold.
+- Lower `brier` and `log_loss` mean the probability estimates came closer to the answers. Both use a logistic curve centered on each set's weak threshold. A ten-point increase in the evidence score adds one to the log odds.
+- These scores measure a particular candidate at a reviewed stop. They cannot tell you how often the whole ranking picked the correct business. The review queue favors uncertain stops, and a small sample can produce unstable scores.
+
+To use the weights fitted on all eligible answers, run `crumbs calibrate --apply` and then `crumbs reconcile`. To return to hand-set weights, run `crumbs calibrate --reset` and then `crumbs reconcile`. Neither option changes owner answers.
 
 ## Repeated dish names
 

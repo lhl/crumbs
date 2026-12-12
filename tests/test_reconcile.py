@@ -101,6 +101,57 @@ class QueueTests(unittest.TestCase):
 
 
 class CalibrateTests(unittest.TestCase):
+    def test_validation_keeps_each_listing_in_one_fold(self):
+        # A repeated listing can have both confirmations and rejections.
+        places = [7, 8, 6, 7, 4, 5, 6, 1, 8, 9, 11, 11]
+        labels = [1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1]
+        fold, count = calibrate._folds(places, labels)
+        self.assertEqual(count, 5)
+        self.assertEqual(set(fold), set(range(count)))
+        for group in range(count):
+            training = {p for p, f in zip(places, fold) if f != group}
+            held = {p for p, f in zip(places, fold) if f == group}
+            self.assertTrue(training.isdisjoint(held))
+            self.assertEqual({label for label, f in zip(labels, fold) if f != group}, {0, 1})
+        reverse, _ = calibrate._folds(places[::-1], labels[::-1])
+        self.assertEqual(fold.tolist(), reverse[::-1].tolist())
+
+    def test_compare_held_out_answers_without_applying_weights(self):
+        c = _store()
+        self.addCleanup(c.close)
+        for pid in range(1, 11):
+            _place(c, pid, f"Example {pid}")
+        for vid in range(1, 31):
+            _visit(c, vid, 1)
+            pid = (vid - 1) % 10 + 1
+            confirmed = vid % 2
+            _cand(c, vid, pid, 15 if confirmed else 280)
+            c.execute("""INSERT INTO visit_resolutions(visit_id,top_place_id,status,tier,reasons_json,created_by)
+                         VALUES (?,?,?,'strong','{}','user')""", (vid, pid, "confirmed" if confirmed else "rejected"))
+        c.commit()
+        before = c.total_changes
+        report = calibrate.fit(c)
+        self.assertEqual(c.total_changes, before)
+        self.assertEqual(reconcile.active_weights(c)[1], "hand")
+        comparison = report["held_out"]
+        self.assertEqual(comparison["status"], "compared")
+        self.assertEqual((comparison["answers"], comparison["listings"], comparison["folds"]), (30, 10, 5))
+        self.assertEqual(comparison["hand"]["accuracy"], 0.5)
+        self.assertEqual(comparison["fitted"]["accuracy"], 1.0)
+        for key in ("log_loss", "brier"):
+            self.assertLess(comparison["fitted"][key], comparison["hand"][key])
+        self.assertNotIn("Example", json.dumps(report))
+        calibrate.apply(c, report)
+        saved = json.loads(c.execute("SELECT metrics_json FROM reconcile_weights WHERE active=1").fetchone()[0])
+        self.assertEqual(saved["held_out"], comparison)
+        # One listing accounts for every rejection. It cannot be held out
+        # while retaining both classes in training. Keep the fit available.
+        c.execute("UPDATE visit_resolutions SET status='confirmed' WHERE top_place_id!=2")
+        report = calibrate.fit(c)
+        self.assertEqual(report["status"], "fitted")
+        self.assertEqual(report["held_out"]["status"], "insufficient")
+        self.assertNotIn("fitted", report["held_out"])
+
     def test_only_candidate_judgments_are_labels(self):
         for action, name, labels in (
             ("confirm", None, [1]), ("reject", None, [0]), ("skip", None, []),

@@ -68,6 +68,7 @@ Use `crumbs import-file SOURCE PATH` to check an export before saving it. The co
 | --- | --- | --- |
 | `foursquare` | Current check-in JSON | UTC |
 | `foursquare-history` | [Older check-in JSON](foursquare.md) that should preserve newer versions | UTC |
+| `swarm` | One [personal download part](foursquare.md#compare-a-personal-swarm-download) such as `checkins1.json` | UTC |
 | `wanderings` | GeoJSON point export | UTC |
 | `google-timeline` | [Timeline JSON](#google-timeline-visits) | Start date of the visit estimate |
 | `tripit` | TripIt calendar (.ics) | Calendar start date |

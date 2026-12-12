@@ -12,7 +12,7 @@ from typing import Literal, get_args
 from .. import runs
 
 
-Format = Literal["foursquare", "foursquare-history", "wanderings", "google-timeline", "calendar", "tripit", "flighty"]
+Format = Literal["foursquare", "foursquare-history", "swarm", "wanderings", "google-timeline", "calendar", "tripit", "flighty"]
 FORMATS = get_args(Format)
 _TABLES = {
     "foursquare": ("checkin_observations", "checked_utc", "UTC"),
@@ -33,6 +33,12 @@ def _read(conn, source: Format, data):
 
     if source in ("foursquare", "foursquare-history"):
         return foursquare.import_bytes(conn, data, historical=source == "foursquare-history")
+    if source == "swarm":
+        from .. import swarm
+
+        if data.startswith(b"PK"):
+            raise ValueError("Use one uncompressed check-in JSON part or import the ZIP locally with import-swarm")
+        return swarm.import_download(conn, data)
     if source == "wanderings":
         stats = locations.import_bytes(conn, data)
         return {"points": stats["points_in_file"], "new": stats["new_points"]}
@@ -51,7 +57,7 @@ def import_file(conn, source: Format, data: bytes, confirm: str | None = None):
         raise ValueError("Choose a supported source and a nonempty file.")
     if conn.in_transaction:
         raise ValueError("Finish the current transaction first.")
-    kind = "foursquare" if source == "foursquare-history" else source
+    kind = "foursquare" if source in ("foursquare-history", "swarm") else source
     table, clock, basis = _TABLES[kind]
     digest = sha256(data).hexdigest()
     with conn:

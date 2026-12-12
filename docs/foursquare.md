@@ -55,6 +55,8 @@ crumbs imports foursquare
 
 Only previously missing IDs enter the current timeline. For an existing ID, the first copy from a personal download is a separate historical observation, even when its venue matches the API. This retains evidence from both sources. Repeated copies of the same normalized record add nothing. The import never advances the sync cursor or changes a newer observation. A subsequent live change can update a current check-in.
 
+You can [preview one JSON part](pipeline.md#preview-a-structured-file) with `crumbs import-file swarm data/exports/checkins1.json` or **Status → Sources → Import a file → Swarm · personal JSON**. Confirm only after reviewing new and historical counts. Browser preview sends the full selected part, which can contain private comments, to the displayed Crumbs API. Keep the full account ZIP on your machine and use the local commands above to process it.
+
 The report counts `new` IDs, `historical` observations and `positions` retained from this import. Crumbs stores the exact UTC timestamp and any usable check-in position and accuracy privately. Calendar uses the whole UTC second and reported offset. A check-in position does not populate the venue coordinates, affect venue matching or enter the GPS track. Shouts, URLs, and other account material are discarded.
 
 Check the **Swarm personal download** entry in [import history](pipeline.md#inspect-import-batches). [Withdrawing that batch](pipeline.md#remove-an-import) also removes its associated precise timestamps and positions. If another batch is withdrawn, a historical copy stays historical. A new explicit import can restore a missing current ID.

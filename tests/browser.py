@@ -27,6 +27,7 @@ from test_flight_links import airport_stops
 from test_flighty import flight, write_csv
 from test_foursquare import checkin
 from test_google_timeline import example as timeline_export
+from test_swarm import item as swarm_item, package as swarm_zip, part as swarm_part
 from test_history import add_trip
 from test_lodging import add_night
 from test_msgvault import booking, html, send, vault
@@ -852,6 +853,24 @@ def main(root):
             preview.click()
             expect(uploads).to_contain_text("Nothing new to save")
             expect(save_import).to_be_hidden()
+            choice.select_option("swarm")
+            snapshot = swarm_part(swarm_item(77), swarm_item(78))
+            previous = len([u for u in route_requests if "imports/file" in u])
+            chooser.set_input_files({**example, "buffer": swarm_zip({"checkins1.json": snapshot})})
+            preview.click()
+            expect(uploads).to_contain_text("Choose an uncompressed file")
+            expect(preview).to_be_disabled()
+            assert len([u for u in route_requests if "imports/file" in u]) == previous
+            chooser.set_input_files({**example, "name": "checkins1.json", "buffer": snapshot})
+            preview.click()
+            expect(uploads).to_contain_text("1 new · 1 archived · current details kept · 2 positions")
+            expect(uploads).not_to_contain_text("Synthetic Tea")
+            assert uploads.evaluate("node => node.scrollWidth <= node.clientWidth")
+            save_import.click()
+            expect(uploads).to_contain_text("Swarm · personal JSON · Saved 2 observations")
+            with closing(db.connect(route_db)) as check:
+                assert check.execute("SELECT count(*) FROM swarm_details").fetchone()[0] == 2
+                assert check.execute("SELECT venue_name FROM checkins WHERE external_id='77'").fetchone()[0] == "omit"
             choice.select_option("google-timeline")
             chooser.set_input_files({**example, "buffer": timeline_export()})
             preview.click()

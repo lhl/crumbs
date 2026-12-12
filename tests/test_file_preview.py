@@ -14,6 +14,7 @@ from test_flighty import flight, write_csv
 from test_foursquare import checkin
 from test_google_timeline import example as google_export
 from test_itinerary import calendar, event
+from test_swarm import item, package, part
 
 
 def example_files(root):
@@ -26,7 +27,8 @@ def example_files(root):
             "flighty": path.read_bytes(),
             "wanderings": json.dumps({"type": "FeatureCollection", "features": [point, point]}).encode(),
             "foursquare": json.dumps([checkin(1, "omit current")]).encode(),
-            "foursquare-history": json.dumps([checkin(1, "omit earlier")]).encode()}
+            "foursquare-history": json.dumps([checkin(1, "omit earlier")]).encode(),
+            "swarm": part(item(2))}
 
 
 class FilePreviewTests(TestCase):
@@ -55,7 +57,7 @@ class FilePreviewTests(TestCase):
                 self.assertEqual(preview["writes"], 1)
                 self.assertEqual(preview["first_day"], preview["last_day"])
                 self.assertEqual(preview["undated"], 0)
-                day = "2025-01-01" if source.startswith("foursquare") or source == "wanderings" else "2025-06-01"
+                day = "2025-01-01" if source.startswith("foursquare") or source in ("wanderings", "swarm") else "2025-06-01"
                 self.assertEqual(preview["first_day"], day)
                 code = preview.pop("confirm")
                 saved = files.import_file(self.c, source, data, code)
@@ -66,6 +68,19 @@ class FilePreviewTests(TestCase):
                     files.import_file(self.c, source, data, code)
         self.assertEqual(self.c.execute("SELECT venue_name FROM checkins").fetchone()[0], "omit current")
         self.assertEqual(self.c.execute("SELECT sum(historical) FROM checkin_observations").fetchone()[0], 1)
+
+    def test_swarm_preview_tracks_live_source_and_refuses_account_zip(self):
+        raw = part(item(1))
+        with self.assertRaises(ValueError):
+            files.import_file(self.c, "swarm", package({"checkins1.json": raw}))
+        before = files.import_file(self.c, "swarm", raw)
+        self.assertEqual(before["stats"]["new"], 1)
+        foursquare.import_bytes(self.c, self.data["foursquare"])
+        with self.assertRaises(files.StalePreview):
+            files.import_file(self.c, "swarm", raw, before["confirm"])
+        after = files.import_file(self.c, "swarm", raw)
+        self.assertEqual((after["stats"]["new"], after["stats"]["historical"]), (0, 1))
+        self.assertIsNone(self.c.execute("SELECT 1 FROM swarm_details").fetchone())
 
     def test_reject_changed_bytes_reader_other_store_and_intervening_sync(self):
         data = self.data["foursquare"]

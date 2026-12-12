@@ -1,6 +1,7 @@
 import { API, apiFetch } from './api.js';
 
 const formats = {
+  swarm: ['Swarm · personal JSON', '.json', 'Choose one part such as checkins1.json. Save check-in positions and preserve current listings. For the entire ZIP, run crumbs import-swarm locally.'],
   'foursquare-history': ['Foursquare · older JSON', '.json', 'Keep current check-ins. Add missing ones and older versions.'],
   foursquare: ['Foursquare · current JSON', '.json', 'New versions can replace current details. For an older export, use older JSON.'],
   wanderings: ['Wanderings · GeoJSON', '.geojson,.json', 'Save recorded times, locations and accuracy.'],
@@ -14,6 +15,7 @@ const labels = {
   revised: 'revised', older: 'older versions ignored', skipped_recurring: 'recurring entries skipped',
   events: 'events', date_only: 'date only', flights: 'flights', cancelled: 'canceled', points: 'points',
   non_visits: 'non-visit segments skipped', without_coordinates: 'without coordinates',
+  positions: 'positions', distinct: 'unique IDs',
 };
 const limit = 16 * 1024 * 1024;
 const count = r => `${r.writes.toLocaleString()} observation${r.writes === 1 ? '' : 's'}`;
@@ -25,7 +27,8 @@ function describe(box, result) {
   const stats = document.createElement('p');
   stats.textContent = Object.entries(result.stats).filter(([key, n]) => labels[key] && n)
     .map(([key, n]) => {
-      const unit = n === 1 ? labels[key].replace(/entries/, 'entry').replace(/(segment|version|event|flight|point)s\b/, '$1') : labels[key];
+      if (key === 'historical' && result.source === 'swarm') return `${n.toLocaleString()} archived · current details kept`;
+      const unit = n === 1 ? labels[key].replace(/entries/, 'entry').replace(/(segment|version|event|flight|point|position|ID)s\b/, '$1') : labels[key];
       return `${n.toLocaleString()} ${unit}`;
     }).join(' · ');
   const span = document.createElement('small');
@@ -73,11 +76,13 @@ export function fileImport(data, reload, saved, reviewPending) {
     if (clear) input.value = '';
     const file = input.files[0];
     preview.hidden = false;
-    preview.disabled = !file || !file.size || file.size > limit;
+    const zip = file && /\.zip$/i.test(file.name);
+    preview.disabled = !file || !file.size || file.size > limit || !!zip;
     save.hidden = true;
     cancel.hidden = !file;
     summary.replaceChildren();
-    message.textContent = file && preview.disabled ? 'Choose a nonempty file up to 16 MiB.' : '';
+    message.textContent = zip ? 'Choose an uncompressed file. Use crumbs import-swarm locally for a Swarm ZIP.'
+      : file && preview.disabled ? 'Choose a nonempty file up to 16 MiB.' : '';
     message.classList.toggle('archive-warning', !!message.textContent);
   }
   select.onchange = () => {
@@ -103,6 +108,17 @@ export function fileImport(data, reload, saved, reviewPending) {
     const headers = { 'Content-Type': 'application/octet-stream' };
     if (code) headers['X-Crumbs-Confirm'] = code;
     try {
+      // A Swarm ZIP can include private account files and photos. Keep it
+      // off the configured server even if somebody renamed it to .json.
+      const prefix = await file.slice(0, 2).text();
+      if (file !== input.files[0] || !details.isConnected) return;
+      if (prefix === 'PK') {
+        reset();
+        preview.disabled = true;
+        message.textContent = 'Choose an uncompressed file. Use crumbs import-swarm locally for a Swarm ZIP.';
+        message.classList.add('archive-warning');
+        return;
+      }
       const response = await apiFetch('/v1/imports/file?source=' + encodeURIComponent(source), {
         method: 'POST', headers, body: file, redirect: 'error',
       });

@@ -47,6 +47,16 @@ class SourceTests(TestCase):
         report = self.invoke("sources")
         self.assertNotIn("omit", report)
         rows = {s["key"]: s for s in json.loads(report)}
+        ledger = self.invoke("imports")
+        self.assertNotIn("omit", ledger)
+        batches = {b["source"]: b for b in json.loads(ledger)}
+        self.assertEqual(len(json.loads(ledger)), len(cases))
+        self.assertEqual(set(batches), set(cases))
+        for b in batches.values():
+            self.assertEqual((sum(b["retained"].values()), b["events"], b["undated"]), (1, 1, 0))
+            self.assertEqual(b["first_day"], b["last_day"])
+            self.assertTrue(b["started_utc"])
+        self.assertEqual(json.loads(self.invoke("imports", "tripit")), [batches["tripit"]])
         self.assertEqual(set(rows), {s.key for s in sources.SOURCES})
         for key, (cmd, _) in cases.items():
             self.assertEqual(rows[key]["records"], 1)
@@ -69,6 +79,10 @@ class SourceTests(TestCase):
         report = self.invoke("sources")
         self.assertNotIn("omit", report)
         self.assertEqual(next(s["records"] for s in json.loads(report) if s["key"] == "photos"), 1)
+        batch, = json.loads(self.invoke("imports", "photos"))
+        self.assertEqual(batch["retained"], {"photos": 1})
+        self.assertEqual((batch["events"], batch["undated"]), (1, 1))
+        self.assertIsNone(batch["first_day"])
 
     @skipUnless(find_spec("osmium"), "install .[places]")
     def test_places_and_error_redaction(self):
@@ -76,6 +90,8 @@ class SourceTests(TestCase):
         path.write_text("""<osm version="0.6"><node id="1" lat="35" lon="135">
             <tag k="name" v="Fictional"/><tag k="tourism" v="hotel"/></node></osm>""")
         self.invoke("import-places", path)
+        batch, = json.loads(self.invoke("imports", "places"))
+        self.assertEqual((batch["retained"], batch["events"]), ({"place_credits": 1}, 0))
         self.assertEqual(next(s["records"] for s in json.loads(self.invoke("sources")) if s["key"] == "places"), 1)
         for cmd in ("import-places", "import-foursquare", "import-locations", "import-tripit", "import-flighty"):
             err = StringIO()

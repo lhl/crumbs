@@ -51,6 +51,31 @@ class SyncTests(TestCase):
         self.token.assert_not_called()
         self.fetch.assert_not_called()
 
+    def test_import_ledger_filters_and_paginates_without_source_details(self):
+        path = "/v1/imports"
+        self.request(role="agent", path=path, status=403)
+        self.request(role="wrong", path=path, status=401)
+        for invalid in ("source=omit", "before=0", "before=9223372036854775808"):
+            self.request(path=path + "?" + invalid, status=400)
+        self.fetch.return_value = ([checkin("omit-checkin", "omit-venue")], 1)
+        self.request({"scope": "checkins"})
+        self.fetch.return_value = ([checkin("omit-checkin", "omit-new")], 1)
+        self.request({"scope": "checkins"})
+        with closing(db.connect(self.store)) as c, c:
+            c.executemany("INSERT INTO source_imports(kind,scope,source_ref) VALUES (?,'omit','omit')",
+                          [("photos",)] * 18 + [("omit-unknown",)])
+        first = self.request(path=path)
+        self.assertEqual(len(first["items"]), 20)
+        self.assertEqual(first["items"][0]["source"], "other")
+        self.assertEqual(first["items"][-1]["events"], 1)
+        self.assertEqual(first["next_before"], 2)
+        last = self.request(path=path + "?before=2")
+        self.assertIsNone(last["next_before"])
+        older, = last["items"]
+        self.assertEqual((older["retained"], older["events"]), ({"checkin_versions": 1}, 0))
+        batches = self.request(path=path + "?source=foursquare")["items"]
+        self.assertEqual(batches, [first["items"][-1], older])
+
     def test_progress_duplicate_failure_retry_and_replay(self):
         body = {"scope": "checkins"}
         entered = threading.Event()

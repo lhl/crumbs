@@ -95,6 +95,8 @@ SOURCES = (
 
 def register(sub):
     sub.add_parser("sources", help="show source counts, latest imports and available readers offline")
+    batches = sub.add_parser("imports", help="list retained evidence and event dates by import batch")
+    batches.add_argument("source", nargs="?", choices=[s.key for s in SOURCES])
     for source in SOURCES:
         for cmd in source.commands:
             parser = sub.add_parser(cmd.name, help=("ONLINE: " if cmd.online else "") + cmd.help)

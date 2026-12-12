@@ -158,6 +158,12 @@ def main(argv=None) -> int:
 
         print(json.dumps(sources.inventory(conn), indent=2))
         return 0
+    if args.cmd == "imports":
+        import json
+        from .sources import ledger
+
+        print(json.dumps(ledger.read(conn, args.source, limit=None)["items"], indent=2))
+        return 0
     if hasattr(args, "reader"):
         try:
             stats = args.reader.run(conn, args)

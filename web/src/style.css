@@ -307,6 +307,10 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #archive .archive-update { margin: 0 0 12px; padding: 6px 14px; background: #f1f7f4; border-radius: 10px; }
 #archive .archive-update button { color: white; background: #14523f; border-color: #14523f; }
 #archive .archive-update button:disabled { opacity: .65; }
+#archive .archive-imports { padding: 12px 14px; margin-bottom: 12px; background: #f1f7f4; border-radius: 10px; }
+.archive-imports summary { cursor: pointer; font-weight: 600; color: #14523f; }
+.archive-imports article { border-top: 1px solid #d4e4db; font-size: 14px; padding-top: 10px; margin-top: 10px; }
+.archive-imports b { display: block; margin-bottom: 3px; }
 #archive code { display: block; margin-top: 4px; }
 #archive p.archive-warning { padding: 10px; border-radius: 8px; background: #fff4e7; }
 @media (max-width: 450px) {

@@ -671,6 +671,12 @@ def m37_burst_revisions(conn):
     _track_revisions(conn, "labels", "embeddings")
 
 
+def m38_import_indexes(conn):
+    for table in ("media_items", "media_locations", "location_records", "checkin_observations",
+                  "itinerary_observations", "flight_observations", "place_sources", "region_scans"):
+        conn.execute(f"CREATE INDEX {table}_by_import ON {table}(import_id)")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -708,6 +714,7 @@ MIGRATIONS = [
     (35, "photo description revisions for owner search", m35_description_revision),
     (36, "time-based moments within visits", m36_moments),
     (37, "refresh similar shot groups after labeling or embedding", m37_burst_revisions),
+    (38, "evidence by source import", m38_import_indexes),
 ]
 
 

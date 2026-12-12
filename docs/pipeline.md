@@ -2,6 +2,7 @@
 
 ```sh
 crumbs sources
+crumbs imports foursquare
 crumbs status
 crumbs run ~/Pictures/export
 crumbs run
@@ -27,6 +28,16 @@ The `moments` stage stores ordered membership within each stop. The [moment boun
 The `segments` stage uses grouped stops, trips, home periods and overnight GPS dwells to build [trip legs](history.md#trip-legs). Owner stay answers update the confirmation counts when you read a trip. They do not change the movement observations.
 
 Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its size, metadata markers and ability to decode. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Importing the same original again can repair a missing, truncated or undecodable analysis image without creating another photo record.
+
+## Inspect import batches
+
+Open **Status → Sources → Inspect import batches**. Choose a source or browse all batches, newest ID first. The same offline list is available as `crumbs imports` or `crumbs imports foursquare`. Use the source keys from `crumbs sources`.
+
+- **Retained** counts rows attributed to this batch, including earlier versions of edited check-ins and plans. Place credits record which directory import supplied a listing. SAM boxes count stored detections before the current view chooses among competing scans.
+- **Current events** and their first and last dates use [Calendar’s source dates](history.md#source-dates). A newer version can supersede an earlier event. Canceled travel records, map credits, detections and alternate paths have no current calendar event. An undated photo still counts.
+- **No rows retained** can mean an empty import, a replay, or an interrupted attempt. The start time is in UTC. Check `crumbs runs` for recorded stage failures. Imported paths, free-form scope notes, digests and external IDs stay out of the report.
+
+The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` and pass `next_before` as `before` for older batches. The terminal command returns all matching batches.
 
 ## Rebuild from Status
 

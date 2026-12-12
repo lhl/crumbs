@@ -104,6 +104,69 @@ function updateControls(kind, data, reload) {
   return box;
 }
 
+function importHistory(sources) {
+  const units = {
+    photos: 'photos', alternate_paths: 'alternate paths', gps_points: 'GPS points',
+    checkin_versions: 'check-in versions', plan_versions: 'plan versions', flight_versions: 'flight versions',
+    place_credits: 'place credits', scans: 'SAM scans', boxes: 'region boxes',
+  };
+  const count = (n, label) => `${amount(n)} ${n === 1 ? label.replace(/boxes$/, 'box').replace(/s$/, '') : label}`;
+  const details = element('details', '', 'archive-imports');
+  const filter = document.createElement('select');
+  filter.setAttribute('aria-label', 'Import source');
+  filter.add(new Option('All sources', ''));
+  for (const source of sources) filter.add(new Option(source.title, source.key));
+  const items = document.createElement('div');
+  const note = element('p', '');
+  note.setAttribute('role', 'status');
+  const more = element('button', 'Older imports');
+  more.hidden = true;
+  details.append(element('summary', 'Inspect import batches'),
+    element('p', 'Each batch shows what it retained and the dates of its current events. Duplicate records may belong to an earlier batch. The start time does not guarantee completion.'),
+    filter, items, note, more);
+  let request = 0, cursor = null;
+  async function load(before = null) {
+    const current = ++request;
+    const params = new URLSearchParams();
+    if (filter.value) params.set('source', filter.value);
+    if (before != null) params.set('before', before);
+    else items.replaceChildren();
+    note.textContent = 'Reading import batches…';
+    more.hidden = true;
+    try {
+      const response = await apiFetch('/v1/imports?' + params);
+      if (!response.ok) throw new Error();
+      const page = await response.json();
+      if (current !== request || !details.isConnected) return;
+      for (const batch of page.items) {
+        const row = element('article', '');
+        row.append(element('b', `#${batch.id} · ${batch.title}`));
+        if (batch.started_utc) row.append(element('small', `Started ${batch.started_utc} UTC`));
+        const counts = Object.entries(batch.retained).map(([key, n]) => count(n, units[key] || key));
+        row.append(element('small', counts.join(' · ') || 'No rows retained'));
+        if (batch.events) {
+          const span = [batch.first_day, batch.last_day !== batch.first_day && batch.last_day].filter(Boolean);
+          const dates = span.join(' to ');
+          row.append(element('small', [count(batch.events, 'current events'), dates,
+            batch.undated && `${amount(batch.undated)} undated`].filter(Boolean).join(' · ')));
+        }
+        items.append(row);
+      }
+      cursor = page.next_before;
+      note.textContent = items.childElementCount ? '' : 'No import batches for this source.';
+      more.hidden = cursor == null;
+    } catch {
+      if (current !== request) return;
+      note.textContent = 'Could not read import history. Close and reopen this section to retry.';
+      more.hidden = before == null;
+    }
+  }
+  details.ontoggle = () => { if (details.open) load(); };
+  filter.onchange = () => load();
+  more.onclick = () => load(cursor);
+  return details;
+}
+
 function report(body, data, reload) {
   const { counts, pending, stale, unfinished_runs: issues, foursquare, remote_roles: remote } = data;
   const summary = element('div', '', 'archive-overview');
@@ -140,7 +203,7 @@ function report(body, data, reload) {
     body.append(element('p', `Using stored results from ${data.selected_evidence.join(' and ')}.`));
   }
   body.append(element('p', 'Remote models receive inputs off this server. A local address can also forward requests through a proxy. This report reads configuration and stored data only.'));
-  body.append(element('h2', 'Sources'));
+  body.append(element('h2', 'Sources'), importHistory(data.sources));
   for (const source of data.sources) {
     const detail = [source.evidence, source.latest_import && `Import recorded ${source.latest_import} UTC`].filter(Boolean).join(' · ');
     body.append(metric(source.title, amount(source.records), detail));

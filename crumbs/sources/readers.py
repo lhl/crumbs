@@ -14,6 +14,12 @@ def relink(conn, args):
     return scan(conn, args.path)
 
 
+def videos(conn, args):
+    from ..videos import import_videos
+
+    return import_videos(conn, args.path)
+
+
 def sam(conn, args):
     from .. import regions
 

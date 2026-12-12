@@ -11,6 +11,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -121,6 +122,18 @@ def _plans(root):
         "2025-03-01,ZZ,123,HND,ITM,false,2025-03-01T08:00,2025-03-01T09:05\n")
 
 
+def _video(path):
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=240x160:r=4:d=4",
+        "-c:v", "mpeg4", "-g", "4", "-threads", "1", "-movflags", "use_metadata_tags",
+        "-metadata", "creation_time=2025-03-01T04:30:00Z",
+        "-metadata", "com.apple.quicktime.creationdate=2025-03-01T13:30:00+0900",
+        "-metadata", "com.apple.quicktime.location.ISO6709=+35.0000+135.0000/",
+        "-metadata", "com.apple.quicktime.content.identifier=11111111-1111-1111-1111-111111111111",
+        "-metadata", "title=Fictional video", str(path),
+    ], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="a new directory for synthetic inputs and the store")
@@ -152,6 +165,10 @@ def main():
     ]:
         if cli.main([*command.split(), str(root / name)]):
             raise SystemExit(f"Could not complete {command}")
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        _video(root / "pattern.mov")
+        if cli.main(["import-videos", str(root / "pattern.mov")]):
+            raise SystemExit("Could not import generated clip")
     return cli.main(["run", "--no-inference"])
 
 

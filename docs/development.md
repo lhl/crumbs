@@ -25,6 +25,8 @@ After a public route or model change, run `python scripts/export_openapi.py` and
 
 Run the following from the checkout with the `places` extra, ExifTool, ImageMagick and the DejaVu Sans font installed. Use a **new directory**. The generator refuses an existing directory, clears inherited Crumbs model and database settings for its process, and makes no network calls.
 
+When `ffmpeg` and `ffprobe` are installed, the generator also creates and imports a four-second test pattern as a [video](pipeline.md#import-video-keyframes). It contributes four local keyframes and no additional photo stops.
+
 ```sh
 .venv/bin/python scripts/make_fixture.py data/example
 env -u CRUMBS_DB CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs lodging

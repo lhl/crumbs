@@ -6,6 +6,7 @@ from . import directory_removal, ledger
 from .. import group, pipeline, runs
 
 OWNERS = {
+    "videos": {"videos"},
     "foursquare": {"checkin_versions"},
     "flighty": {"flight_versions"},
     "tripit": {"plan_versions"},
@@ -138,6 +139,8 @@ def _plan(conn, batch_id):
         _track(conn, batch, kind, effects, blockers)
     elif kind == "photos":
         _photos(conn, batch, effects, blockers)
+    elif kind == "videos":
+        effects["keyframes"] = _count(conn, "video_frames JOIN videos v ON video_id=v.id WHERE v.import_id=?", batch_id)
     elif kind in ("osm-extract", "overture"):
         directory_removal.preview(conn, kind, batch, effects, blockers)
     elif kind in ("tripit", "calendar", "flighty", "sam"):
@@ -169,6 +172,8 @@ def _delete(conn, kind, plan):
             conn.execute("DELETE FROM sync_state WHERE provider='foursquare'")
     if kind == "sam":
         conn.execute("DELETE FROM regions WHERE scan_id IN (SELECT id FROM region_scans WHERE import_id=?)", args)
+    if kind == "videos":
+        conn.execute("DELETE FROM video_frames WHERE video_id IN (SELECT id FROM videos WHERE import_id=?)", args)
     if kind == "photos" and plan["batch"]["retained"].get("photos"):
         # Release stop membership and derived questions before removing the
         # media. The regroup below runs under this same transaction.

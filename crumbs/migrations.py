@@ -556,7 +556,7 @@ def m29_trip_segments(conn):
     _track_revisions(conn, "trip_segments", "segment_visits", "segment_nights")
 
 
-def m30_source_events(conn):
+def m30_source_events(conn, extra_sources=""):
     """Current source records, one per observation. Keep private payloads in their own tables."""
     conn.execute("""CREATE VIEW source_events(
         source,record_id,import_id,kind,day,local_time,utc,precision,time_source,zone_source,role
@@ -581,7 +581,7 @@ def m30_source_events(conn):
           FROM itinerary_events
         UNION ALL
         SELECT 'flighty',id,import_id,'flight',departure_day,NULL,NULL,'day','departure-day',NULL,'flight-record'
-          FROM flights WHERE cancelled IS NOT 1""")
+          FROM flights WHERE cancelled IS NOT 1""" + extra_sources)
 
 
 def m31_original_locations(conn):
@@ -849,6 +849,33 @@ def m47_trip_boundaries(conn):
     _track_revisions(conn, "trip_basis", "trip_edits")
 
 
+def m48_video_frames(conn):
+    """One source event per clip, regardless of the number of sampled frames."""
+    _script(conn, """
+    CREATE TABLE videos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, content_hash TEXT NOT NULL UNIQUE,
+        source_path TEXT NOT NULL, import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        width INTEGER NOT NULL, height INTEGER NOT NULL, duration_ms INTEGER,
+        captured_local TEXT, captured_utc TEXT, offset_min INTEGER, precision TEXT,
+        time_source TEXT NOT NULL, container_created TEXT,
+        gps_lat REAL, gps_lon REAL, asset_key TEXT,
+        provenance TEXT NOT NULL DEFAULT 'observed'
+    );
+    CREATE TABLE video_frames (
+        video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+        at_ms INTEGER NOT NULL CHECK(at_ms>=0), jpeg BLOB NOT NULL, digest TEXT NOT NULL,
+        created_by TEXT NOT NULL, PRIMARY KEY(video_id,at_ms)
+    );
+    DROP VIEW source_events
+    """)
+    m30_source_events(conn, """
+        UNION ALL
+        SELECT 'videos',id,import_id,'video',substr(captured_local,1,10),
+               CASE WHEN precision='second' THEN captured_local END,captured_utc,precision,time_source,
+               CASE WHEN offset_min IS NOT NULL THEN 'recorded-offset' END,'observation' FROM videos""")
+    _track_revisions(conn, "videos", "video_frames")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -896,6 +923,7 @@ MIGRATIONS = [
     (45, "owner decisions on private home periods", m45_home_reviews),
     (46, "versioned document readings for selected photos", m46_photo_documents),
     (47, "photo-anchored trip boundaries", m47_trip_boundaries),
+    (48, "local video records and keyframes", m48_video_frames),
 ]
 
 

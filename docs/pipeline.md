@@ -38,6 +38,16 @@ Photo imports recognize JPEG, PNG, HEIC, WebP and DNG, including uppercase exten
 
 Photo imports keep observations in small batches. Conversion writes a stripped JPEG to a temporary file and publishes it after checking its size, metadata markers and ability to decode. A failed conversion keeps the source record and makes the import exit unsuccessfully. Fix the file or image tools and rescan the same directory. Importing the same original again can repair a missing, truncated or undecodable analysis image without creating another photo record.
 
+## Import video keyframes
+
+`crumbs import-videos exports/clips` accepts a directory or a single MOV, MP4 or M4V. Install [FFmpeg and ffprobe](https://ffmpeg.org/ffmpeg.html) and ExifTool first. Use local files you trust. The reader skips symlinks, takes no URLs and makes no model requests. An ordinary photo scan never imports clips.
+
+- Each distinct file contributes one video record. The first video stream supplies up to four keyframes spaced by at least a quarter of its duration when known. Sparse keyframes can yield fewer pictures. Offsets are presentation times in milliseconds. Keyframes can miss important moments.
+- The local database stores the private source path, content hash, available capture metadata and stripped JPEGs up to 1024 pixels on the long edge. Video and audio streams, titles and comments are excluded. Saved frames can contain visible personal information.
+- A dedicated capture date takes precedence. Crumbs converts it to UTC only with a recorded offset. A filename time or day folder can provide a fallback. A generic [QuickTime creation header](https://github.com/exiftool/exiftool/blob/master/html/TagNames/QuickTime.html) alone never assigns a camera date.
+- `crumbs events 2025-03-01` includes videos on their source day. Undated clips remain in the inventory. Frames never enter automatic classification, grouping, ranking or Ask. `crumbs imports videos` lists batches. Withdrawal also removes their stored frame rows. Original files stay untouched.
+- A failure leaves no partial clip record. Other readable clips in that directory can still be saved. The command returns a nonzero exit status for failures. Fix the files or missing codecs and rescan. Already imported videos are skipped.
+
 ## Inspect import batches
 
 Open **Status → Sources → Inspect import batches**. Choose a source or browse all batches, newest ID first. The same offline list is available as `crumbs imports` or `crumbs imports foursquare`. Use the source keys from `crumbs sources`.
@@ -50,7 +60,7 @@ The owner-only `GET /v1/imports` returns up to 20 batches. Filter by `source` an
 
 ## Remove an import
 
-Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, saved SAM scans, photo imports, relocated paths, Wanderings, device locations and offline place files.
+Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, saved SAM scans, video and photo imports, relocated paths, Wanderings, device locations and offline place files.
 
 **Applying a preview removes data from the selected database.** Check your private backup and review the preview before applying it. Run `crumbs remove-import ID --confirm CODE` with the printed confirmation code. It is specific to this store, batch and revision. If evidence changes, preview again. There is no web removal route.
 

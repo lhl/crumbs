@@ -27,7 +27,8 @@ class FixtureTests(TestCase):
         with closing(db.connect(store)) as c:
             db.init_schema(c)
             counts = {src["key"]: src["records"] for src in sources.inventory(c)}
-            self.assertEqual(counts, {"photos": 4, "sam": 3, "wanderings": 32, "device": 0, "places": 3,
+            video_count = int(bool(shutil.which("ffmpeg") and shutil.which("ffprobe")))
+            self.assertEqual(counts, {"photos": 4, "videos": video_count, "sam": 3, "wanderings": 32, "device": 0, "places": 3,
                                       "foursquare": 3, "tripit": 2, "flighty": 1, "calendar": 1})
             self.assertEqual(pipeline.run(c, inference=False), {})
             self.assertEqual(pipeline.status(c)["pending"]["classify"], 4)

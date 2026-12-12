@@ -66,6 +66,9 @@ SOURCES = (
         Reader("import-photos", "import a photo tree", readers.photos, _photos),
         Reader("relink-photos", "find moved originals by content without adding new photos", readers.relink),
     )),
+    Source("videos", "Videos", "Local clips with saved keyframes", "videos", ("videos",), (
+        Reader("import-videos", "read local MOV or MP4 files and save a few private keyframes", readers.videos),
+    )),
     Source("sam", "SAM 3.1", "Usable inferred regions, one per photo and prompt", "current_regions", ("sam",), (
         Reader("import-sam", "read a saved SAM 3.1 results.jsonl and masks directory", readers.sam),
     )),

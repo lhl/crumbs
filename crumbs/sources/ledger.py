@@ -9,6 +9,7 @@ BY_KIND = {kind: source for source in SOURCES for kind in source.kinds}
 # Each relation keeps the ID of the batch that first persisted the row.
 RELATIONS = {
     "photos": "media_items",
+    "videos": "videos",
     "alternate_paths": "media_locations",
     "gps_points": "location_records",
     "checkin_versions": "checkin_observations",

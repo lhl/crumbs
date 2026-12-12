@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import date
 
-from . import itinerary
+from . import itinerary, videos
 
 
 def calendar(conn):
@@ -18,7 +18,7 @@ def calendar(conn):
             if not day:
                 undated[source] += count
                 continue
-            group = {"photo": "photos", "gps_point": "gps", "checkin": "checkins"}.get(kind, "travel")
+            group = {"photo": "photos", "gps_point": "gps", "checkin": "checkins", "video": "videos"}.get(kind, "travel")
             item = days.setdefault(day, {"key": day})
             item[group] = item.get(group, 0) + count
         for day, count in conn.execute("""SELECT coalesce(local_date,substr(started_at,1,10)),count(*)
@@ -44,7 +44,7 @@ def on_day(conn, day):
 
 
 def _on_day(conn, day):
-    photos, checkins, travel = [], [], set()
+    photos, clips, checkins, travel = [], [], [], set()
     tracks = {}
     for row in conn.execute("""
         SELECT e.*,c.offset_min,c.venue_name,c.category,v.id AS visit_id,
@@ -60,6 +60,8 @@ def _on_day(conn, day):
                            "captured_local": row["local_time"] or day, "utc": row["utc"],
                            "precision": row["precision"], "time_source": row["time_source"],
                            "tz_source": row["zone_source"]})
+        elif kind == "video":
+            clips.append(row["record_id"])
         elif kind == "checkin":
             checkins.append({"id": row["record_id"], "provider": row["source"],
                              "name": row["venue_name"], "category": row["category"],
@@ -73,4 +75,5 @@ def _on_day(conn, day):
             travel.add((row["source"], row["record_id"]))
     plans = [e for e in itinerary.events(conn) if (e["provider"], e["id"]) in travel] if travel else []
     checkins.sort(key=lambda r: r["checked_utc"])
-    return {"photos": photos, "checkins": checkins, "tracks": list(tracks.values()), "travel": plans}
+    return {"photos": photos, "videos": videos.summaries(conn, clips), "checkins": checkins,
+            "tracks": list(tracks.values()), "travel": plans}

@@ -1,14 +1,7 @@
 import { apiFetch } from './api.js';
+import { localTime, possibleStops, reasons } from './checkin-evidence.js';
 
-// The provider supplies a wall-clock offset for some observations. Never
-// substitute the viewer's current time zone when an offset is absent.
-export function localTime(item, seconds = false) {
-  const m = item.offset_min;
-  const stamp = item.time.slice(0, seconds ? 19 : 16);
-  if (m == null) return `${stamp} UTC · local offset unknown`;
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${stamp} · UTC${m < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(m) / 60))}:${pad(Math.abs(m) % 60)}`;
-}
+export { localTime };
 
 const states = {
   linked: 'Shared venue ID', suggested: 'Possible match', ambiguous: 'Ambiguous match',
@@ -58,6 +51,17 @@ function stopSummary(list, counts, filter, start) {
   timeline.textContent = support ? 'Show check-ins without stop filters' : 'Show matching check-ins';
   timeline.onclick = () => start(matches);
   box.append(lead, details, select, timeline);
+  if (counts.near_photo_stop && counts.overlap_reasons) {
+    const summary = document.createElement('p');
+    summary.textContent = Object.entries(counts.overlap_reasons).filter(([, n]) => n)
+      .map(([reason, n]) => `${reasons[reason]} (${n.toLocaleString()})`).join(' · ');
+    details.append(summary);
+    const others = document.createElement('button');
+    others.textContent = ['same-day', 'no-photos'].includes(matches.photos)
+      ? 'Inspect overlaps across photo dates' : 'Inspect photo overlaps';
+    others.onclick = () => start({ ...matches, photos: 'overlap' });
+    details.append(others);
+  }
   list.append(box);
 }
 
@@ -205,6 +209,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
         <select aria-label="Check-in photos"><option value="">All photo evidence</option>
           <option value="linked">Linked to a photo stop</option>
           <option value="unlinked">No photo stop link</option>
+          <option value="overlap">Near a stop, no link</option>
           <option value="same-day">Photos on date, no link</option>
           <option value="no-photos">No photos on date</option>
         </select>
@@ -279,8 +284,14 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     year.onchange = apply;
     month.onchange = apply;
     evidence.onchange = apply;
-    photos.onchange = apply;
-    view.onchange = apply;
+    photos.onchange = () => {
+      if (view.value === 'stops' && photos.value === 'overlap') view.value = '';
+      apply();
+    };
+    view.onchange = () => {
+      if (view.value === 'stops' && photos.value === 'overlap') photos.value = '';
+      apply();
+    };
     preference.onchange = apply;
     input.onsearch = () => { if (!input.value && filter.q) apply(); };
     area.onsearch = () => { if (!area.value && filter.area) apply(); };
@@ -308,6 +319,12 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
     list.className = 'checkin-list';
     content.append(list);
     if (stops) stopSummary(list, page.stop_counts, filter, start);
+    if (!page.view && filter.photos === 'overlap' && page.total) {
+      const note = document.createElement('p');
+      note.className = 'checkin-summary';
+      note.textContent = 'These check-ins overlap a photo stop in time and distance. The links are unconfirmed. Filters may hide competing venues.';
+      list.append(note);
+    }
     for (const item of page.items) {
       const row = document.createElement('div');
       row.className = 'checkin-row';
@@ -338,6 +355,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
         }
       }
       directory(row.firstElementChild, item.directory);
+      if (item.overlap) possibleStops(row.firstElementChild, item.overlap, push);
       preferences(item, row, list, false);
       if (item.at_venue > 1 && !filter.venue_at) {
         const repeats = document.createElement('button');

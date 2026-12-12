@@ -283,10 +283,13 @@ Choose **See day** for the source timeline on the displayed date. **Back** retur
 |---|---|---|
 | Linked to a photo stop | `linked` | A current, unrejected link to a stop |
 | No photo stop link | `unlinked` | No such link, including rejected or ambiguous associations |
+| Near a stop, no link | `overlap` | Unlinked check-ins within 150 m and 30 minutes of a photo stop |
 | Photos on date, no link | `same-day` | Unlinked observations with an imported photo dated that day |
 | No photos on date | `no-photos` | No imported photo with that date, even a date from a folder |
 
 The date comparison uses camera or folder dates. Stop links use UTC intervals and distance. A link can cross a date boundary. Run `crumbs run --no-inference` after importing to refresh stop links. None of these filters can establish what happened at the venue.
+
+Choose **Near a stop, no link** for [possible overlaps](foursquare.md#explain-unlinked-photo-overlaps). Use **Inspect photo stop** to compare check-ins with the photos and competing venues. The times on a photo stop use the camera clock. The time gap uses UTC. **Back** restores the same page and filters.
 
 The owner endpoint `GET /v1/checkins` returns up to 40 observations per page ordered by UTC time, newest first. Use `q`, `area`, `year`, `month` (01 through 12), `offset` and optionally `venue_at` (a local observation ID) to filter. The optional `directory` values are `linked`, `suggested`, `ambiguous`, `conflict` and `unlocated`. A venue can have more than one kind of evidence. An area filter requires a known venue position. Follow `next` or `previous` as an offset. Reopen after a sync to refresh the list. Provider IDs and exact coordinates stay out of this response. [Check-in questions](foursquare.md#use-check-ins-in-ask) in Ask can open the same filters.
 

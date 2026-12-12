@@ -381,6 +381,11 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .checkin-summary summary { cursor: pointer; }
 .checkin-summary :is(select, button) { max-width: 100%; margin: 3px 6px 3px 0; }
 .checkin-summary p { margin: 8px 0; }
+.checkin-overlap { padding: 12px 14px; margin: 12px 0; border-radius: 10px; background: #fcf6e9; color: #62421d; line-height: 1.45; overflow-wrap: anywhere; font-size: 14px; }
+.checkin-overlap > div { border-top: 1px solid #e9dec9; margin-top: 8px; padding-top: 8px; }
+.checkin-overlap p { margin: 5px 0; }
+#history .checkin-overlap small { color: #604d32; font-size: 13px; }
+#history .checkin-overlap button { margin-top: 8px; border-color: #d3b894; color: #60401d; }
 .checkin-instant { padding: 5px 10px; margin-top: 5px; border-left: 3px solid #95bdae; line-height: 1.5; font-size: 13px; }
 .checkin-row { background: white; border-bottom: 1px solid #e2e8e4; padding: 14px; font-size: 15px; }
 .checkin-row:first-child { border-radius: 14px 14px 0 0; }

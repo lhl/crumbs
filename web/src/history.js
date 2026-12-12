@@ -1,6 +1,7 @@
 // Owner-only drill-down. The map contains only geotagged photos, so the
 // visit inspector also builds viewer objects from the evidence response.
 import { checkinBrowser } from './checkins.js';
+import { nearbyCheckins } from './checkin-evidence.js';
 import { apiFetch, setImg } from './api.js';
 import { drawConnections, drawLodging, drawPlans } from './itinerary.js';
 import { dayCell, drawEvents, legend } from './events.js';
@@ -260,6 +261,9 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       ${e.stays.map((s) => `<p>Location history · dwell ${esc(s.time_relation)} · ${Math.round(s.center_distance_m)} m away</p>`).join('')}
       <h2>Photo evidence</h2>
       <p>Labels and text are model readings. A menu item alone doesn’t establish what you ordered.</p>`;
+    if (e.other_checkins?.length) {
+      box.querySelector('h2:last-of-type').before(nearbyCheckins(e.other_checkins));
+    }
     if (e.earlier_checkins?.venues) {
       box.querySelector('h2:last-of-type').before(earlierCheckins(e.earlier_checkins));
     }

@@ -69,6 +69,8 @@ def map_privacy(browser, web, errors):
     status = page.locator("#tile-status")
     notice = page.locator("#online-map")
     expect(status).to_contain_text("Local globe and regional tiles unavailable")
+    expect(status).to_contain_text("using approximate coastlines")
+    page.wait_for_function("!!window.__spikeMap.getLayer('continents') && !!window.__spikeMap.getLayer('clusters')")
     expect(notice).to_be_hidden()
     for key in ("protomaps-stream", "openfreemap-liberty", "openfreemap-positron", "carto-voyager", "osm-raster"):
         select.select_option(key)
@@ -84,7 +86,7 @@ def map_privacy(browser, web, errors):
         warning.get_by_text("Use online map").click()
     expect(notice).to_contain_text("Online · OpenFreeMap Liberty")
     expect(status).to_be_hidden()
-    page.wait_for_function("!window.__spikeMap.getSource('protomaps-globe') && !!window.__spikeMap.getLayer('photo-points')")
+    page.wait_for_function("!window.__spikeMap.getSource('land') && !!window.__spikeMap.getLayer('photo-points')")
     select.select_option("carto-voyager")
     warning.get_by_text("Cancel").click()
     expect(select).to_have_value("openfreemap-liberty")
@@ -92,7 +94,7 @@ def map_privacy(browser, web, errors):
     expect(notice).to_be_visible()
     notice.get_by_text("Use local map").click()
     expect(notice).to_be_hidden()
-    page.wait_for_function("!!window.__spikeMap.getSource('protomaps-globe') && !!window.__spikeMap.getLayer('photo-points')")
+    page.wait_for_function("!!window.__spikeMap.getSource('land') && !!window.__spikeMap.getLayer('photo-points')")
     assert page.evaluate("window.__spikeMap.getProjection().type") == "mercator"
     assert page.evaluate("window.__spikeMap.getLayoutProperty('photo-heat','visibility')") == "visible"
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -106,6 +108,12 @@ def map_privacy(browser, web, errors):
     expect(status).to_contain_text("tiles unavailable")
     expect(select).to_have_value("protomaps-local")
     expect(notice).to_be_hidden()
+    assert len(requests) == 2
+    page.route("**/assets/land-50m-*.json", lambda route: route.fulfill(status=404, body="missing"))
+    page.reload()
+    expect(status).to_contain_text("coastline unavailable")
+    page.wait_for_function("!!window.__spikeMap.getLayer('photo-points')")
+    assert not page.evaluate("!!window.__spikeMap.getSource('land')")
     assert len(requests) == 2
     page.close()
 

@@ -33,10 +33,7 @@ const STREAM_STYLE = {
   },
   layers: protomapsLayers('protomaps', namedFlavor('light'), { lang: 'en' }),
 };
-export const LOCAL_STYLE = localStyle();
-
 const STYLES = {
-  'protomaps-local': LOCAL_STYLE,
   'protomaps-stream': STREAM_STYLE,
   'openfreemap-liberty': 'https://tiles.openfreemap.org/styles/liberty',
   'openfreemap-positron': 'https://tiles.openfreemap.org/styles/positron',
@@ -58,7 +55,54 @@ const STYLES = {
 
 const local = 'protomaps-local';
 
-export function setupBasemap(maplibregl) {
+async function localTiles(protocol, status, select) {
+  const style = localStyle();
+  const archives = Object.entries(style.sources).map(async ([id, source]) => {
+    const reader = new PMTiles(source.url.slice('pmtiles://'.length));
+    protocol.add(reader);
+    try {
+      await reader.getHeader();
+      return null;
+    } catch {
+      delete style.sources[id];
+      return id === 'protomaps-globe' ? 'globe' : 'regional';
+    }
+  });
+  status.textContent = 'Checking local maps…';
+  const missing = (await Promise.all(archives)).filter(Boolean);
+  if (!missing.length) {
+    status.textContent = 'Local globe and regional tiles';
+    return style;
+  }
+  const partial = missing.length === 1;
+  const localOption = select.querySelector(`[value="${local}"]`);
+  // Skip missing sources and their opaque background. A small geographic
+  // outline keeps photos in context without asking a remote tile provider.
+  style.layers = style.layers.filter(layer => layer.source && style.sources[layer.source]);
+  if (!partial) {
+    delete style.sprite;
+    delete style.glyphs;
+  }
+  const notice = `Local ${missing.join(' and ')} tiles unavailable`;
+  try {
+    const { land } = await import('./shore.js');
+    const data = await land();
+    style.sources.land = { type: 'geojson', data, attribution: 'Natural Earth · world-atlas' };
+    style.layers.unshift(
+      { id: 'ocean', type: 'background', paint: { 'background-color': '#c6e3ed' } },
+      { id: 'continents', type: 'fill', source: 'land', paint: { 'fill-color': '#e7eee1' } },
+      { id: 'coast', type: 'line', source: 'land', paint: { 'line-color': '#8bb6b0', 'line-width': 0.7 } },
+    );
+    localOption.textContent = partial ? 'Local · Coastlines and available tiles' : 'Local · Coastlines only';
+    status.textContent = `${notice} · using approximate coastlines`;
+  } catch {
+    localOption.textContent = partial ? 'Local · Partial map' : 'Local · Photos only';
+    status.textContent = `${notice} · coastline unavailable`;
+  }
+  return style;
+}
+
+export function setupBasemap(maplibregl, apply) {
   const protocol = new Protocol();
   maplibregl.addProtocol('pmtiles', protocol.tile);
   const status = document.getElementById('tile-status');
@@ -68,40 +112,30 @@ export function setupBasemap(maplibregl) {
   let active = local;
   select.value = local;
 
-  // Check both real headers through the same range reader and cache as the map.
-  const archives = Object.values(LOCAL_STYLE.sources).map(source => {
-    const reader = new PMTiles(source.url.slice('pmtiles://'.length));
-    protocol.add(reader);
-    return reader.getHeader();
+  let tiles;
+  localTiles(protocol, status, select).then(style => {
+    tiles = style;
+    if (active === local) apply(tiles);
   });
-  status.textContent = 'Checking local maps…';
-  Promise.allSettled(archives).then(([globe, regions]) => {
-    const missing = [globe.status === 'rejected' && 'globe', regions.status === 'rejected' && 'regional'].filter(Boolean);
-    status.textContent = missing.length
-      ? `Local ${missing.join(' and ')} tiles unavailable · check tools/fetch-tiles.sh and range support`
-      : 'Local globe and regional tiles';
-  });
-
-  return function connect(apply) {
-    function choose(key) {
-      active = select.value = key;
-      status.hidden = active !== local;
-      online.hidden = active === local;
-      online.querySelector('span').textContent = select.selectedOptions[0].textContent;
-      apply(STYLES[key]);
-    }
-    online.querySelector('button').onclick = () => choose(local);
-    select.onchange = () => {
-      const next = select.value;
-      if (next === active) return;
-      if (next === local) return choose(local);
-      warning.querySelector('strong').textContent = select.selectedOptions[0].textContent;
-      select.value = active;
-      warning.returnValue = '';
-      warning.onclose = () => {
-        if (warning.returnValue === 'connect') choose(next);
-      };
-      warning.showModal();
+  function choose(key) {
+    active = select.value = key;
+    status.hidden = active !== local;
+    online.hidden = active === local;
+    online.querySelector('span').textContent = select.selectedOptions[0].textContent;
+    // Remove a remote style immediately even if local assets are still loading.
+    apply(key === local ? tiles ?? { version: 8, sources: {}, layers: [] } : STYLES[key]);
+  }
+  online.querySelector('button').onclick = () => choose(local);
+  select.onchange = () => {
+    const next = select.value;
+    if (next === active) return;
+    if (next === local) return choose(local);
+    warning.querySelector('strong').textContent = select.selectedOptions[0].textContent;
+    select.value = active;
+    warning.returnValue = '';
+    warning.onclose = () => {
+      if (warning.returnValue === 'connect') choose(next);
     };
+    warning.showModal();
   };
 }

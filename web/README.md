@@ -4,7 +4,6 @@ Start `crumbs serve` in the project environment. In another terminal run these c
 
 ```sh
 npm --prefix web ci
-sh web/tools/fetch-tiles.sh
 npm --prefix web run dev
 ```
 
@@ -22,13 +21,15 @@ Only the owner API supplies personal photos and map records. If access fails, th
 
 ## Local maps and privacy
 
+The bundled map shows approximate coastlines and your photo clusters. For detailed maps, run `sh web/tools/fetch-tiles.sh` from the repository root before starting the development server or building the app.
+
 `tools/fetch-tiles.sh` downloads a global Protomaps PMTiles archive through zoom 5 and detail through zoom 15 for the demo regions in `tools/demo-regions.geojson`. It also downloads fonts and sprites. The first fetch needs internet access. The browser reads these files using same-origin requests, including HTTP byte ranges. Street detail outside the selected regions is unavailable offline. Use `PROTOMAPS_BUILD` to select a published daily build. The script uses an installed pmtiles CLI or downloads the pinned Linux x86-64 executable. The map uses © OpenStreetMap contributors data and Protomaps styles.
 
-Crumbs starts with the local map on each page load. The header checks that the map reader can read the globe and regional archives. A missing file, an HTML fallback or a server without range support can prevent loading. The app stays on the local style when files are unavailable.
+Crumbs starts with the local map on each page load. The header checks that the map reader can read the globe and regional archives. A missing file, an HTML fallback or a server without range support can prevent loading. If either archive is unavailable, the app uses the bundled coastline and keeps any readable tiles. If the coastline also fails, photo points remain available.
 
 The desktop **Basemap** menu marks each hosted map as online. Choosing **Use online map** in the dialog lets the selected service and its map providers see the areas you view, including automatic map movements to photos or trips. **Cancel** keeps the previous style. While online, choose **Use local map** in the header to stop using that service. This control also remains visible when resizing to a phone screen.
 
-The [trip mini-map](../docs/history.md#trip-legs) uses a fixed same-origin copy of [Natural Earth land](https://www.naturalearthdata.com/about/terms-of-use/) from [world-atlas](https://github.com/topojson/world-atlas), decoded with [topojson-client](https://github.com/topojson/topojson-client). These npm packages use the ISC license. The credits below the map include both license notices. The outline and markers work without the coastline or any tile download.
+The main map and [trip mini-map](../docs/history.md#trip-legs) share a fixed same-origin copy of [Natural Earth land](https://www.naturalearthdata.com/about/terms-of-use/) from [world-atlas](https://github.com/topojson/world-atlas), decoded with [topojson-client](https://github.com/topojson/topojson-client). These npm packages use the ISC license. The credits below the trip map include both license notices. The route and markers work without the coastline or any tile download.
 
 Vite serves and packages only the map assets under ignored `basemap/` alongside the app code. Do not put personal exports, photos or credentials under the web root. Keep any private GeoJSON exports under ignored `data/` in the repository root. Earlier builds under `spike/map-globe/` could contain personal snapshots or thumbnails. Do not serve or publish those builds. Check the contents of any old copies before sharing them.
 

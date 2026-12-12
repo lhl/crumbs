@@ -1,6 +1,6 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { LOCAL_STYLE, setupBasemap } from './basemap.js';
+import { setupBasemap } from './basemap.js';
 import { generatePhotos, loadRealData, photoOrder, photoThumb, TRIPS, updateTripName } from './data.js';
 import { apiFetch, setImg } from './api.js';
 import { createStatus } from './status.js';
@@ -55,10 +55,8 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 if (DEMO) document.body.classList.add('demo');
 let heatOn = DEMO;
 
-const basemap = setupBasemap(maplibregl);
 const map = new maplibregl.Map({
   container: 'map',
-  style: LOCAL_STYLE,
   center: [124, 30],
   zoom: 2.2,
   attributionControl: { compact: true },
@@ -222,7 +220,7 @@ function selectPhoto(id, { fly }) {
   card.querySelector('.card-img').addEventListener('click', () => openInContext(p));
   document.querySelectorAll('.thumb-marker').forEach((el) => el.classList.toggle('on', el.dataset.id === id));
   // Trail progress: draw the active trip's trail up to this photo.
-  const src = map.getSource(`trail-progress`);
+  const src = layersReady ? map.getSource('trail-progress') : null;
   src?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: trailFor(p.tripId, p.time) } });
   if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), speed: 1.2 });
   updateScrub();
@@ -297,7 +295,7 @@ function bindPhotoEvents() {
 
 window.__spikeMap = map; // spike debugging handle
 let layersReady = false;
-bindPhotoEvents();
+map.once('style.load', bindPhotoEvents);
 map.on('load', () => {
   const first = visiblePhotos()[0];
   if (first) selectPhoto(first.id, { fly: false });
@@ -314,13 +312,13 @@ map.on('style.load', () => {
 $('btn-globe').addEventListener('click', () => setProjection('globe'));
 function setHeat(on) {
   heatOn = on;
-  if (map.getLayer('photo-heat')) map.setLayoutProperty('photo-heat', 'visibility', on ? 'visible' : 'none');
+  if (layersReady && map.getLayer('photo-heat')) map.setLayoutProperty('photo-heat', 'visibility', on ? 'visible' : 'none');
   $('btn-heat').classList.toggle('on', on);
 }
 $('btn-heat').addEventListener('click', () => setHeat(!heatOn));
 setHeat(heatOn);
 $('btn-flat').addEventListener('click', () => setProjection('flat'));
-basemap(style => {
+setupBasemap(maplibregl, style => {
   layersReady = false;
   map.setStyle(style, { diff: false });
 });

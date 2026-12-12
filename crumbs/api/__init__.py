@@ -40,7 +40,7 @@ def _params(request):
     return {key: q.getlist(key) for key in q}
 
 
-def _ask(conn, role, question, agent, near, lat, lon):
+def _ask(conn, role, question, agent, near, lat, lon, tier):
     from ..ask import ask
     from .. import owner_questions
 
@@ -57,9 +57,9 @@ def _ask(conn, role, question, agent, near, lat, lon):
     if agent:
         from ..agent import run_agent
 
-        out = run_agent(conn, question, lat=lat, lon=lon)
+        out = run_agent(conn, question, lat=lat, lon=lon, approximate=tier < 2)
     else:
-        out = ask(conn, question, lat=lat, lon=lon)
+        out = ask(conn, question, lat=lat, lon=lon, approximate=tier < 2)
     if use_current:
         out["current_location"] = queries.location_age(conn)
     return JSONResponse(contract.agent_output(out) if role == "agent" else out)
@@ -144,7 +144,8 @@ def create_app(conn) -> FastAPI:
         """
         use_agent = agent in ("1", "true")
         return await anyio.to_thread.run_sync(
-            _ask, conn, request.state.role, q, use_agent, near, lat, lon, limiter=agent_slots if use_agent else None
+            _ask, conn, request.state.role, q, use_agent, near, lat, lon, request.state.tier,
+            limiter=agent_slots if use_agent else None
         )
 
     @reads.get(

@@ -29,7 +29,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from .geo import angular_radius, cell as grid_cell, haversine_m, windows
+from .geo import angular_radius, cell as grid_cell, haversine_m, search_point, windows
 from .names import alternate_names
 
 # Public Overpass instances rate-limit and 504 under load; rotate + retry.
@@ -178,17 +178,18 @@ def fetch_places(conn, radius_m: int = 300, pause_s: float = 1.1, fetcher=overpa
 
 # -- offline candidates ---------------------------------------------------------
 
-def _within(conn, lat, lon, radius_m, kind=None, *, minimal=False):
+def _within(conn, lat, lon, radius_m, kind=None, *, minimal=False, approximate=False):
     """Use disjoint index windows, then the exact spherical distance."""
     fields = "p.id,p.name,p.lat,p.lon" if minimal else "p.*"
-    for bounds in windows(lat, lon, radius_m):
+    lat, lon = search_point(lat, lon, approximate)
+    for bounds in windows(lat, lon, radius_m, approximate=approximate):
         for r in conn.execute(
                 f"""SELECT {fields} FROM place_bounds b JOIN places p ON p.id=b.id
                     WHERE b.north >= ? AND b.south <= ? AND b.east >= ? AND b.west <= ?""",
                 bounds):
             if kind is not None and r["kind"] != kind:
                 continue
-            d = haversine_m(lat, lon, r["lat"], r["lon"])
+            d = haversine_m(lat, lon, *search_point(r["lat"], r["lon"], approximate))
             if d <= radius_m:
                 yield d, r
 
@@ -203,8 +204,10 @@ def nearest_name(conn, lat, lon):
     return None
 
 
-def places_within(conn, lat: float, lon: float, radius_m: float, kind: str | None = None) -> list[dict]:
-    out = [{**dict(r), "distance_m": round(d, 1)} for d, r in _within(conn, lat, lon, radius_m, kind)]
+def places_within(conn, lat: float, lon: float, radius_m: float, kind: str | None = None,
+                  *, approximate=False) -> list[dict]:
+    out = [{**dict(r), "distance_m": round(d, 1)}
+           for d, r in _within(conn, lat, lon, radius_m, kind, approximate=approximate)]
     return sorted(out, key=lambda x: (x["distance_m"], x["id"]))
 
 
@@ -246,8 +249,8 @@ def _gps_candidates(conn, radius_m: int) -> dict:
     return stats
 
 
-def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str | None = None) -> list[dict]:
-    return places_within(conn, lat, lon, radius_m, kind)
+def nearby(conn, lat: float, lon: float, radius_m: int = 500, kind: str | None = None, *, approximate=False) -> list[dict]:
+    return places_within(conn, lat, lon, radius_m, kind, approximate=approximate)
 
 
 def search_name(conn, text: str) -> list[dict]:

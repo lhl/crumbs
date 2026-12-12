@@ -332,6 +332,27 @@ class PrivacyTierTests(unittest.TestCase):
                 self.assertEqual(only_count, {"visit_count" if key == "anchor" else "count": 1})
         self.assertEqual(self.get("/v1/visits?to=2025-01-01&tier=0"), {"count": 1})
 
+    def test_rounded_search_membership_matches_displayed_points(self):
+        for route in ("anchor", "nearby"):
+            path = f"/v1/{route}?lat=35.01&lon=135.77&radius_m=10"
+            count = "visit_count" if route == "anchor" else "count"
+            self.assertEqual(self.get(path + "&tier=0"), {count: 1})
+            restricted = self.get(path + "&tier=2")
+            precise = self.get(path + "&tier=2", "owner")
+            if route == "nearby":
+                self.assertEqual(restricted["places"][0]["distance_m"], 0)
+                self.assertFalse(precise["places"])
+            else:
+                self.assertEqual(restricted["visits"][0]["distance_to_anchor_m"], 0)
+                self.assertFalse(precise["visits"])
+        path = "/v1/ask?q=when+was+I+near+me&lat=35.0201&lon=135.768134&tier=2"
+        self.assertEqual(self.get(path)["status"], "unknown")
+        self.assertEqual(self.get(path, "owner")["status"], "answered")
+        with patch("crumbs.agent.run_agent", return_value={
+                "status": "unknown", "answer": "unknown", "results": []}) as action:
+            self.get(path + "&agent=1")
+            self.assertTrue(action.call_args.kwargs["approximate"])
+
     def test_no_details_or_path_matches_when_redacted(self):
         for route in ("/v1/review", "/v1/ask", "/v1/visit/1", "/v1/media/1/preview", "/v1/map"):
             self.get(route + "?tier=0", "owner", 403)

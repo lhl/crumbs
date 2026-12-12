@@ -395,13 +395,13 @@ def food_visit_cards(conn, scope, window, ex):
     return picked
 
 
-def ask(conn, question: str, lat=None, lon=None) -> dict:
+def ask(conn, question: str, lat=None, lon=None, *, approximate=False) -> dict:
     if local := owner_questions.answer(conn, question):
         return local[0]
     q = " " + question.lower().strip() + " "
     # Family C: last time I was here (needs the owner's current location)
     if ("last time" in q or "was here" in q or "near me" in q) and lat is not None and lon is not None:
-        rows = [v["id"] for _, v in visits_within(conn, lat, lon, 1000, newest=True)[:5]]
+        rows = [v["id"] for _, v in visits_within(conn, lat, lon, 1000, newest=True, approximate=approximate)[:5]]
         if not rows:
             return _unknown("No past visits found within 1 km of your current location.")
         ex = _latest_extractions(conn, rows)

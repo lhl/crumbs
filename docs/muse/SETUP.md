@@ -23,7 +23,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # run twice
 
 Set both variables in the server environment. If stored in an ignored `.env`, use a trusted launcher that loads them. The API does not load these tokens from a file. Keep credentials out of shell history and git.
 
-The agent can read named places, approximate locations, evidence cards and stripped photo previews. Image pixels and text may still identify people or places. Treat this as access to private records. At tier 1, nearby searches using the device position start at a rounded center. Searches of photo file names require owner access at tier 2. Tier 0 gives counts on search, visits, places, nearby and anchor routes. Detail routes reject tier 0.
+The agent can read named places, approximate locations, evidence cards and stripped photo previews. Image pixels and text may still identify people or places. Treat this as access to private records. At tiers 0 and 1, nearby and anchor searches round both the search center and stored positions to two decimal places before comparing distances. Ask applies the same rule to nearby visits at tier 1. This can change which visits fall inside a radius. Searches of photo file names require owner access at tier 2. Tier 0 gives counts on search, visits, places, nearby and anchor routes. Detail routes reject tier 0.
 
 ## 3. Run Crumbs on the tailnet address
 

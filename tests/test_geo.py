@@ -63,6 +63,18 @@ class WindowTests(TestCase):
             reads.assert_called_once_with(c, list(range(13, 7, -1)))
         self.assertEqual(ask.ask(c, "last time I was here", 35, 135)["evidence"]["visits"], list(range(13, 8, -1)))
 
+    def test_both_rounded_ends_and_index_padding(self):
+        c = self.c
+        with c:
+            c.executemany("INSERT INTO visits(center_lat,center_lon,created_by) VALUES (?,?,'test')",
+                          [(10.00499, -179.9951), (10.0051, 179.99999), (89.9999, 0)])
+        found = geo.visits_within(c, 9.9951, 179.9951, 10, approximate=True)
+        self.assertEqual([v["id"] for _, v in found], [1])
+        self.assertFalse(geo.visits_within(c, 9.9951, 179.9951, 10))
+        result = agent.Tools(c, 10.001, 179.997, approximate=True).visits_near_me()
+        self.assertEqual(result["total_found"], 1)
+        self.assertEqual(len(geo.visits_within(c, 90, -120, 5, approximate=True)), 1)
+
     def test_stays_nested_in_long_window_and_inclusive_two_hour_margin(self):
         c = self.c
         with c:

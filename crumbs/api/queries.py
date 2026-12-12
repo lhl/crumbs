@@ -120,7 +120,7 @@ def nearby(conn, near, lat, lon, radius, kind, tier):
         lat, lon = coordinates(lat, lon)
     if lat is None or lon is None:
         return {"error": "current location unavailable"}
-    places = places_nearby(conn, lat, lon, radius, kind)
+    places = places_nearby(conn, lat, lon, radius, kind, approximate=tier < 2)
     if tier == 0:
         return {"count": len(places)}
     places = [_place_row(p, tier) for p in places]
@@ -191,7 +191,7 @@ def anchor(conn, name, lat, lon, frm, to, radius, tier):
         lat, lon = coordinates(lat, lon)
         anchor = {"name": "coordinate anchor", "lat": lat, "lon": lon}
     visits, total = [], 0
-    for d, v in visits_within(conn, lat, lon, radius):
+    for d, v in visits_within(conn, lat, lon, radius, approximate=tier < 2):
         if not v["started_at"] or not v["ended_at"]:
             continue
         if not (frm <= v["started_at"][:10] and v["ended_at"][:10] <= to):

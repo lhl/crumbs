@@ -44,9 +44,18 @@ def cell(lat: float, lon: float, deg: float = 0.01) -> tuple[int, int]:
     return math.floor(lat / deg), math.floor(lon / deg)
 
 
-def windows(lat, lon, radius_m):
+def search_point(lat, lon, approximate):
+    return (round(lat, 2), round(lon, 2)) if approximate else (lat, lon)
+
+
+def windows(lat, lon, radius_m, *, approximate=False):
     """Disjoint R*Tree windows, including the opposite side of the date line."""
     dlat, dlon = angular_radius(lat, radius_m)
+    if approximate:
+        # The R*Tree holds unrounded source locations. A point up to half
+        # a grid cell beyond the circle can round back into the search.
+        dlat += 0.005
+        dlon += 0.005
     west, east = lon - dlon, lon + dlon
     if dlon >= 180:
         spans = [(-180, 180)]
@@ -60,13 +69,15 @@ def windows(lat, lon, radius_m):
         yield lat - dlat, lat + dlat, left, right
 
 
-def visits_within(conn, lat, lon, radius_m, *, newest=False):
-    """Use the R*Tree for pruning only. Exact distance uses the stored center."""
+def visits_within(conn, lat, lon, radius_m, *, newest=False, approximate=False):
+    """Apply the same requested precision to both ends of a radius search."""
     found = []
-    for bounds in windows(lat, lon, radius_m):
+    lat, lon = search_point(lat, lon, approximate)
+    for bounds in windows(lat, lon, radius_m, approximate=approximate):
         for visit in conn.execute("""SELECT v.* FROM visit_bounds b JOIN visits v ON v.id=b.id
                 WHERE b.north>=? AND b.south<=? AND b.east>=? AND b.west<=?""", bounds):
-            distance = haversine_m(lat, lon, visit["center_lat"], visit["center_lon"])
+            center = search_point(visit["center_lat"], visit["center_lon"], approximate)
+            distance = haversine_m(lat, lon, *center)
             if distance <= radius_m:
                 found.append((distance, visit))
     return sorted(found, key=lambda hit: (hit[1]["started_at"] or "", hit[1]["id"]), reverse=newest)

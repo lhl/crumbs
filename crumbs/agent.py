@@ -118,8 +118,9 @@ def _compact(card):
 
 
 class Tools:
-    def __init__(self, conn, lat=None, lon=None, vision=None):
+    def __init__(self, conn, lat=None, lon=None, vision=None, *, approximate=False):
         self.conn, self.lat, self.lon = conn, lat, lon
+        self.approximate = approximate
         self.vision = vision or _vision
         self.cards = {}  # visit_id -> full card, everything any tool returned
         self.photos = set()  # photo ids any tool returned (citable as [p<id>])
@@ -275,7 +276,7 @@ class Tools:
     def visits_near_me(self):
         if self.lat is None or self.lon is None:
             return {"error": "current location unknown"}
-        nearby = visits_within(self.conn, self.lat, self.lon, 1000, newest=True)
+        nearby = visits_within(self.conn, self.lat, self.lon, 1000, newest=True, approximate=self.approximate)
         vids = [v["id"] for _, v in nearby[:MAX_CARDS]]
         ex = _latest_extractions(self.conn, vids)
         return self._keep([visit_card(self.conn, v, ex) for v in vids]) | {"total_found": len(nearby)}
@@ -338,12 +339,12 @@ def _clean(text):
     return text.strip()
 
 
-def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None) -> dict:
+def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, *, approximate=False) -> dict:
     if local := owner_questions.answer(conn, question):
         result, reason = local
         return {**result, "agent": {"used": False, "trace": [], "reason": reason}}
     t0 = time.time()
-    tools = Tools(conn, lat, lon, vision=vision)
+    tools = Tools(conn, lat, lon, vision=vision, approximate=approximate)
     specs = _tool_specs(lat is not None)
     messages: list[dict] = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
     trace, text, error = [], "", None
@@ -395,7 +396,7 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None) 
     except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError) as e:
         error = f"Ask model unavailable ({type(e).__name__})"
         if not tools.cards:
-            fallback = parse_ask(conn, question, lat=lat, lon=lon)
+            fallback = parse_ask(conn, question, lat=lat, lon=lon, approximate=approximate)
             fallback["agent"] = {"used": False, "error": error + "; answered by the deterministic parser", "trace": trace}
             return fallback
         text = "The model did not finish an answer; these are the visits its tool calls found."

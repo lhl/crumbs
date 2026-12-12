@@ -9,8 +9,7 @@ Provenance rule: every answer is recorded in `corrections`, keyed to the
 visit's photos so it survives regrouping (corrections.py), and projected
 as its own `visit_resolutions` row with created_by='user'. The reconciler's
 scored row is never modified, and re-running `reconcile` leaves user rows
-and answered questions alone. A later answer to the same visit replaces
-only the user's own earlier projection; every answer stays in `corrections`.
+and answered questions alone. Each question accepts one answer. A fresh question is required to revise it.
 """
 
 import json
@@ -33,47 +32,46 @@ def open_questions(conn, limit=20):
 def answer_question(conn, question_id: int, answer: str, name: str | None = None) -> dict:
     if answer not in ANSWERS:
         raise ValueError(f"answer must be one of {', '.join(ANSWERS)}")
-    q = conn.execute("SELECT id, visit_id, question, kind, subject FROM review_questions WHERE id = ?",
-                     (question_id,)).fetchone()
-    if q is None:
-        raise ValueError("no such question")
-    algo = conn.execute(
-        "SELECT top_place_id FROM visit_resolutions WHERE visit_id = ? AND created_by != 'user' "
-        "ORDER BY id DESC LIMIT 1", (q["visit_id"],)).fetchone()
-    top = algo["top_place_id"] if algo else None
-    record = {"question_id": question_id, "answer": answer}
-    if q["kind"] == "sign" and answer == "confirm":
-        # "Was that the name of this place?" -> yes: the owner names it with the sign text.
-        answer, name = "name", q["subject"]
-        record["confirmed_sign"] = True
-    elif q["kind"] == "sign" and answer == "reject":
-        # "No, that was not the place's name": nothing to resolve; the question is answered.
-        corrections.record(conn, q["visit_id"], "skip", {**record, "rejected_sign": True}, question=q["question"])
-        conn.execute("UPDATE review_questions SET status = 'answered', answer = ? WHERE id = ?",
-                     (json.dumps({**record, "rejected_sign": True}), question_id))
-        conn.commit()
-        return {"ok": True, "question_id": question_id, "answer": "reject", "visit": visit_card(conn, q["visit_id"])}
+    # Claim the exact question under the write lock. A concurrent answer,
+    # regroup, or reconciliation must win or lose the entire transaction.
+    with conn:
+        claimed = conn.execute(
+            "UPDATE review_questions SET status = 'answered' WHERE id = ? AND status = 'open'",
+            (question_id,))
+        if not claimed.rowcount:
+            raise ValueError("no such question or already answered, refresh review")
+        q = conn.execute("SELECT * FROM review_questions WHERE id = ?", (question_id,)).fetchone()
+        top = q["place_id"]
+        record = {"question_id": question_id, "answer": answer, "kind": q["kind"],
+                  "asked_place_id": top, "subject": q["subject"]}
+        if q["kind"] == "sign" and answer == "confirm":
+            answer, name = "name", q["subject"]
+            record["confirmed_sign"] = True
+        elif q["kind"] == "sign" and answer == "reject":
+            record["rejected_sign"] = True
+            answer = "skip"
 
-    if answer in ("confirm", "reject"):
-        if top is None:
-            raise ValueError("this question has no candidate place to confirm or reject; answer 'name' instead")
-        status = "confirmed" if answer == "confirm" else "rejected"
-    elif answer == "name":
-        name = (name or "").strip()
-        if not name:
-            raise ValueError("answer 'name' needs a non-empty name")
-        status, top = "named", None
-        record["name"] = name[:200]
-    else:
-        status = None
-
-    corrections.record(conn, q["visit_id"], answer, record, place_id=top, question=q["question"])
-    if status:
-        conn.execute(
-            "INSERT OR REPLACE INTO visit_resolutions (visit_id, top_place_id, status, tier, reasons_json, created_by) "
-            "VALUES (?, ?, ?, 'user', ?, 'user')",
-            (q["visit_id"], top, status, json.dumps(record, ensure_ascii=False)))
-    conn.execute("UPDATE review_questions SET status = ?, answer = ? WHERE id = ?",
-                 ("skipped" if answer == "skip" else "answered", json.dumps(record, ensure_ascii=False), question_id))
-    conn.commit()
-    return {"ok": True, "question_id": question_id, "answer": answer, "visit": visit_card(conn, q["visit_id"])}
+        if answer in ("confirm", "reject"):
+            if q["kind"] != "place" or top is None:
+                raise ValueError("this question has no candidate place to confirm or reject; answer 'name' instead")
+            current = conn.execute(
+                "SELECT top_place_id FROM visit_resolutions WHERE visit_id = ? AND created_by != 'user' "
+                "ORDER BY id DESC LIMIT 1", (q["visit_id"],)).fetchone()
+            if not current or current[0] != top:
+                raise ValueError("candidate changed, refresh review")
+        elif answer == "name":
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("answer 'name' needs a non-empty name")
+            record["name"] = name.strip()[:200]
+            top = None
+        payload = json.dumps(record, ensure_ascii=False)
+        corrections.record(conn, q["visit_id"], answer, record, place_id=top, question=q["question"])
+        if answer != "skip":
+            conn.execute(
+                "INSERT OR REPLACE INTO visit_resolutions "
+                "(visit_id, top_place_id, status, tier, reasons_json, created_by) VALUES (?, ?, ?, 'user', ?, 'user')",
+                (q["visit_id"], top, corrections.ANSWER_STATUS[answer], payload))
+        conn.execute("UPDATE review_questions SET status = ?, answer = ? WHERE id = ?",
+                     ("skipped" if record["answer"] == "skip" else "answered", payload, question_id))
+        card = visit_card(conn, q["visit_id"])
+    return {"ok": True, "question_id": question_id, "answer": record["answer"], "visit": card}

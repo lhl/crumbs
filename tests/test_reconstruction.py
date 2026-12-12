@@ -43,7 +43,7 @@ class RegroupKeepsCorrectionsTests(unittest.TestCase):
         for vid in (v1, v2):
             c.execute("INSERT INTO visit_resolutions (visit_id,top_place_id,status,tier,reasons_json,created_by) "
                       "VALUES (?,1,'candidate-weak','medium','{}',?)", (vid, QUESTION_ALGO))
-            c.execute("INSERT INTO review_questions (visit_id,question,created_by) VALUES (?,?,?)",
+            c.execute("INSERT INTO review_questions (visit_id,question,created_by,kind,place_id) VALUES (?,?,?,'place',1)",
                       (vid, f"Was visit {vid} Synthetic Grill?", QUESTION_ALGO))
         c.commit()
         q1, q2 = [r[0] for r in c.execute("SELECT id FROM review_questions ORDER BY id")]

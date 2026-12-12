@@ -159,7 +159,7 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
     own, params = "created_by LIKE ?", (PREFIX + "%",)
     conn.execute(f"DELETE FROM visit_resolutions WHERE {own}", params)
     conn.execute(f"DELETE FROM review_questions WHERE {own} AND status = 'open'", params)
-    settled = {r[0] for r in conn.execute("SELECT visit_id FROM review_questions WHERE status != 'open'")}
+    settled = {r[0] for r in conn.execute("SELECT visit_id FROM review_questions")}
     settled |= {r[0] for r in conn.execute("SELECT visit_id FROM visit_resolutions WHERE created_by = 'user'")}
 
     visits = conn.execute("SELECT * FROM visits ORDER BY started_utc").fetchall()
@@ -216,14 +216,14 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
     asks.sort(key=lambda a: (-a["priority"], a["visit_id"]))
     chosen, seen = [], set()
     for a in asks:
+        if len(chosen) >= budget:
+            break
         key = ("place", a["place_id"]) if a["place_id"] else ("sign", core(a["subject"])) if a["kind"] == "sign" else None
         if key is not None and key in seen:
             continue
         if key is not None:
             seen.add(key)
         chosen.append(a)
-        if len(chosen) >= budget:
-            break
     for a in chosen:
         conn.execute(
             "INSERT OR REPLACE INTO review_questions (visit_id, question, kind, priority, place_id, media_id, subject, "

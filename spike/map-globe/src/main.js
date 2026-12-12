@@ -463,11 +463,11 @@ function cardHtml(c) {
   const rejected = c.place.rejected ? `<div class="muted">You said it wasn't ${esc(c.place.rejected)}.</div>` : '';
   let review = '';
   if (c.review) {
-    const canConfirm = c.place.name && c.place.place_id;
+    const canConfirm = c.review.kind === 'sign' || c.review.kind === 'place' && c.review.place_id;
     review = `<div class="review" data-q="${c.review.question_id}">
-      ${canConfirm ? `<span>Was this ${esc(c.place.name)}?</span>
+      ${canConfirm ? `<span>${esc(c.review.question)}</span>
       <button data-answer="confirm">Yes</button><button data-answer="reject">No</button>` :
-      `<span>Remember the place?</span><input placeholder="Name it" /><button data-answer="name">Save</button>`}
+      `<span>${esc(c.review.question)}</span><input placeholder="Name it" /><button data-answer="name">Save</button>`}
     </div>`;
   }
   return `<div class="ask-card" data-visit="${c.visit_id}">

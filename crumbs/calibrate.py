@@ -44,8 +44,7 @@ def examples(conn) -> list[tuple[dict, int]]:
     out = []
     rows = conn.execute(
         """SELECT u.visit_id, u.status, u.top_place_id AS user_place,
-                  (SELECT r.top_place_id FROM visit_resolutions r WHERE r.visit_id = u.visit_id
-                     AND r.created_by != 'user' ORDER BY r.id DESC LIMIT 1) AS algo_place
+                  json_extract(u.reasons_json, '$.asked_place_id') AS algo_place
            FROM visit_resolutions u WHERE u.created_by = 'user'""").fetchall()
     for r in rows:
         place = r["user_place"] if r["status"] in ("confirmed", "rejected") else r["algo_place"]

@@ -204,7 +204,7 @@ def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
     food = _food_media(conn, visit_id)
     ordered = list(dict.fromkeys(list(matched_media) +
                                  [m for m in _visit_media(conn, visit_id) if m in food or m in ex]))
-    q = conn.execute("SELECT id, question FROM review_questions WHERE visit_id = ? AND status = 'open' "
+    q = conn.execute("SELECT id, question, kind, subject, place_id, media_id FROM review_questions WHERE visit_id = ? AND status = 'open' "
                      "ORDER BY id LIMIT 1", (visit_id,)).fetchone()
     place = visit_place(conn, visit_id)
     return {
@@ -216,7 +216,9 @@ def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
         "media": ordered[:4],
         "food_photos": len(food),
         "match": match,
-        "review": {"question_id": q["id"], "question": q["question"]} if q and place["status"] != "confirmed" else None,
+        "review": {"question_id": q["id"], "question": q["question"], "kind": q["kind"],
+                   "subject": q["subject"], "place_id": q["place_id"], "media_id": q["media_id"]}
+                  if q and place["status"] != "confirmed" else None,
     }
 
 

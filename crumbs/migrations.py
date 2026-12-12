@@ -220,6 +220,28 @@ def m10_stay_local_time(conn):
     _add_column(conn, "stays", "overnight", "INTEGER NOT NULL DEFAULT 0")
 
 
+def m11_review_identity(conn):
+    """Never recycle a question URL after a queue rebuild or regroup."""
+    _script(conn, """
+    CREATE TABLE review_questions_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        visit_id INTEGER NOT NULL REFERENCES visits(id),
+        question TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        answer TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        kind TEXT, priority REAL, place_id INTEGER, media_id INTEGER, subject TEXT,
+        UNIQUE (visit_id, created_by)
+    );
+    INSERT INTO review_questions_new
+        SELECT id, visit_id, question, status, answer, created_by, created_at,
+               kind, priority, place_id, media_id, subject FROM review_questions;
+    DROP TABLE review_questions;
+    ALTER TABLE review_questions_new RENAME TO review_questions
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -230,6 +252,7 @@ MIGRATIONS = [
     (8, "GPS 0,0 means no fix", m8_null_island),
     (9, "ranked review questions and reconcile weight sets", m9_review_ranking),
     (10, "stay local time and overnight flag", m10_stay_local_time),
+    (11, "durable review question IDs", m11_review_identity),
 ]
 
 

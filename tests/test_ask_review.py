@@ -44,8 +44,8 @@ def build_store(c):
     c.execute("INSERT INTO visit_resolutions (visit_id,top_place_id,status,tier,reasons_json,created_by) "
               "VALUES (1,1,'candidate-weak','medium',?,'reconcile-synthetic')",
               (json.dumps({"ranked": [{"place_id": 1, "why": ["gps 40 m (+17)"]}]}),))
-    c.execute("INSERT INTO review_questions (id,visit_id,question,created_by) VALUES "
-              "(10,1,'Was this Synthetic Grill?','reconcile-synthetic'), (11,2,'Do you remember the place?','reconcile-synthetic')")
+    c.execute("INSERT INTO review_questions (id,visit_id,question,created_by,kind,place_id) VALUES "
+              "(10,1,'Was this Synthetic Grill?','reconcile-synthetic','place',1), (11,2,'Do you remember the place?','reconcile-synthetic','unknown-food',NULL)")
     c.commit()
 
 
@@ -98,13 +98,14 @@ class AskReviewTests(unittest.TestCase):
         card = ask(self.conn, "what did I have at synthetic grill?")["results"][0]
         self.assertEqual(card["place"]["source"], "you confirmed")
 
-    def test_reject_hides_candidate_and_later_answer_replaces_it(self):
+    def test_reject_hides_candidate_and_stale_answer_cannot_replace_it(self):
         answer_question(self.conn, 10, "reject")
         p = visit_place(self.conn, 1)
         self.assertIsNone(p["name"])
         self.assertEqual(p["rejected"], "Synthetic Grill")
-        answer_question(self.conn, 10, "confirm")
-        self.assertEqual(visit_place(self.conn, 1)["status"], "confirmed")
+        with self.assertRaisesRegex(ValueError, "already answered"):
+            answer_question(self.conn, 10, "confirm")
+        self.assertEqual(visit_place(self.conn, 1)["status"], "unknown")
         (n,) = self.conn.execute("SELECT COUNT(*) FROM visit_resolutions WHERE created_by = 'user'").fetchone()
         self.assertEqual(n, 1)
 

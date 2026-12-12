@@ -108,6 +108,22 @@ class ApiTests(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=3) as response:
             self.assertEqual(json.load(response), {"results": []})
 
+    def test_review_submission_cannot_be_replayed(self):
+        from test_ask_review import build_store
+
+        c = api.db.connect(self.root / "synthetic.db")
+        api.db.init_schema(c)
+        build_store(c)
+        c.close()
+        base = self.start_server()
+        auth = {"Authorization": "Bearer synthetic-test-token", "Content-Type": "application/json"}
+        req = urllib.request.Request(base + "/v1/review/10", headers=auth, data=b'{"answer":"confirm"}')
+        with urllib.request.urlopen(req, timeout=3) as response:
+            self.assertEqual(json.load(response)["visit"]["place"]["status"], "confirmed")
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req, timeout=3)
+        self.assertIn("already answered", json.load(err.exception)["error"])
+
     def test_review_and_preview_routes_on_empty_store(self):
         base = self.start_server()
         auth = {"Authorization": "Bearer synthetic-test-token", "Content-Type": "application/json"}

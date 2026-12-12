@@ -9,6 +9,7 @@ checkpoint produced the vectors.
 from heapq import nlargest
 import os
 import struct
+import threading
 import time
 
 from . import config
@@ -105,8 +106,43 @@ def unit_vector(dim, blob):
     return ref / norm
 
 
-def similar_photos(conn, media_id: int, limit: int = 12) -> dict:
-    """Exact cosine neighbors. No service, model weights or full matrix needed."""
+class SimilarityIndex:
+    """One active embedding space per API process. Cache only immutable inputs."""
+
+    def __init__(self, max_bytes=256 * 1024**2):
+        self.max_bytes = max_bytes
+        self.lock = threading.Lock()
+        self.version = None
+        self.blocks = None
+
+    def read(self, conn, dim):
+        revision = conn.execute("SELECT revision FROM revisions WHERE dataset='embeddings'").fetchone()[0]
+        version = (conn, MODEL_LABEL, dim, revision)
+        with self.lock:
+            if self.version != version:
+                self.blocks = self.version = None
+                count = conn.execute("SELECT count(*) FROM embeddings WHERE model=? AND dim=?",
+                                     (MODEL_LABEL, dim)).fetchone()[0]
+                # The source is float32. Include the int64 IDs and float64 norms.
+                if count * (dim * 4 + 16) <= self.max_bytes:
+                    self.blocks = list(_blocks(conn, dim))
+                self.version = version
+            return self.blocks
+
+
+def similar_photos(conn, media_id: int, limit: int = 12, *, index=None) -> dict:
+    """Use a single snapshot for the reference, neighbors and their metadata."""
+    if conn.in_transaction:
+        # Never let a rollback leave entries in the shared cache.
+        return _similar(conn, media_id, limit, None)
+    conn.execute("SAVEPOINT similar_photos")
+    try:
+        return _similar(conn, media_id, limit, index)
+    finally:
+        conn.execute("RELEASE similar_photos")
+
+
+def _similar(conn, media_id, limit, index):
     import numpy as np
 
     if not 1 <= limit <= 50:
@@ -120,10 +156,16 @@ def similar_photos(conn, media_id: int, limit: int = 12) -> dict:
     if ref is None:
         raise ValueError("Invalid reference embedding")
     best = []
-    for ids, data, norms in _blocks(conn, dim, media_id):
+    blocks = index.read(conn, dim) if index is not None else None
+    if blocks is None:
+        blocks = _blocks(conn, dim, media_id)
+    for ids, data, norms in blocks:
         scores = np.einsum("ij,j->i", data, ref) / norms
-        # Deterministic ties, including duplicates that normalize identically.
-        best = nlargest(limit, [*best, *zip(scores.tolist(), (-ids).tolist())])
+        # Blocks are ordered by ID. Keep that order for ties and leave room
+        # for the reference itself when reading a shared block.
+        top = np.argsort(-scores, kind="stable")[:limit + 1]
+        top = top[ids[top] != media_id]
+        best = nlargest(limit, [*best, *zip(scores[top].tolist(), (-ids[top]).tolist())])
     results = []
     for score, neg_id in best:
         item = conn.execute(

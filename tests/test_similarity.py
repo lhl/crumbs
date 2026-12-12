@@ -1,6 +1,7 @@
 """Local cosine search on synthetic features, without a model checkpoint."""
 import struct
 from unittest import TestCase
+from unittest.mock import patch
 
 from crumbs import agent, embed
 from test_checkins import fixture
@@ -65,3 +66,58 @@ class SimilarTests(TestCase):
         result = tools.call("similar_photos", {"photo_id": 2})
         self.assertEqual(result["photos"][0]["photo_id"], 3)
         self.assertIn(3, tools.photos)
+
+    def test_index_reuses_vectors_but_always_reads_current_metadata(self):
+        add_vectors(self.c)
+        index = embed.SimilarityIndex()
+        other = fixture()
+        self.addCleanup(other.close)
+        with other:
+            put(other, 1, 1, 0)
+            put(other, 2, 0, 1)
+            put(other, 3, 3, 4)
+        with patch.object(embed, "_blocks", wraps=embed._blocks) as blocks:
+            first = embed.similar_photos(self.c, 3, index=index)["results"][0]
+            self.assertEqual(first["media_id"], 1)
+            with self.c:
+                self.c.execute("DELETE FROM classifications WHERE media_id=1")
+            self.assertIsNone(embed.similar_photos(self.c, 3, index=index)["results"][0]["category"])
+            tools = agent.Tools(self.c, similarity_index=index)
+            tools.find_photos("Synthetic Tea")
+            self.assertEqual(tools.call("similar_photos", {"photo_id": 2})["photos"][0]["photo_id"], 3)
+            blocks.assert_called_once()
+            self.assertEqual(embed.similar_photos(other, 3, index=index)["results"][0]["media_id"], 2)
+            self.assertEqual(blocks.call_count, 2)
+            with other:
+                put(other, 1, 3, 4)
+            self.assertEqual(embed.similar_photos(other, 3, index=index)["results"][0]["media_id"], 1)
+            self.assertEqual(blocks.call_count, 3)
+
+    def test_rollback_does_not_publish_uncommitted_rows(self):
+        add_vectors(self.c)
+        index = embed.SimilarityIndex()
+        put(self.c, 2, 3, 4)
+        self.assertEqual(embed.similar_photos(self.c, 3, index=index)["results"][0]["media_id"], 2)
+        self.assertIsNone(index.blocks)
+        self.c.rollback()
+        with self.c:
+            put(self.c, 2, 1, 0)
+        self.assertEqual(embed.similar_photos(self.c, 3, index=index)["results"][0]["media_id"], 1)
+
+    def test_streaming_and_indexed_ties_are_stable_across_blocks(self):
+        with self.c:
+            for i in range(1, 1030):
+                if i > 3:
+                    self.c.execute("""INSERT INTO media_items(id,content_hash,source_path,rel_path,import_id)
+                                      VALUES(?,?,'fixture','synthetic.jpg',1)""", (i, f"extra{i}"))
+                put(self.c, i, 0, 1)
+        with self.c:
+            put(self.c, 1027, 0, 0)
+        for mid in (1, 1029):
+            expected = embed.similar_photos(self.c, mid, limit=50)
+            self.assertEqual([r["media_id"] for r in expected["results"]],
+                             [i for i in range(1, 52) if i != mid][:50])
+            for size in (0, 1029 * 24):
+                index = embed.SimilarityIndex(max_bytes=size)
+                self.assertEqual(embed.similar_photos(self.c, mid, limit=50, index=index), expected)
+                self.assertEqual(index.blocks is None, not size)

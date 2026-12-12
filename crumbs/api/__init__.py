@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException
 import uvicorn
 
 from .. import config, current, db
+from ..embed import SimilarityIndex, similar_photos
 from ..places import Sector
 from ..photo_search import PhotoSearch
 from ..status import glimmer_status, owner_status, remote_roles
@@ -42,7 +43,7 @@ def _params(request):
     return {key: q.getlist(key) for key in q}
 
 
-def _ask(conn, role, question, agent, near, lat, lon, tier):
+def _ask(conn, role, question, agent, near, lat, lon, tier, similarity_index):
     from ..ask import ask
     from .. import owner_questions
 
@@ -59,7 +60,7 @@ def _ask(conn, role, question, agent, near, lat, lon, tier):
     if agent:
         from ..agent import run_agent
 
-        out = run_agent(conn, question, lat=lat, lon=lon, approximate=tier < 2)
+        out = run_agent(conn, question, lat=lat, lon=lon, approximate=tier < 2, similarity_index=similarity_index)
     else:
         out = ask(conn, question, lat=lat, lon=lon, approximate=tier < 2)
     if use_current:
@@ -99,6 +100,7 @@ def create_app(conn) -> FastAPI:
     crop_slots = anyio.CapacityLimiter(2)
     map_data = queries.MapData()
     photo_index = PhotoSearch()
+    similarity_index = SimilarityIndex()
     checkin_sync = sync.CheckinSync()
     reads = APIRouter(prefix="/v1")
     owner = APIRouter(prefix="/v1", dependencies=[Depends(guard.owner)], include_in_schema=False)
@@ -147,7 +149,7 @@ def create_app(conn) -> FastAPI:
         """
         use_agent = agent in ("1", "true")
         return await anyio.to_thread.run_sync(
-            _ask, conn, request.state.role, q, use_agent, near, lat, lon, request.state.tier,
+            _ask, conn, request.state.role, q, use_agent, near, lat, lon, request.state.tier, similarity_index,
             limiter=agent_slots if use_agent else None
         )
 
@@ -261,10 +263,8 @@ def create_app(conn) -> FastAPI:
 
     @owner.get("/media/{id}/similar")
     def similar(id: Identifier, limit: Positive = 12):
-        from ..embed import similar_photos
-
         try:
-            return similar_photos(conn, id, limit)
+            return similar_photos(conn, id, limit, index=similarity_index)
         except LookupError as e:
             return error(404, str(e))
 

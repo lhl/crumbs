@@ -77,6 +77,8 @@ When [saved SAM regions](regions.md#inspect-a-region) exist for a photo, the vie
 
 Open an evidence photo or a map preview and choose **Similar photos**. The viewer shows up to 12 nearest images, including photos without GPS. Move between matches with the arrow keys or thumbnail strip. **Back to original** returns to your starting image. A high cosine score indicates similar image features. It cannot establish a venue or meal.
 
+The local API caches up to 256 MiB of vectors, IDs and norms for one embedding model and dimension after the first request. Editing the embeddings invalidates this index. Larger collections use the same exact cosine search in streaming batches. The viewer and Ask share the index within one server. Photo dates and visit assignments always come from the current database snapshot.
+
 The comparison uses stored DINOv3 vectors locally and needs no inference server. Run `crumbs embed` with a local checkpoint first if the archive has no vectors. Only the same embedding label and dimension are compared. Keep `DINOV3_LABEL` distinct for different checkpoints.
 
 - `crumbs similar --photo 1` returns the nearest photos for media ID 1.

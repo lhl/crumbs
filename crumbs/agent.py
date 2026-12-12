@@ -119,9 +119,10 @@ def _compact(card):
 
 
 class Tools:
-    def __init__(self, conn, lat=None, lon=None, vision=None, *, approximate=False):
+    def __init__(self, conn, lat=None, lon=None, vision=None, *, approximate=False, similarity_index=None):
         self.conn, self.lat, self.lon = conn, lat, lon
         self.approximate = approximate
+        self.similarity_index = similarity_index
         self.vision = vision or _vision
         self.cards = {}  # visit_id -> full card, everything any tool returned
         self.photos = set()  # photo ids any tool returned (citable as [p<id>])
@@ -249,7 +250,7 @@ class Tools:
         if type(photo_id) is not int or photo_id not in self.photos:
             return {"error": "Choose a photo_id returned by an earlier lookup."}
         try:
-            matches = similar_photos(self.conn, photo_id)["results"]
+            matches = similar_photos(self.conn, photo_id, index=self.similarity_index)["results"]
         except (ValueError, LookupError) as e:
             return {"error": str(e)}
         hits = [{"photo_id": r["media_id"], "visit_id": r["visit_id"], "date": (r["captured_local"] or "")[:10],
@@ -351,12 +352,13 @@ def _clean(text):
     return text.strip()
 
 
-def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, *, approximate=False) -> dict:
+def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, *,
+              approximate=False, similarity_index=None) -> dict:
     if local := owner_questions.answer(conn, question):
         result, reason = local
         return {**result, "agent": {"used": False, "trace": [], "reason": reason}}
     t0 = time.time()
-    tools = Tools(conn, lat, lon, vision=vision, approximate=approximate)
+    tools = Tools(conn, lat, lon, vision=vision, approximate=approximate, similarity_index=similarity_index)
     specs = _tool_specs(lat is not None)
     messages: list[dict] = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
     trace, text, error = [], "", None

@@ -93,6 +93,7 @@ class Reservation:
     origin: str | None
     destination: str | None
     reference: str | None = field(repr=False)
+    train: tuple[str, str, str | None] | None = None
 
     def fields(self):
         return (self.kind, self.status, self.start, self.end, self.precision, self.start_utc,
@@ -118,7 +119,7 @@ def _reservation(item, kind):
     resource = item.get("reservationFor")
     if not isinstance(resource, dict):
         raise ValueError
-    name = flight = origin = destination = None
+    name = flight = origin = destination = train = None
     if kind in ("flight", "train"):
         begin, finish = resource.get("departureTime"), resource.get("arrivalTime")
         if kind == "flight":
@@ -131,6 +132,11 @@ def _reservation(item, kind):
                     raise ValueError
                 stops.append(label)
             name = " → ".join(stops)
+            number = str(resource.get("trainNumber") or "").strip().upper()
+            if (not re.fullmatch(r"(?:[A-Z]{1,8}[ -]?)?[0-9]{1,5}[A-Z]?", number)
+                    or number.replace(" ", "") == ref.upper().replace(" ", "")):
+                number = None
+            train = (stops[0], stops[1], number)
     else:
         name = _text(resource.get("name"))
         if kind == "lodging":
@@ -143,7 +149,7 @@ def _reservation(item, kind):
         else:
             begin, finish = resource.get("startDate"), resource.get("endDate")
     if name and ref and len(ref) >= 4 and ref.casefold() in name.casefold():
-        name = None
+        name = train = None
     start, start_utc, precision = _time(begin)
     end = end_utc = None
     if finish is not None:
@@ -151,7 +157,7 @@ def _reservation(item, kind):
         if mode != precision or (end_utc or end) <= (start_utc or start):
             raise ValueError
     return Reservation(kind, state, start, end, precision, start_utc, end_utc,
-                       name, flight, origin, destination, ref or None)
+                       name, flight, origin, destination, ref or None, train)
 
 
 class _Scripts(HTMLParser):

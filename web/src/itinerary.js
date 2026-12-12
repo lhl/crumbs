@@ -46,7 +46,7 @@ export function drawPlans(container, entries, esc) {
       continue;
     }
     const label = item.kind === 'flight'
-      ? `${item.flight_number} · ${item.origin} → ${item.destination}` : (item.name || '');
+      ? `${item.flight_number} · ${item.origin} → ${item.destination}` : [item.train_number, item.name].filter(Boolean).join(' · ');
     const timing = { timed: 'with UTC offset', floating: 'time zone unknown', date: 'all day · end date excluded' };
     const provider = { calendar: 'iCalendar', msgvault: 'Booking email', tripit: 'TripIt' }[item.provider] || item.provider;
     const note = item.provider === 'msgvault' ? ' · attendance unverified' : '';

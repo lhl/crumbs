@@ -46,6 +46,30 @@ def _receipts(conn, data, business):
                    "gap_seconds": int(gap)}
 
 
+def _trains(conn, data):
+    route = names.normalize(data["origin"]), names.normalize(data["destination"])
+    if not all(route) or route[0] == route[1]:
+        return
+    for row in conn.execute("""
+            SELECT p.id,p.starts_at,r.departure_station,r.arrival_station,r.train_number
+            FROM itinerary_events p JOIN mail_references r ON r.plan_id=p.id
+            WHERE p.kind='train' AND p.provider='msgvault' AND p.status='confirmed'
+              AND substr(p.starts_at,1,10)=? ORDER BY p.id""", (data["date"],)):
+        if (names.normalize(row["departure_station"]), names.normalize(row["arrival_station"])) != route:
+            continue
+        number = row["train_number"]
+        minute = row["starts_at"][11:16]
+        service = bool(data["service"] and number)
+        time = bool(data["time"] and minute)
+        if service and data["service"].replace(" ", "") != number.replace(" ", ""):
+            continue
+        if time and data["time"] != minute:
+            continue
+        if service or time:
+            yield {"provider": "msgvault", "events": [row["id"]],
+                   "basis": "train-route-service" if service else "train-route-time"}
+
+
 class Candidates:
     """Reuse lodging pairs for a page of documents. Discard after each read."""
 
@@ -65,6 +89,8 @@ class Candidates:
             return []
         if data["kind"] == "boarding_pass":
             return list(_flights(self.conn, data))
+        if data["kind"] == "train_ticket":
+            return list(_trains(self.conn, data))
         business = names.normalize(data["business"])
         core = names.core(business)
         if not names.distinctive(core) or core in {"hotel", "motel", "hostel", "resort", "ホテル", "旅館"}:
@@ -95,6 +121,8 @@ class Candidates:
                 name = (f"{plan['flight_number']} · {plan['origin']} → {plan['destination']}"
                         if plan["kind"] == "flight" else plan["name"])
                 record = {"name": name, "starts_at": plan["starts_at"]}
+                if plan.get("train_number"):
+                    record["name"] = f"{plan['train_number']} · {name}"
                 if plan["kind"] == "lodging":
                     record["ends_at"] = plan["ends_at"]
                 records.append(record)

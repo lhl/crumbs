@@ -152,6 +152,52 @@ class MailReaderTests(TestCase):
         self.assertEqual(Candidates(self.c).links(pass_), [])
         self.assertEqual(Candidates(self.c).links(hotel), [])
 
+    def test_train_departure_minute_or_service_and_conflicting_fields(self):
+        from test_document_links import fields
+
+        trip = {"departureStation": {"name": "First"}, "arrivalStation": {"name": "Second"},
+                "departureTime": "2025-03-01T12:05+09:00", "trainNumber": "EX 42"}
+        send(self.vault, 1, html(booking("TrainReservation", reservationFor=trip)))
+        self.run_import()
+        source = Candidates(self.c)
+        card = fields(kind="train_ticket", origin="FIRST", destination="Second", date_text="2025-03-01",
+                      service="EX42", time="12:05")
+        result, = source.links(card)
+        self.assertEqual(result, {"provider": "msgvault", "events": [1], "basis": "train-route-service"})
+        self.assertEqual(source.details(result)["records"][0]["name"], "EX 42 · First → Second")
+        self.assertEqual(source.links(card | {"time": None}), [result])
+        self.assertEqual(source.links(card | {"service": None})[0]["basis"], "train-route-time")
+        for change in ({"service": "EX43"}, {"time": "12:06"}, {"origin": "Elsewhere"}, {"date": "2025-03-02"},
+                       {"origin": "Second", "destination": "First"}, {"service": None, "time": None}):
+            self.assertFalse(source.links(card | change), change)
+        self.assertEqual(self.run_import()["train_backfills"], 0)
+        with self.c:
+            self.c.execute("UPDATE mail_references SET train_number=NULL,departure_station=NULL,arrival_station=NULL")
+        self.assertFalse(source.links(card))
+        self.assertEqual(self.run_import(dry_run=True)["train_backfills"], 1)
+        self.assertFalse(source.links(card))
+        self.assertEqual(self.run_import()["train_backfills"], 1)
+        self.assertEqual(source.links(card), [result])
+        send(self.vault, 2, html(booking("TrainReservation", reservationFor=trip | {"trainNumber": "EX45"})))
+        with self.assertRaisesRegex(ValueError, "Conflicting train"):
+            self.run_import()
+        self.assertEqual(len(ledger.read(self.c)["items"]), 1)
+        with self.vault:
+            self.vault.execute("UPDATE messages SET deleted_at=1 WHERE id=2")
+        send(self.vault, 3, html(booking("TrainReservation", status="Cancelled", reservationFor=trip)),
+             stamp="2025-02-01T00:00:00Z")
+        self.run_import()
+        self.assertFalse(source.links(card))
+
+    def test_train_service_field_omits_booking_reference(self):
+        trip = {"departureStation": {"name": "First"}, "arrivalStation": {"name": "Second"},
+                "departureTime": "2025-03-01T12:05", "trainNumber": "AB 123"}
+        send(self.vault, 1, html(booking("TrainReservation", reservationNumber="AB123", reservationFor=trip)))
+        self.run_import()
+        plan, = itinerary.events(self.c)
+        self.assertIsNone(plan["train_number"])
+        self.assertNotIn("AB123", json.dumps(plan))
+
     def test_email_stay_needs_unique_nearby_named_hotel_checkin_and_local_overnight(self):
         from test_checkins import add, fixture
         from test_history import add_trip

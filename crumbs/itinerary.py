@@ -189,6 +189,11 @@ def events(conn):
         """SELECT id,provider,kind,status,starts_at,ends_at,time_kind,starts_utc,ends_utc,
                   name,flight_number,origin,destination FROM itinerary_events
            ORDER BY COALESCE(starts_utc,starts_at),id""")]
+    if any(p["kind"] == "train" for p in plans):
+        numbers = dict(conn.execute("SELECT plan_id,train_number FROM mail_references WHERE train_number IS NOT NULL"))
+        for plan in plans:
+            if plan["kind"] == "train":
+                plan["train_number"] = numbers.get(plan["id"])
     return sorted(plans + flighty.events(conn), key=lambda e: (e["starts_utc"] or e["starts_at"], e["provider"], e["id"]))
 
 

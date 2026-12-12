@@ -7,6 +7,8 @@ const kinds = {
 };
 const basis = {
   'flight-route-day': 'Flight, route and departure date',
+  'train-route-service': 'Stations, departure date and train number',
+  'train-route-time': 'Stations, departure date and minute',
   'property-dates': 'Property and both dates',
   'merchant-day-time': 'Merchant and local date',
 };

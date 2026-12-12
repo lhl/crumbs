@@ -120,7 +120,7 @@ def _collect(db, secret, rules, stats):
             ref = ("reservation", record.reference) if record.reference else ("message", mid, i)
             key = _key(secret, "plan", scope, ref)
             row = (key, 0, revised, *record.fields(), None, None)
-            observations.append((row, mid, match, _key(secret, "rule", rules[match-1])))
+            observations.append((row, mid, match, _key(secret, "rule", rules[match-1]), record.train))
     return vault, observations
 
 
@@ -128,7 +128,7 @@ def import_mail(conn, path, rules_path, *, dry_run=False):
     """Keep one incoming message reference per version and no sender, subject, text or booking ID."""
     rules = _rules(rules_path)
     stats = {"matched": 0, "by_rule": [0] * len(rules), "unreadable": 0, "no_markup": 0,
-             "new_versions": 0, "duplicates": 0, "dry_run": dry_run}
+             "new_versions": 0, "duplicates": 0, "train_backfills": 0, "dry_run": dry_run}
     secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
     try:
         source = Path(path).expanduser()
@@ -142,26 +142,46 @@ def import_mail(conn, path, rules_path, *, dry_run=False):
     with conn:
         conn.execute("BEGIN" if dry_run else "BEGIN IMMEDIATE")
         pending = {}
-        for row, mid, rule, rule_key in observations:
+        backfill = {}
+        for row, mid, rule, rule_key, train in observations:
             version = row[:3]
             previous = conn.execute("""SELECT kind,status,starts_at,ends_at,time_kind,starts_utc,ends_utc,
-                       name,flight_number,origin,destination,lat,lon FROM itinerary_observations
+                       name,flight_number,origin,destination,lat,lon,id FROM itinerary_observations
                        WHERE provider='msgvault' AND event_key=? AND sequence=? AND revised_utc=?""", version).fetchone()
             if previous or version in pending:
-                prior = tuple(previous) if previous else pending[version][0][3:]
+                prior = previous[:-1] if previous else pending[version][0][3:]
                 if prior != row[3:]:
                     raise ValueError("Conflicting reservation versions. Check the selected messages and rules.")
+                if train:
+                    if previous:
+                        plan = previous[-1]
+                        source = conn.execute("""SELECT message_id,departure_station,arrival_station,train_number
+                                FROM mail_references WHERE plan_id=? AND vault_key=?""", (plan, vault)).fetchone()
+                        recorded = source[1:] if source and source[1] else backfill.get(plan)
+                        if not recorded and source and source[0] == mid:
+                            backfill[plan] = train
+                    else:
+                        recorded = pending[version][-1]
+                    if recorded and train != recorded:
+                        raise ValueError("Conflicting train reservations at the same revision time.")
                 stats["duplicates"] += 1
                 continue
-            pending[version] = (row, mid, rule, rule_key)
+            pending[version] = (row, mid, rule, rule_key, train)
         stats["new_versions"] = len(pending)
-        if not pending or dry_run:
+        stats["train_backfills"] = len(backfill)
+        if dry_run:
+            return stats
+        for plan, details in backfill.items():
+            conn.execute("""UPDATE mail_references SET departure_station=?,arrival_station=?,train_number=?
+                            WHERE plan_id=? AND departure_station IS NULL""", (*details, plan))
+        if not pending:
             return stats
         source_ref = _key(secret, "selection", vault, rules)
         batch = conn.execute("""INSERT INTO source_imports(kind,scope,source_ref)
                                  VALUES('msgvault','structured reservations',?)""", (source_ref,)).lastrowid
-        for row, mid, rule, rule_key in pending.values():
+        for row, mid, rule, rule_key, train in pending.values():
             plan = itinerary.insert_plan(conn, "msgvault", row, batch)
-            conn.execute("""INSERT INTO mail_references(plan_id,vault_key,message_id,rule_number,rule_key)
-                            VALUES (?,?,?,?,?)""", (plan, vault, mid, rule, rule_key))
+            conn.execute("""INSERT INTO mail_references(plan_id,vault_key,message_id,rule_number,rule_key,
+                            departure_station,arrival_station,train_number)
+                            VALUES (?,?,?,?,?,?,?,?)""", (plan, vault, mid, rule, rule_key, *(train or (None, None, None))))
     return stats

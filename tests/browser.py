@@ -82,6 +82,9 @@ def main(root):
         send(sample, 1, html(booking()))
         send(sample, 2, html([booking(reservationFor={"name": name}, checkinTime="2025-11-24",
                                       checkoutTime="2025-11-25") for name in ("Check-in Inn", "Planned Inn")]))
+        send(sample, 3, html(booking("TrainReservation", reservationFor={
+            "departureStation": {"name": "First"}, "arrivalStation": {"name": "Second"},
+            "departureTime": "2025-03-01T12:05+09:00", "trainNumber": "EX 42"})))
     rules = root / "rules.json"
     rules.write_text(json.dumps([{"domain": "reservations.example.invalid", "subject": "booking confirmed"}]))
     msgvault.import_mail(conn, local_mail, rules)
@@ -235,7 +238,8 @@ def main(root):
         expect(page.locator(".stay-review summary")).to_contain_text("You confirmed · Fictional Cottage")
         expect(page.locator(".leg-list button")).to_contain_text("1 confirmed")
         page.locator("[data-section=plans]").click()
-        expect(page.locator("#history .plan")).to_have_count(8)
+        expect(page.locator("#history .plan")).to_have_count(9)
+        expect(page.locator("#history-content")).to_contain_text("Train · EX 42 · First → Second")
         reservation = page.locator(".plan").filter(has_text="Blue Kite Inn")
         expect(reservation).to_contain_text("Booking email · confirmed")
         expect(reservation).to_contain_text("attendance unverified")

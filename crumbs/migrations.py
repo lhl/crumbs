@@ -914,6 +914,12 @@ def m50_mail_references(conn):
     _track_revisions(conn, "mail_references")
 
 
+def m51_train_fields(conn):
+    """Typed station names and service for owner comparisons to printed rail tickets."""
+    for field in ("departure_station", "arrival_station", "train_number"):
+        conn.execute(f"ALTER TABLE mail_references ADD COLUMN {field} TEXT")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -964,6 +970,7 @@ MIGRATIONS = [
     (48, "local video records and keyframes", m48_video_frames),
     (49, "unique Live Photo resource matches", m49_live_photos),
     (50, "private msgvault plan references", m50_mail_references),
+    (51, "rail reservation route and service", m51_train_fields),
 ]
 
 

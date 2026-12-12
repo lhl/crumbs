@@ -1,11 +1,16 @@
 # Incremental processing
 
 ```sh
+crumbs sources
 crumbs status
 crumbs run ~/Pictures/export
 crumbs run
 crumbs runs
 ```
+
+`sources` lists the built-in readers, marks network commands, and reports record counts and the most recent import record (UTC) for each source. These counts reflect evidence retained in the store. For example, they count the latest version of each check-in, active TripIt plans and all Flighty flights including cancellations. An import record is created when a batch starts. Replaying a file may reuse the same record, and the device uses one record across posts. Use `status` for the latest completed Foursquare sync.
+
+The registry in `crumbs/sources/` handles CLI registration and inventory. New readers accept a connection and parsed arguments, validate the source-specific format, own their transactions and return aggregate statistics. Attach a reader to a source with a count query, source import kinds, evidence description and explicit network setting. Keep private values out of both output and validation messages.
 
 `status` reports the selected model roles, evidence counts, missing inferences, stale reconstruction stages, and the latest unsuccessful or unfinished stage runs. It does not contact model servers. `extract` counts only targets identifiable from existing classifications, so the number can increase after classification.
 

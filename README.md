@@ -36,6 +36,7 @@ crumbs status
 This creates or migrates the ignored store under `data/crumbs/`, imports still photos, builds analysis images and groups the available evidence. Add any relevant sources before running again.
 
 ```sh
+crumbs sources
 crumbs import-locations exports/wanderings.json
 crumbs import-places data/places/region.osm.pbf
 crumbs import-places data/places/region.parquet

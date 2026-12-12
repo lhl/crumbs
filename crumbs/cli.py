@@ -9,7 +9,7 @@ Stages grow here as they are implemented (embed, group, classify, export).
 import argparse
 from pathlib import Path
 
-from . import config, db
+from . import config, db, sources
 
 
 def main(argv=None) -> int:
@@ -23,9 +23,7 @@ def main(argv=None) -> int:
     p_run.add_argument("--no-inference", action="store_true", help="rebuild from stored evidence without calling models")
     p_run.add_argument("--workers", type=int, default=4)
     sub.add_parser("init-db", help="create the SQLite schema")
-    p_imp = sub.add_parser("import-photos", help="import a photo tree (IMP-01)")
-    p_imp.add_argument("root")
-    p_imp.add_argument("--scope", default="")
+    sources.register(sub)
     sub.add_parser("stats", help="row counts per table")
     sub.add_parser("embed", help="DINOv3-embed all imported photos (EMB-01)")
     p_sim = sub.add_parser("similar", help="nearest photos or near-duplicate pairs from embeddings")
@@ -39,13 +37,6 @@ def main(argv=None) -> int:
     p_cls.add_argument("--workers", type=int, default=4)
     p_exp = sub.add_parser("export-spike", help="export private map GeoJSON for offline analysis")
     p_exp.add_argument("--out", default="-")
-    p_pois = sub.add_parser("import-places", help="offline OSM .osm/.pbf or Overture Places .parquet files")
-    p_pois.add_argument("paths", nargs="+")
-    p_pois.add_argument("--covered-cells", help="CSV of fully covered grid cells (i,j), including empty cells")
-    p_pf = sub.add_parser("places-fetch", help="ONLINE, opt-in: fetch OSM places (Overpass) for uncached ~1 km cells around food visits, then rebuild candidates")
-    p_pf.add_argument("--radius", type=int, default=300)
-    p_pf.add_argument("--limit", type=int, default=None, help="fetch at most this many cells")
-    p_pf.add_argument("--dry-run", action="store_true", help="only report how many cells would be fetched")
     p_cand = sub.add_parser("candidates", help="offline: rebuild GPS place candidates from the cached registry (run after group)")
     p_cand.add_argument("--radius", type=int, default=300)
     p_nb = sub.add_parser("nearby", help="search cached places near a coordinate")
@@ -56,20 +47,10 @@ def main(argv=None) -> int:
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
     sub.add_parser("evaluate-places", help="compare offline place guesses against independent check-ins")
-    p_flight = sub.add_parser("import-flighty", help="read a local Flighty flight history CSV")
-    p_flight.add_argument("path", type=Path)
-    p_trip = sub.add_parser("import-tripit", help="read a local TripIt iCalendar export")
-    p_trip.add_argument("path", type=Path)
     sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
     sub.add_parser("lodging", help="summarize overnight evidence away from home without naming a hotel")
-    p_check = sub.add_parser("import-foursquare", help="read local Foursquare check-in JSON")
-    p_check.add_argument("path", type=Path)
     p_creds = sub.add_parser("import-foursquare-credentials", help="import the owner token from legacy credentials")
     p_creds.add_argument("path", type=Path)
-    p_sync = sub.add_parser("sync-foursquare", help="ONLINE: read your own Foursquare check-ins")
-    p_sync.add_argument("--full", action="store_true", help="revisit older pages to capture edits")
-    p_loc = sub.add_parser("import-locations", help="import a Wanderings locations export (GeoJSON)")
-    p_loc.add_argument("path")
     sub.add_parser("stays", help="derive dwell stays from location history")
     sub.add_parser("tz", help="estimate camera UTC offsets for photos without a recorded one (GPS time/zone, track, neighbors)")
     sub.add_parser("backfill-time", help="re-read capture-time tags from the originals (recorded UTC offset, GPS time, file-name/folder dates)")
@@ -140,6 +121,23 @@ def main(argv=None) -> int:
     except ValueError as e:
         ap.error(str(e))
 
+    if args.cmd == "sources":
+        import json
+
+        print(json.dumps(sources.inventory(conn), indent=2))
+        return 0
+    if hasattr(args, "reader"):
+        try:
+            stats = args.reader.run(conn, args)
+        except (OSError, UnicodeError, OverflowError, RecursionError):
+            ap.error(f"{args.cmd} failed. Check the input and required tools.")
+        except ValueError as e:
+            ap.error(str(e))
+        if stats is not None:
+            print("import:" if args.cmd == "import-photos" else args.cmd + ":", stats)
+            return int(bool(stats.get("analysis_failed")))
+        return 0
+
     if args.cmd in ("run", "status"):
         import json
 
@@ -154,18 +152,6 @@ def main(argv=None) -> int:
         from .migrations import version
 
         print(f"schema ready at {config.DB_PATH} (schema version {version(conn)})")
-    elif args.cmd == "import-photos":
-        from .importer import import_photos
-
-        root = Path(args.root).expanduser()
-        try:
-            stats = import_photos(conn, root, args.scope or f"photos from {root.name}")
-        except OSError:
-            ap.error("Could not read the photo tree or run ExifTool")
-        except ValueError as e:
-            ap.error(str(e))
-        print("import:", stats)
-        return int(bool(stats["analysis_failed"]))
     elif args.cmd == "embed":
         from .embed import embed_all
 
@@ -212,17 +198,6 @@ def main(argv=None) -> int:
             Path(args.out).write_text(text)
             print(f"wrote {args.out}: {len(data['features'])} features, "
                   f"{len(data['visits'])} visits, {len(data['trips'])} trips")
-    elif args.cmd in ("import-flighty", "import-tripit"):
-        from .flighty import import_flighty
-        from .itinerary import import_tripit
-
-        reader = import_flighty if args.cmd == "import-flighty" else import_tripit
-        try:
-            print(args.cmd, reader(conn, args.path))
-        except OSError:
-            ap.error("Cannot read the local itinerary file")
-        except ValueError as e:
-            ap.error(str(e))
     elif args.cmd == "itinerary":
         import json
         from .itinerary import events
@@ -237,26 +212,6 @@ def main(argv=None) -> int:
                           "other_trip_checkins": len(report["other_checkins"]),
                           "nights_with": {key: sum(bool(n[key]) for n in report["nights"])
                                           for key in ("trip_id", "checkins", "photos", "plans", "nearby")}}, indent=2))
-    elif args.cmd == "import-places":
-        from .place_import import import_places
-
-        try:
-            print("import-places:", import_places(conn, args.paths, args.covered_cells))
-        except ImportError:
-            ap.error("Install offline place readers with pip install -e '.[places]'")
-        except (OSError, ValueError, KeyError, RuntimeError) as e:
-            ap.error(str(e))
-    elif args.cmd == "places-fetch":
-        from .places import build_candidates, fetch_places, needed_cells
-
-        need, missing = needed_cells(conn, args.radius)
-        n = min(len(missing), args.limit) if args.limit else len(missing)
-        print(f"places-fetch: {len(need)} cells around food visits, {len(need) - len(missing)} cached, {len(missing)} not yet fetched")
-        if args.dry_run or not n:
-            return 0
-        print(f"contacting OpenStreetMap Overpass for {n} cell bounding boxes (areas only; no photos or history)")
-        print("places-fetch:", fetch_places(conn, radius_m=args.radius, limit=args.limit))
-        print("candidates:", build_candidates(conn, radius_m=args.radius))
     elif args.cmd == "candidates":
         from .places import build_candidates
 
@@ -277,30 +232,6 @@ def main(argv=None) -> int:
         from .checkins import evaluate
 
         print(json.dumps(evaluate(conn), indent=2))
-    elif args.cmd in ("import-foursquare", "sync-foursquare"):
-        from . import foursquare, runs
-
-        def progress(count, total):
-            print(f"Read {count} of {total if total is not None else 'unknown'} check-ins", flush=True)
-
-        try:
-            if args.cmd == "sync-foursquare":
-                with runs.run(conn, args.cmd, "foursquare-v1", {"full": args.full}) as run:
-                    stats = run.stats = foursquare.sync(conn, full=args.full, progress=progress)
-            else:
-                stats = foursquare.import_file(conn, args.path)
-        except (OSError, ValueError) as e:
-            ap.error(str(e))
-        print(args.cmd, stats)
-    elif args.cmd == "import-locations":
-        from .locations import import_wanderings
-
-        try:
-            print("import-locations:", import_wanderings(conn, Path(args.path)))
-        except OSError:
-            ap.error("Cannot read the local track file")
-        except ValueError as e:
-            ap.error(str(e))
     elif args.cmd == "stays":
         from .locations import derive_stays
 

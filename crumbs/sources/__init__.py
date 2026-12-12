@@ -1,0 +1,104 @@
+"""Built-in sources shared by the CLI and the owner inventory.
+
+Each reader accepts a database connection and its parsed options. A source
+owns its interpretation of a record, its identity and its transactions.
+The inventory exposes only counts and import times, never file references.
+"""
+import argparse
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+import sqlite3
+
+from . import readers
+
+
+def _file(parser):
+    parser.add_argument("path", type=Path)
+
+
+def _photos(parser):
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--scope", default="")
+
+
+def _sync(parser):
+    parser.add_argument("--full", action="store_true", help="revisit older pages to capture edits")
+
+
+def _places(parser):
+    parser.add_argument("paths", nargs="+")
+    parser.add_argument("--covered-cells", help="CSV of fully covered grid cells (i,j), including empty cells")
+
+
+def _fetch(parser):
+    parser.add_argument("--radius", type=int, default=300)
+    parser.add_argument("--limit", type=int, help="fetch at most this many cells")
+    parser.add_argument("--dry-run", action="store_true", help="only report how many cells would be fetched")
+
+
+@dataclass(frozen=True)
+class Reader:
+    name: str
+    help: str
+    run: Callable[[sqlite3.Connection, argparse.Namespace], dict | None]
+    configure: Callable[[argparse.ArgumentParser], None] = _file
+    online: bool = False
+
+
+@dataclass(frozen=True)
+class Source:
+    key: str
+    title: str
+    evidence: str
+    records: str  # trusted SQL relation with an optional filter
+    kinds: tuple[str, ...]
+    commands: tuple[Reader, ...] = ()
+
+
+SOURCES = (
+    Source("photos", "Photos", "Original files, deduplicated by content", "media_items", ("photos",), (
+        Reader("import-photos", "import a photo tree", readers.photos, _photos),
+    )),
+    Source("wanderings", "Wanderings", "Recorded GPS points",
+           "location_records WHERE source='wanderings'", ("wanderings",), (
+        Reader("import-locations", "read a Wanderings GeoJSON export", readers.track),
+    )),
+    Source("device", "Owner device", "Positions posted to the local API",
+           "location_records WHERE source='owner-device'", ("device",)),
+    Source("foursquare", "Foursquare", "Check-ins, latest version per ID", "checkins", ("foursquare",), (
+        Reader("import-foursquare", "read local Foursquare check-in JSON", readers.checkins),
+        Reader("sync-foursquare", "read your own Foursquare check-ins", readers.sync, _sync, online=True),
+    )),
+    Source("tripit", "TripIt", "Active calendar plans", "itinerary_events", ("tripit",), (
+        Reader("import-tripit", "read a local TripIt iCalendar export", readers.tripit),
+    )),
+    Source("flighty", "Flighty", "Flight records, including cancellations", "flights", ("flighty",), (
+        Reader("import-flighty", "read a local Flighty flight history CSV", readers.flighty),
+    )),
+    Source("places", "Place directory", "OSM and Overture lookup records", "places", ("overture", "osm-extract"), (
+        Reader("import-places", "read offline OSM .osm/.pbf or Overture Places .parquet files", readers.places, _places),
+        Reader("places-fetch", "fetch OSM places with Overpass for uncached food areas, then rebuild candidates",
+               readers.fetch, _fetch, online=True),
+    )),
+)
+
+
+def register(sub):
+    sub.add_parser("sources", help="show source counts, latest imports and available readers offline")
+    for source in SOURCES:
+        for cmd in source.commands:
+            parser = sub.add_parser(cmd.name, help=("ONLINE: " if cmd.online else "") + cmd.help)
+            cmd.configure(parser)
+            parser.set_defaults(reader=cmd)
+
+
+def inventory(conn):
+    latest = dict(conn.execute("SELECT kind,max(imported_at) FROM source_imports GROUP BY kind"))
+    return [
+        {"key": source.key, "title": source.title, "evidence": source.evidence,
+         "records": conn.execute(f"SELECT count(*) FROM {source.records}").fetchone()[0],
+         "latest_import": max((latest[k] for k in source.kinds if k in latest), default=None),
+         "commands": [{"name": cmd.name, "online": cmd.online} for cmd in source.commands]}
+        for source in SOURCES
+    ]

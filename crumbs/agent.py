@@ -482,6 +482,10 @@ def _ground(tools: Tools, text: str, error):
 
 def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, *,
               approximate=False, similarity_index=None, owner=True) -> dict:
+    if not owner and owner_questions.intent(question):
+        return {"status": "unknown", "answer": "Owner access required.", "results": [],
+                "evidence": {"visits": [], "places": [], "media": []},
+                "agent": {"used": False, "trace": [], "reason": "Owner access required"}}
     if local := owner_questions.answer(conn, question):
         result, reason = local
         return {**result, "agent": {"used": False, "trace": [], "reason": reason}}

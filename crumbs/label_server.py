@@ -16,24 +16,18 @@ token (loopback), requests from non-local pages are refused (netguard.py).
 
 For phone labeling over a slow link, /img/ serves an optimized preview
 (640 px long edge, quality 68) generated once with ImageMagick into
-CRUMBS_DATA_DIR/previews/, not the 1024 px analysis JPEG. Previews are
-content-addressed by hash, so they are served with immutable caching.
+CRUMBS_DATA_DIR/previews/, not the 1024 px analysis JPEG. Previews are private and never fall back to originals.
 """
 
 import json
 import os
 import secrets
-import subprocess
-import sys
-import threading
+import re
+import sqlite3
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 
-from .images import MAGICK
-from . import config, db, netguard
-
-PREVIEW_DIR_NAME = "previews"
-PREVIEW_EDGE = 640
+from .images import ensure_preview
+from . import config, db, labels, netguard
 
 
 def geolocate(conn, lat, lon) -> dict:
@@ -54,53 +48,9 @@ def geolocate(conn, lat, lon) -> dict:
     return out
 
 
-# Derived, metadata-stripped JPEGs of the analysis copy, by size name:
-# (long edge px, JPEG quality, directory under CRUMBS_DATA_DIR). "small" is
-# the original labeler/API preview; "thumb" feeds photo grids; "large" is the
-# full analysis resolution for a photo viewer.
-PREVIEW_SIZES = {
-    "thumb": (256, 70, "previews-256"),
-    "small": (PREVIEW_EDGE, 68, PREVIEW_DIR_NAME),
-    "large": (1024, 82, "previews-1024"),
-}
-
-
-def preview_path(content_hash: str, size: str = "small") -> Path:
-    return config.DATA_DIR / PREVIEW_SIZES[size][2] / f"{content_hash}.jpg"
-
-
-def ensure_preview(content_hash: str, size: str = "small", strict: bool = False) -> Path:
-    """Return a stripped preview of the analysis image, creating it once.
-
-    Older analysis copies can keep their EXIF (including GPS); previews are
-    `-strip`ped. When ImageMagick fails, the labeler (owner-only, local)
-    falls back to the analysis image itself; `strict=True` callers (the
-    API) get the missing preview path instead, so an unstripped file is
-    never served.
-    """
-    edge, quality, _ = PREVIEW_SIZES[size]
-    src = config.ANALYSIS_DIR / f"{content_hash}.jpg"
-    dest = preview_path(content_hash, size)
-    if dest.exists():
-        return dest
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # Write under a per-call temp name, then rename: concurrent requests for
-    # the same photo must never read a half-written JPEG.
-    tmp = dest.with_name(f".{dest.stem}.{os.getpid()}.{threading.get_ident()}.jpg")
-    r = subprocess.run(
-        [MAGICK, str(src), "-resize", f"{edge}x{edge}>", "-strip", "-quality", str(quality), str(tmp)],
-        capture_output=True, text=True,
-    )
-    if r.returncode != 0 or not tmp.exists():
-        tmp.unlink(missing_ok=True)
-        print(f"warn: preview failed for {content_hash}: {r.stderr.strip()[:160]}", file=sys.stderr)
-        return dest if strict else src
-    os.replace(tmp, dest)
-    return dest
-
 PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Crumbs labeler</title>
 <style>
- body{font-family:system-ui;margin:.6rem auto;max-width:1240px;padding:0 .8rem;background:#111;color:#eee}
+ [hidden]{display:none!important} body{font-family:system-ui;margin:.6rem auto;max-width:1240px;padding:0 .8rem;background:#111;color:#eee}
  img{width:100%;max-height:74vh;object-fit:contain;background:#000;border-radius:8px}
  .row{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0}
  .layout{display:flex;gap:1rem;align-items:flex-start}
@@ -127,6 +77,7 @@ PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="wi
    <div id="loc" class="muted"></div>
   </div>
   <div class="controls">
+   <div id="message" role="alert"></div>
    <div class="cols">
     <div><h3>Category · keys 1-5</h3><div class="stack" id="cats"></div></div>
     <div><h3>Evidence · letter keys</h3><div class="stack" id="evs"></div></div>
@@ -146,6 +97,7 @@ PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="wi
  </div>
 </div>
 <script>
+history.replaceState(null, '', '/');
 let cur = null, chosen = null, evSel = new Set();
 let hist = [], hidx = -1;  // visited media_ids, for Back/Forward
 const CATS = ['sightseeing','trip','personal','food','other'];
@@ -154,20 +106,27 @@ const EVKEYS = {dish:'d',menu:'m',receipt:'c',sign:'g',storefront:'t',interior:'
 function modelCategory(c) { return CATS.includes(c) ? c : 'other'; }
 function show(d) {
   document.getElementById('prog').textContent = `— ${d.labeled} labeled / ${d.total} total`;
-  if (!d.item) { document.getElementById('meta').textContent = 'Queue empty. Done!'; document.getElementById('photo').src=''; return; }
   cur = d.item;
+  document.getElementById('save').disabled = !cur;
+  document.getElementById('skip').disabled = !cur;
+  document.getElementById('back').disabled = hidx<=0;
+  document.querySelector('.cols').parentElement.querySelectorAll('.cols, label').forEach(el => el.hidden = !cur);
+  if (!cur) {
+    document.getElementById('loc').textContent = '';
+    document.getElementById('suggest').textContent = ''; document.getElementById('meta').textContent = 'Queue empty. Done!'; document.getElementById('photo').removeAttribute('src'); return; }
   chosen = cur.user_category ? modelCategory(cur.user_category) : modelCategory(cur.category);
   evSel = new Set(cur.user_category ? (cur.user_evidence || []) : (cur.evidence_types || []));
   document.getElementById('photo').src = '/img/' + cur.media_id + '.jpg';
-  document.getElementById('meta').textContent = `#${cur.media_id} · ${cur.captured_at || 'no time'} · ${cur.rel_path}` + (cur.user_category ? ` · your label: ${cur.user_category} (saving overwrites)` : '');
-  document.getElementById('suggest').innerHTML =
-    `<p>Model: <b>${cur.category}</b> · evidence: ${(cur.evidence_types||[]).join(', ') || '—'}` +
-    (cur.candidates?.length ? `<br>Place candidates: ${cur.candidates.map(c=>`${c.name} (${Math.round(c.distance_m)}m)`).join(' · ')}` : '') + `</p>`;
+  document.getElementById('meta').textContent = `#${cur.media_id} · ${cur.captured_at || 'no time'}` + (cur.user_category ? ` · your label: ${cur.user_category} (saving adds a revision)` : '');
+  document.getElementById('suggest').textContent =
+    `Model · ${cur.category || 'no prediction'} · evidence · ${(cur.evidence_types||[]).join(', ') || '—'}` +
+    (cur.candidates?.length ? ` · Place candidates · ${cur.candidates.map(c=>`${c.name} (${Math.round(c.distance_m)}m)`).join(' · ')}` : '');
   const L = cur.location;
   document.getElementById('loc').textContent = !L ? '📍 no GPS for this photo' :
     `📍 ${[L.city, L.region, L.country].filter(Boolean).join(', ') || 'unknown area'} · ${L.lat}, ${L.lon}` +
     (L.nearest_place ? ` · nearest place: ${L.nearest_place} (${L.nearest_place_m} m)` : '') + ' · offline approx.';
-  document.getElementById('dishes').value = ''; document.getElementById('place').value = '';
+  document.getElementById('dishes').value = cur.user_dishes.join(', ');
+  document.getElementById('place').value = cur.user_place;
   document.getElementById('evnew').value = '';
   renderCats(); renderEvs();
 }
@@ -191,49 +150,71 @@ function renderCats() {
     el.appendChild(b);
   });
 }
-async function advance() {
-  if (hidx < hist.length - 1) {
-    hidx++;
-    const r = await fetch('/api/item/' + hist[hidx]); show(await r.json()); return;
+let busy = false;
+const statusLine = document.getElementById('message');
+async function run(action) {
+  if (busy) return;
+  busy = true;
+  document.querySelector('.controls').inert = true;
+  statusLine.textContent = '';
+  try { await action(); }
+  catch (error) { statusLine.textContent = error.message || 'Request failed. Try again.'; }
+  finally {
+    document.querySelector('.controls').inert = false;
+    busy = false;
   }
-  const r = await fetch('/api/next?exclude=' + hist.join(',')); const d = await r.json();
-  if (d.item) { hist.push(d.item.media_id); hidx = hist.length - 1; }
+}
+async function move(index) {
+  if (index < 0) return;
+  const prior = index < hist.length;
+  const r = await fetch(prior ? '/api/item/' + hist[index] : '/api/next?exclude=' + hist.join(','));
+  if (!r.ok) throw new Error('Could not load photo. Try again.');
+  const d = await r.json();
+  if (d.item && !prior) hist.push(d.item.media_id);
+  hidx = index;
   show(d);
 }
-async function back() {
-  if (hidx <= 0) return;
-  hidx--;
-  const r = await fetch('/api/item/' + hist[hidx]); show(await r.json());
-}
-async function next() { advance(); }
-async function save() {
+function advance() { return run(() => move(Math.min(hist.length, hidx+1))); }
+function back() { return run(() => move(hidx-1)); }
+function save() {
   if (!cur) return;
-  const extra = document.getElementById('evnew').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
-  const body = { media_id: cur.media_id, category: chosen, evidence: [...new Set([...evSel, ...extra])],
-    dishes: document.getElementById('dishes').value.split(',').map(s=>s.trim()).filter(Boolean),
-    place: document.getElementById('place').value.trim() };
-  await fetch('/api/label', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
-  advance();
+  return run(async () => {
+    const extra = document.getElementById('evnew').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+    const body = { media_id: cur.media_id, revision: cur.revision, category: chosen,
+      evidence: [...new Set([...evSel, ...extra])],
+      dishes: document.getElementById('dishes').value.split(',').map(s=>s.trim()).filter(Boolean),
+      place: document.getElementById('place').value.trim() };
+    const r = await fetch('/api/label', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    if (!r.ok) {
+      const result = await r.json().catch(() => ({}));
+      throw new Error(result.error || 'Could not save. Check your connection and try again.');
+    }
+    cur.revision = (await r.json()).revision;
+    try { await move(hidx+1); }
+    catch { throw new Error('Saved. Press Skip to retry loading the next photo.'); }
+  });
 }
 document.getElementById('save').onclick = save;
 document.getElementById('skip').onclick = advance;
 document.getElementById('back').onclick = back;
 document.addEventListener('keydown', (e) => {
+  if (busy || e.repeat) return;
+  if (!cur) { if (e.key === 'ArrowLeft') back(); return; }
   if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') save(); return; }
   const i = ['1','2','3','4','5'].indexOf(e.key);
   if (i >= 0) { chosen = CATS[i]; renderCats(); return; }
-  if (e.key === 'Enter') { save(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); save(); return; }
   if (e.key === 'ArrowRight') { advance(); return; }
   if (e.key === 'ArrowLeft') { back(); return; }
-  if (e.key === 's') { next(); return; }
+  if (e.key === 's') { advance(); return; }
   const ev = Object.keys(EVKEYS).find(k => EVKEYS[k] === e.key.toLowerCase());
   if (ev) { evSel.has(ev) ? evSel.delete(ev) : evSel.add(ev); renderEvs(); }
 });
-next();
+advance();
 </script>"""
 
 
-_ITEM_SQL = """SELECT m.id AS media_id, m.rel_path, m.captured_local AS captured_at, m.content_hash, m.gps_lat, m.gps_lon,
+_ITEM_SQL = """SELECT m.id AS media_id, m.captured_local AS captured_at, m.gps_lat, m.gps_lon,
                   json_extract(c.labels_json, '$.category') AS category,
                   json_extract(c.labels_json, '$.evidence_types') AS evidence_types
            FROM media_items m
@@ -256,7 +237,7 @@ def _next_row(conn, cache, exclude=()):
             cache.clear()
             cache[key] = ids
         skip = {int(x) for x in exclude}
-        skip.update(r[0] for r in conn.execute("SELECT media_id FROM labels WHERE field='category'"))
+        skip.update(r[0] for r in conn.execute("SELECT media_id FROM labels WHERE field='category' AND source='user'"))
         mid = next((m for m in cache[key] if m not in skip), None)
         return conn.execute(_ITEM_SQL + " WHERE m.id=?", (mid,)).fetchone() if mid is not None else None
     finally:
@@ -277,25 +258,16 @@ def _build_item(conn, row):
                ORDER BY vc.distance_m LIMIT 6""", (visit_id,))]
     r["candidates"] = cands
     r["location"] = geolocate(conn, r["gps_lat"], r["gps_lon"]) if r["gps_lat"] is not None else None
-    # Latest user labeling pass, so Back can show (and correct) prior labels.
-    user = conn.execute(
-        "SELECT field, value FROM labels WHERE media_id = ? AND source = 'user' ORDER BY id",
-        (r["media_id"],),
-    ).fetchall()
-    r["user_category"] = None
-    r["user_evidence"] = []
-    for field, value in user:
-        if field == "category":
-            r["user_category"] = value
-            r["user_evidence"] = []
-        elif field == "evidence":
-            r["user_evidence"].append(value)
+    user = labels.read(conn, r["media_id"])
+    r.update(revision=user["revision"], user_category=user["category"], user_evidence=user["evidence"],
+             user_dishes=user["dishes"], user_place=user["place"])
+    del r["gps_lat"], r["gps_lon"]
     return r
 
 
 def _counts(conn):
     (total,) = conn.execute("SELECT COUNT(*) FROM media_items").fetchone()
-    (labeled,) = conn.execute("SELECT COUNT(DISTINCT media_id) FROM labels WHERE field = 'category'").fetchone()
+    (labeled,) = conn.execute("SELECT COUNT(DISTINCT media_id) FROM labels WHERE field = 'category' AND source='user'").fetchone()
     return labeled, total
 
 
@@ -304,7 +276,7 @@ COOKIE = "crumbs_label"
 
 def make_handler(conn, token: str | None = None):
     import hmac
-    from http.cookies import SimpleCookie
+    from http.cookies import CookieError, SimpleCookie
     from urllib.parse import parse_qs, urlparse
 
     queue = {}
@@ -315,14 +287,17 @@ def make_handler(conn, token: str | None = None):
 
         def _supplied_token(self):
             q = parse_qs(urlparse(self.path).query).get("token", [""])[0]
-            if q:
+            if q and self.command == "GET" and urlparse(self.path).path == "/":
                 return q, True
-            jar = SimpleCookie(self.headers.get("Cookie", ""))
+            try:
+                jar = SimpleCookie(self.headers.get("Cookie", ""))
+            except CookieError:
+                return "", False
             return (jar[COOKIE].value if COOKIE in jar else ""), False
 
         def _allowed(self):
             """Token check (non-loopback binds) or local-page check (loopback)."""
-            if not netguard.request_allowed(self.headers, bool(token)):
+            if self.headers.get("Sec-Fetch-Site") == "cross-site" or not netguard.request_allowed(self.headers, bool(token)):
                 self.send_error(403, "request from a non-local page refused")
                 return False
             if not token:
@@ -338,6 +313,11 @@ def make_handler(conn, token: str | None = None):
             if getattr(self, "_set_cookie", False):
                 self.send_header("Set-Cookie", f"{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/")
                 self._set_cookie = False
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; "
+                             "script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             super().end_headers()
 
         def _json(self, obj, code=200):
@@ -351,49 +331,37 @@ def make_handler(conn, token: str | None = None):
         def do_GET(self):
             if not self._allowed():
                 return
-            if urlparse(self.path).path == "/":
+            path = urlparse(self.path).path
+            if path == "/":
                 body = PAGE.encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path.startswith("/img/"):
-                media_id = int(self.path.split("/")[2].split(".")[0])
-                (h,) = conn.execute("SELECT content_hash FROM media_items WHERE id = ?", (media_id,)).fetchone()
-                f = ensure_preview(h)
-                etag = f'"{h}-{f.stat().st_size}"'
-                if self.headers.get("If-None-Match") == etag:
-                    self.send_response(304)
-                    self.end_headers()
-                    return
+                return
+            if match := re.fullmatch(r"/img/([0-9]{1,18})\.jpg", path):
+                row = conn.execute("SELECT content_hash FROM media_items WHERE id=?", (int(match[1]),)).fetchone()
+                f = ensure_preview(row[0]) if row else None
+                if f is None:
+                    return self.send_error(404)
                 body = f.read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/jpeg")
                 self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
-                self.send_header("ETag", etag)
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path.startswith("/api/item/"):
-                media_id = int(self.path.split("/")[3])
-                row = conn.execute(_ITEM_SQL + " WHERE m.id = ?", (media_id,)).fetchone()
-                labeled, total = _counts(conn)
-                if row is None:
-                    self._json({"item": None, "labeled": labeled, "total": total})
-                    return
-                self._json({"item": _build_item(conn, row), "labeled": labeled, "total": total})
-            elif self.path.startswith("/api/next"):
+                return
+            if match := re.fullmatch(r"/api/item/([0-9]{1,18})", path):
+                row = conn.execute(_ITEM_SQL + " WHERE m.id = ?", (int(match[1]),)).fetchone()
+            elif path == "/api/next":
                 qs = parse_qs(urlparse(self.path).query)
-                exclude = [x for x in qs.get("exclude", [""])[0].split(",") if x.strip().isdigit()]
+                exclude = [x for x in qs.get("exclude", [""])[0].split(",") if re.fullmatch(r"[0-9]{1,18}", x)]
                 row = _next_row(conn, queue, exclude)
-                labeled, total = _counts(conn)
-                if row is None:
-                    self._json({"item": None, "labeled": labeled, "total": total})
-                    return
-                self._json({"item": _build_item(conn, row), "labeled": labeled, "total": total})
             else:
-                self.send_error(404)
+                return self.send_error(404)
+            labeled, total = _counts(conn)
+            self._json({"item": _build_item(conn, row) if row else None, "labeled": labeled, "total": total})
 
         def do_POST(self):
             if not self._allowed():
@@ -404,21 +372,26 @@ def make_handler(conn, token: str | None = None):
             if self.path != "/api/label":
                 self.send_error(404)
                 return
-            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            mid = int(data["media_id"])
-            conn.execute("INSERT INTO labels (media_id, field, value, source) VALUES (?, 'category', ?, 'user')",
-                         (mid, data["category"]))
-            for ev in data.get("evidence", []):
-                conn.execute("INSERT INTO labels (media_id, field, value, source) VALUES (?, 'evidence', ?, 'user')",
-                             (mid, str(ev).strip().lower()))
-            for dish in data.get("dishes", []):
-                conn.execute("INSERT INTO labels (media_id, field, value, source) VALUES (?, 'dish', ?, 'user')",
-                             (mid, dish))
-            if data.get("place"):
-                conn.execute("INSERT INTO labels (media_id, field, value, source) VALUES (?, 'place', ?, 'user')",
-                             (mid, data["place"]))
-            conn.commit()
-            self._json({"ok": True})
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65536:
+                    return self._json({"error": "invalid JSON body size"}, 413)
+                data = json.loads(self.rfile.read(length))
+            except (ValueError, RecursionError):
+                return self._json({"error": "body must be JSON"}, 400)
+            if not isinstance(data, dict):
+                return self._json({"error": "body must be a JSON object"}, 400)
+            try:
+                saved = labels.save(conn, data.get("media_id", 0), data)
+            except ValueError as error:
+                return self._json({"error": str(error)}, 400)
+            except LookupError:
+                return self._json({"error": "no such photo"}, 404)
+            except labels.StaleLabel:
+                return self._json({"error": "Labels changed. Reopen this photo before editing."}, 409)
+            except sqlite3.Error:
+                return self._json({"error": "Could not save. Try again."}, 503)
+            self._json({"ok": True, "revision": saved["revision"]})
 
     return Handler
 
@@ -431,6 +404,8 @@ def label_token(host: str) -> str | None:
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765, token: str | None = None):
+    if host not in netguard.LOOPBACK_NAMES and not (token or "").strip():
+        raise ValueError("non-loopback labeler requires a token")
     conn = db.connect(config.DB_PATH)
     db.init_schema(conn)
     HTTPServer((host, port), make_handler(conn, token)).serve_forever()

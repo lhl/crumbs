@@ -152,6 +152,58 @@ class LabelerGuardTests(unittest.TestCase):
             c.execute("UPDATE classifications SET labels_json=? WHERE media_id=1", (json.dumps({"category": "food"}),))
         self.assertEqual(next_id(), 1)
 
+    def test_labels_are_validated_atomic_revisable_and_private(self):
+        from crumbs import config, labels, score
+        from test_ask_review import build_store
+
+        build_store(self.conn)
+        srv = _Server(label_server.make_handler(self.conn), label_server.HTTPServer)
+        self.addCleanup(srv.close)
+        headers = {"Content-Type": "application/json"}
+
+        def post(**changes):
+            data = {"media_id": 1, "revision": 0, "category": "food", **changes}
+            return srv.request("POST", "/api/label", headers, json.dumps(data).encode())[0].status
+
+        for invalid in ({"media_id": True}, {"revision": False}, {"category": "unknown"}, {"dishes": "x"},
+                        {"evidence": [{}]}, {"place": "x"*251}, {"media_id": 2**70}):
+            self.assertEqual(post(**invalid), 400)
+        self.assertEqual(post(media_id=99), 404)
+        self.assertEqual(srv.request("POST", "/api/label", headers, b"x" * 65537)[0].status, 413)
+        self.assertEqual(srv.request("POST", "/api/label", headers, b"[")[0].status, 400)
+        self.conn.execute("CREATE TRIGGER interrupt BEFORE INSERT ON labels WHEN NEW.field='dish' "
+                          "BEGIN SELECT RAISE(ABORT,'break'); END")
+        self.assertEqual(post(dishes=["soup"]), 503)
+        self.assertEqual(labels.read(self.conn, 1)["revision"], 0)
+        self.conn.execute("DROP TRIGGER interrupt")
+        self.assertEqual(post(evidence=["Dish", "dish"], dishes=["soup"], place="Tea"), 200)
+        self.assertEqual(post(), 409)
+        r, raw = srv.request("GET", "/api/item/1")
+        self.assertIn("no-store", r.getheader("Cache-Control"))
+        self.assertNotIn(b"hash1", raw)
+        self.assertNotIn(b"synthetic.jpg", raw)
+        item = json.loads(raw)["item"]
+        self.assertEqual(item["user_dishes"], ["soup"])
+        self.assertEqual(item["user_evidence"], ["dish"])
+        self.assertEqual(item["user_place"], "Tea")
+        self.assertEqual(post(revision=item["revision"]), 200)
+        self.assertEqual(score.latest_labels(self.conn)[1], {"category": ["food"]})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM labels").fetchone()[0], 5)
+        root = Path(self.temp.name)
+        (root / "hash1.jpg").write_bytes(b"do not serve")
+        with patch.object(config, "DATA_DIR", root), patch.object(config, "ANALYSIS_DIR", root):
+            for path in ("/img/1.jpg", "/img/99.jpg", "/img/abc", "/api/item/x"):
+                r, raw = srv.request("GET", path)
+                self.assertEqual(r.status, 404)
+                self.assertNotIn(b"do not serve", raw)
+            (root / "previews/hash1.jpg").write_bytes(b"stripped")
+            r, raw = srv.request("GET", "/img/1.jpg")
+            self.assertEqual(raw, b"stripped")
+            self.assertIn("no-store", r.getheader("Cache-Control"))
+        with self.assertRaises(ValueError):
+            label_server.serve("0.0.0.0", token=" ")
+
+
     def test_lan_bind_requires_token_then_cookie(self):
         with patch.dict(os.environ, {"CRUMBS_LABEL_TOKEN": ""}):
             token = label_server.label_token("0.0.0.0")

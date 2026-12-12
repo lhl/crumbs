@@ -30,6 +30,7 @@ def latest_labels(conn) -> dict:
             entry["category"] = [value]
             entry.pop("dish", None)  # a re-label starts a fresh pass:
             entry.pop("evidence", None)  # earlier sets do not leak into it
+            entry.pop("place", None)
         else:
             entry.setdefault(field, []).append(value)
 

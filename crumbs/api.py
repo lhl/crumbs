@@ -349,15 +349,15 @@ def make_handler(conn):
             served): size=thumb (256 px), small (640 px, default), or large
             (1024 px). Bearer-protected like every /v1 route; never falls
             back to the unstripped analysis file."""
-            from .label_server import PREVIEW_SIZES, ensure_preview
+            from .images import PREVIEW_SIZES, ensure_preview
 
             if size not in PREVIEW_SIZES:
                 return self._json({"error": f"size must be one of {', '.join(PREVIEW_SIZES)}"}, 400)
             r = conn.execute("SELECT content_hash FROM media_items WHERE id = ?", (media_id,)).fetchone()
             if r is None:
                 return self._json({"error": "no such media"}, 404)
-            f = ensure_preview(r["content_hash"], size, strict=True)
-            if not f.exists():
+            f = ensure_preview(r["content_hash"], size)
+            if f is None:
                 return self._json({"error": "no analysis image for this media"}, 404)
             return self._bytes(f.read_bytes(), "image/jpeg")
 

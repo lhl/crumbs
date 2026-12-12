@@ -309,8 +309,10 @@ def _vision(conn, media_id, question, timeout=120):
         return "(no such photo)"
     path = config.ANALYSIS_DIR / f"{h[0]}.jpg"
     if not path.exists():
-        from .label_server import ensure_preview  # local import: keeps agent import light
+        from .images import ensure_preview
         path = ensure_preview(h[0])
+        if path is None:
+            return "(photo unavailable)"
     return _read_image(path, question, timeout)
 
 

@@ -13,7 +13,7 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
 
 from crumbs.images import MAGICK
-from crumbs import api, config, db, flighty
+from crumbs import api, config, db, flighty, label_server
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
@@ -187,6 +187,31 @@ def main(root):
         expect(page.locator("#btn-history")).to_be_hidden()
         expect(page.locator("#ask-box")).to_be_hidden()
         assert not any("/v1/" in u for u in requests)
+        with serve(label_server.make_handler(db.ThreadLocalConnection(store), "test")) as labeler:
+            page.goto(labeler + "/?token=test")
+            expect(page.locator("#meta")).to_contain_text("#1")
+            assert page.url == labeler + "/"
+            page.wait_for_function("document.querySelector('#photo').naturalWidth > 0")
+            page.locator("#dishes").fill("miso soup")
+            page.locator("#place").fill("Synthetic Grill")
+            page.route("**/api/label", lambda r: r.fulfill(status=503, json={"error": "Try again"}), times=1)
+            page.locator("#save").click()
+            expect(page.locator("#message")).to_contain_text("Try again")
+            expect(page.locator("#meta")).to_contain_text("#1")
+            page.keyboard.press("Enter")
+            expect(page.locator("#meta")).to_contain_text("#3")
+            page.locator("#back").click()
+            expect(page.locator("#place")).to_have_value("Synthetic Grill")
+            expect(page.locator("#dishes")).to_have_value("miso soup")
+            page.locator("#skip").click()
+            expect(page.locator("#meta")).to_contain_text("#3")
+            page.locator("#skip").click()
+            expect(page.locator("#meta")).to_contain_text("#2")
+            page.locator("#skip").click()
+            expect(page.locator("#save")).to_be_disabled()
+            page.locator("#back").click()
+            expect(page.locator("#meta")).to_contain_text("#2")
+
         assert not errors, errors
         browser.close()
     print("Browser history, review, viewer and Ask passed")

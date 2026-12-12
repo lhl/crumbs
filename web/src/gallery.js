@@ -209,5 +209,11 @@ export function createGallery({ panel, viewer, describe, actions = [], neighbors
     else if (e.key === 'ArrowRight') step(1);
   });
 
-  return { show, open, close, shown: () => glist };
+  function rename(previous, name) {
+    if (title !== previous) return;
+    title = name;
+    panel.querySelector('.g-head b').textContent = name;
+  }
+
+  return { show, open, close, rename, shown: () => glist };
 }

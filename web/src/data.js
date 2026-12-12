@@ -103,15 +103,27 @@ export function photoThumb(p, size = 56) {
 const TRIP_COLORS = ['#e4572e', '#2a9d8f', '#4361ee', '#f4a261', '#8338ec', '#06d6a0', '#ef476f', '#118ab2'];
 const EMOJI_ALL = { food: '🍽️', sightseeing: '📷', trip: '🧭', personal: '🏠', unknown: '❔', unclassified: '📍' };
 
+function mapTitle(name, dates) {
+  return `${name ? `${name}, ` : 'Trip '}${dates}`;
+}
+
+export function updateTripName({ key, name }) {
+  // The trip ID may have been reused while the map was open.
+  const trip = TRIPS.find(t => t.nameKey === key);
+  if (!trip) return;
+  const previous = trip.name;
+  trip.name = mapTitle(name, trip.dates);
+  if (previous !== trip.name) return { previous, name: trip.name, id: trip.id };
+}
+
 // Only the authenticated owner API supplies personal map data.
 export function parseMapData(data, source) {
   if (!data?.features?.length) return null;
-  TRIPS = (data.trips || []).map((t, i) => ({
-    id: `trip-${t.id}`,
-    // Offline place name from the pipeline (group.py), plus the dates.
-    name: `${t.name ? `${t.name}, ` : 'Trip '}${String(t.started_at).slice(0, 10)} → ${String(t.ended_at).slice(0, 10)}`,
-    color: TRIP_COLORS[i % TRIP_COLORS.length],
-  }));
+  TRIPS = (data.trips || []).map((t, i) => {
+    const dates = `${String(t.started_at).slice(0, 10)} → ${String(t.ended_at).slice(0, 10)}`;
+    return { id: `trip-${t.id}`, dates, nameKey: t.name_key, name: mapTitle(t.name, dates),
+      color: TRIP_COLORS[i % TRIP_COLORS.length] };
+  });
   const visits = new Map((data.visits || []).map((v) => [v.id, v]));
   const photos = data.features.map((f) => {
     const p = f.properties;

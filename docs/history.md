@@ -61,6 +61,10 @@ Use `crumbs events` for an aggregate inventory or `crumbs events 2025-03-01` for
 
 ## Trip names
 
+In **History → Trips**, open a trip and choose **Rename trip** or **Name this trip**. Edit the title and select **Save name**. Search Trips by either name. **Edit trip name** lets you restore the suggestion. If two tabs disagree, reload the trips and review the latest name before editing again.
+
+If a rebuild changes a trip’s photo set, **Unmatched trip names** appears in Trips. You can reuse a name on the appropriate trip, keep it for the original group or clear it.
+
 Crumbs suggests a title using the most frequently observed towns and countries on away stops. An owner name takes precedence in History, Stays and the private map. It leaves the original suggestion, trip boundaries, source data and scoring untouched. The read-only agent and `export-spike` do not receive owner names.
 
 The first page of `GET /v1/history?trip=5` includes `trip_name` with `name`, `suggested` and `source`. To save a title, send its `trip_id`, `key` and `revision` to `POST /v1/trip-name` with `name` set to a printable string up to 160 characters. Send `name: null` to restore the generated name. The server returns 409 if the trip or answer changed.

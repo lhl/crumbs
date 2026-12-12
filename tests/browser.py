@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright, expect
 
 from asgi_server import live_api
 from crumbs.images import MAGICK
-from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments
+from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
@@ -49,6 +49,11 @@ def main(root):
     db.init_schema(conn)
     build_store(conn)
     add_trip(conn)
+    with conn:
+        conn.execute("UPDATE trip_visits SET visit_id=3 WHERE visit_id=2")
+    trip_names.rename(conn, 5, trip_names.titles(conn)[5]["key"], 0, "Old grouping")
+    with conn:
+        conn.execute("UPDATE trip_visits SET visit_id=2 WHERE visit_id=3")
     add_vectors(conn)
     conn.execute("UPDATE media_items SET gps_lat=35.0,gps_lon=135.0 WHERE id<3")
     conn.execute("UPDATE review_questions SET priority=5 WHERE id=10")
@@ -135,7 +140,39 @@ def main(root):
         page.locator("#history-back").click()
         expect(page.locator("#history .ask-card")).to_have_count(1)
         page.locator("[data-section=trips]").click()
+        page.locator(".trip-name summary").click()
+        expect(page.locator(".trip-name")).to_contain_text("Old grouping")
+        page.get_by_text("Clear saved name", exact=True).click()
+        expect(page.locator(".trip-name")).to_have_count(0)
         page.locator(".history-tile").click()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator(".trip-name summary").click()
+        expect(page.locator(".trip-name input")).to_have_value("Tea trail")
+        page.locator(".trip-name input").fill("Spring <b>京都</b>")
+        page.locator(".save-name").click()
+        expect(page.locator("#history-title")).to_have_text("Spring <b>京都</b>")
+        expect(page.locator("#trip-select")).to_contain_text("Spring <b>京都</b>")
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        page.locator("#history-back").click()
+        page.locator("#history-tools input").fill("tea trail")
+        expect(page.locator(".history-tile")).to_contain_text("Named by you")
+        page.locator(".history-tile").click()
+        page.locator(".trip-name summary").click()
+        expect(page.locator(".trip-name")).to_contain_text("Suggested · Tea trail")
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        conn = db.connect(store)
+        current_title = trip_names.titles(conn)[5]
+        trip_names.rename(conn, 5, current_title["key"], current_title["revision"], "Other tab")
+        conn.close()
+        page.locator(".reset-name").click()
+        page.get_by_text("Reload trips", exact=True).click()
+        expect(page.locator(".history-tile")).to_contain_text("Other tab")
+        page.locator(".history-tile").click()
+        page.locator(".trip-name summary").click()
+        page.locator(".reset-name").click()
+        expect(page.locator("#history-title")).to_have_text("Tea trail")
+        expect(page.locator("#trip-select")).not_to_contain_text("Other tab")
+        page.set_viewport_size({"width": 1280, "height": 720})
         expect(page.locator("#history .ask-card")).to_have_count(2)
         expect(page.locator(".leg-list button")).to_contain_text("Near Kyoto")
         expect(page.locator(".leg-list button")).to_contain_text("1 GPS night")

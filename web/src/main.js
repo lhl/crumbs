@@ -2,7 +2,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
-import { generatePhotos, loadRealData, photoThumb, TRIPS } from './data.js';
+import { generatePhotos, loadRealData, photoThumb, TRIPS, updateTripName } from './data.js';
 import { apiFetch, setImg } from './api.js';
 import { createStatus } from './status.js';
 import { createInbox } from './review.js';
@@ -206,7 +206,7 @@ function describe(p) {
   const visit = v ? `Visit ${esc(String(v.started_at).slice(0, 16))} → ${esc(String(v.ended_at).slice(11, 16))} · ${v.photo_count} photo${v.photo_count === 1 ? '' : 's'}` : 'not in a visit';
   const ev = (p.evidence || []).map((e) => `<span class="chip">${esc(e)}</span>`).join('');
   return `<div><b>${esc(when(p))}</b> · ${esc(p.emoji || '')} ${esc(p.category)} ${ev}</div>
-    <div class="muted">${esc(p.title)} · ${esc(tripName(p.tripId))} · ${visit}${p.lat != null ? ` · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : ''}</div>`;
+    <div class="muted">${esc(p.title)} · <span data-trip-label="${esc(p.tripId)}">${esc(tripName(p.tripId))}</span> · ${visit}${p.lat != null ? ` · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : ''}</div>`;
 }
 
 const labelPhoto = createLabeler();
@@ -511,6 +511,15 @@ const inbox = createInbox({ renderCards, esc, onOpen: () => { setPlaying(false);
   onClose: () => map.resize() });
 const archive = createHistory({
   renderCards, esc,
+  onTripName(row) {
+    const changed = updateTripName(row);
+    if (!changed) return;
+    fillTripOptions();
+    if (activeTrip === changed.id) gallery.rename(changed.previous, changed.name);
+    for (const el of document.querySelectorAll('[data-trip-label]')) {
+      if (el.dataset.tripLabel === changed.id) el.textContent = changed.name;
+    }
+  },
   onOpen: () => { setPlaying(false); inbox.close(); },
   onClose: () => map.resize(),
   showPhoto(p, tripId) {

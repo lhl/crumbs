@@ -152,6 +152,16 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #history-title { outline: none; }
 #history nav, #history-tools, .stop-nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
 #history-tools:empty { display: none; }
+#trip-select { max-width: min(430px, 80vw); }
+.trip-name { font-size: 14px; line-height: 1.5; width: min(100%, 520px); }
+.trip-name summary { color: #14523f; font-weight: 650; }
+.trip-name form { padding: 14px; border-radius: 12px; background: #fff; border: 1px solid #dfe6e1; margin-top: 10px; }
+.trip-name form div { display: flex; flex-wrap: wrap; gap: 8px; }
+.trip-name input { display: block; margin-top: 4px; }
+.trip-name p { margin: 8px 0 12px; color: #52665d; }
+.trip-name [role=status]:not(:empty) { display: block; margin-top: 8px; }
+#history .save-name { background: #14523f; color: white; }
+#history-content > .trip-name { margin-bottom: 16px; }
 #history button, #history select, #history input { font-size: 14px; padding: 8px 14px; border-color: #b0c6be; }
 #history input { border: 1px solid #b0c6be; border-radius: 10px; width: min(100%, 420px); }
 #history button:hover { border-color: #14523f; }

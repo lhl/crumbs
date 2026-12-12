@@ -5,13 +5,14 @@ import { apiFetch, setImg } from './api.js';
 import { drawLodging, drawPlans } from './itinerary.js';
 import { dayCell, drawEvents, legend } from './events.js';
 import { photoBrowser, descriptionMarkup } from './photo-search.js';
+import { tripNameEditor, unmatchedNames } from './trip-names.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const dateRange = (a, b) => a === b ? a : `${a} – ${b}`;
 const time = (stamp) => stamp?.slice(11, 16) || '';
 
-export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, showPhoto }) {
+export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, showPhoto, onTripName }) {
   const panel = get('history');
   const toggle = get('btn-history');
   const title = get('history-title');
@@ -94,13 +95,19 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
 
   function results(initial = 24) {
     const isPlace = section === 'places';
-    const items = index[section].filter((item) => [item.title, ...(item.aliases || []), item.first, item.last]
+    const items = index[section].filter((item) => [item.title, item.suggested, ...(item.aliases || []), item.first, item.last]
       .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
     status.textContent = isPlace
       ? `${count(items.length, 'place')} · ${count(index.unknown_places, 'stop')} still unnamed. Suggestions need your review.`
       : `${count(items.length, 'trip')} · inferred from visits away from home`;
     content.innerHTML = '<div class="history-grid"></div>';
     const grid = content.firstElementChild;
+    if (!isPlace) {
+      const snapshot = index;
+      unmatchedNames(content, index.detached_trip_names, row => {
+        snapshot.detached_trip_names = snapshot.detached_trip_names.filter(t => t !== row);
+      }, reloadTrips);
+    }
     function add(limit = 24) {
       for (const item of items.slice(grid.childElementCount, grid.childElementCount + limit)) {
         const b = document.createElement('button');
@@ -110,6 +117,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
           ${item.aliases ? `<small>Also listed as ${esc(item.aliases.join(' · '))}</small>` : ''}
           <small>${esc(dateRange(item.first, item.last))}</small>
           <small>${count(item.count, 'visit')} · ${count(item.photos, 'photo')}</small>
+          ${item.name_source === 'owner' ? '<small class="origin">Named by you</small>' : ''}
           ${isPlace ? `<small class="origin">${esc(item.basis)} · ${state}</small>` : ''}</span>`;
         b.onclick = () => push(isPlace ? 'place' : 'trip', item.key, item.title);
         grid.append(b);
@@ -283,11 +291,33 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     };
   }
 
+  function reloadTrips() {
+    section = 'trips';
+    query = '';
+    open();
+  }
+
+  function editTitle(initial) {
+    const snapshot = index;
+    const current = stack.at(-1);
+    function apply(row, visible) {
+      const item = snapshot?.trips.find(t => t.key === row.trip_id);
+      const heading = row.name || 'Unnamed trip';
+      if (item) Object.assign(item, { title: heading, name_source: row.source, suggested: row.suggested });
+      current.heading = heading;
+      if (visible && stack.at(-1) === current) title.textContent = heading;
+      onTripName(row);
+    }
+    apply(initial, true);
+    tripNameEditor(tools, initial, apply, reloadTrips);
+  }
+
   async function timeline(offset = 0) {
     const { kind, key, heading } = stack.at(-1);
     if (!offset) reset(heading);
     const page = await read({ [kind]: key, offset });
     if (!page) return;
+    if (page.trip_name) editTitle(page.trip_name);
     status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' ? 'source dates' : 'camera local time'}`;
     if (page.events) drawEvents(content, page.events, { esc, showPhotos });
     const onReview = page.segments?.length ? outline(page.segments) : null;

@@ -338,6 +338,30 @@ def m17_place_lookup(conn):
     conn.execute("CREATE INDEX candidates_by_place ON visit_place_candidates(place_id,visit_id)")
 
 
+def m18_itineraries(conn):
+    """Source itinerary observations kept separate from visits and actual travel."""
+    _script(conn, """
+    CREATE TABLE itinerary_observations (
+        id INTEGER PRIMARY KEY,
+        provider TEXT NOT NULL, event_key TEXT NOT NULL,
+        sequence INTEGER NOT NULL, revised_utc TEXT NOT NULL,
+        kind TEXT NOT NULL, status TEXT NOT NULL,
+        starts_at TEXT NOT NULL, ends_at TEXT, time_kind TEXT NOT NULL,
+        starts_utc TEXT, ends_utc TEXT,
+        name TEXT, flight_number TEXT, origin TEXT, destination TEXT,
+        lat REAL, lon REAL,
+        import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        provenance TEXT NOT NULL DEFAULT 'observed',
+        UNIQUE(provider,event_key,sequence,revised_utc)
+    );
+    CREATE VIEW itinerary_latest AS
+        SELECT e.* FROM itinerary_observations e WHERE id=(
+            SELECT id FROM itinerary_observations i WHERE i.provider=e.provider AND i.event_key=e.event_key
+            ORDER BY i.sequence DESC,i.revised_utc DESC LIMIT 1);
+    CREATE VIEW itinerary_events AS SELECT * FROM itinerary_latest WHERE status!='cancelled'
+    """)
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -355,6 +379,7 @@ MIGRATIONS = [
     (15, "inferred visit check-in evidence", m15_visit_checkins),
     (16, "incremental stage revisions", m16_pipeline),
     (17, "reverse place and candidate lookup", m17_place_lookup),
+    (18, "versioned itinerary observations", m18_itineraries),
 ]
 
 

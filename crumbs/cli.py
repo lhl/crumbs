@@ -54,6 +54,9 @@ def main(argv=None) -> int:
     p_ps = sub.add_parser("place-search", help="search cached places by name")
     p_ps.add_argument("text")
     sub.add_parser("evaluate-places", help="compare offline place guesses against independent check-ins")
+    p_trip = sub.add_parser("import-tripit", help="read a local TripIt iCalendar export")
+    p_trip.add_argument("path", type=Path)
+    sub.add_parser("itinerary", help="show active itinerary events separately from recorded visits")
     p_check = sub.add_parser("import-foursquare", help="read local Foursquare check-in JSON")
     p_check.add_argument("path", type=Path)
     p_sync = sub.add_parser("sync-foursquare", help="ONLINE: read your own Foursquare check-ins")
@@ -185,6 +188,20 @@ def main(argv=None) -> int:
             Path(args.out).write_text(text)
             print(f"wrote {args.out}: {len(data['features'])} features, "
                   f"{len(data['visits'])} visits, {len(data['trips'])} trips")
+    elif args.cmd == "import-tripit":
+        from .itinerary import import_tripit
+
+        try:
+            print("import-tripit:", import_tripit(conn, args.path))
+        except OSError:
+            ap.error("Cannot read the local TripIt calendar")
+        except ValueError as e:
+            ap.error(str(e))
+    elif args.cmd == "itinerary":
+        import json
+        from .itinerary import events
+
+        print(json.dumps(events(conn), indent=2, ensure_ascii=False))
     elif args.cmd == "import-places":
         from .place_import import import_places
 

@@ -33,7 +33,7 @@ from .geo import haversine_m, locate
 STOP_GAP_MIN = 60
 STOP_RADIUS_M = 300
 MAX_GAP_DAYS = 2
-ALGO = f"group-v2(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m,trip=away>{home.AWAY_KM:g}km)+{home.ALGO}"
+ALGO = f"group-v3(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m,trip=daily-away>{home.AWAY_KM:g}km)+{home.ALGO}"
 PREFIX = "group-"
 
 
@@ -142,16 +142,19 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
     # Farthest observation from home per local day, and when (UTC) the day was away.
     far: dict[str, float] = defaultdict(float)
     seen_days: set[str] = set()
+    away_visits = set()
 
     def note(day: str, lat, lon):
         h = homes.at(day)
         assert h is not None  # Empty home indexes return before trip assembly.
         seen_days.add(day)
-        far[day] = max(far[day], haversine_m(h["lat"], h["lon"], lat, lon) / 1000.0)
+        distance = haversine_m(h["lat"], h["lon"], lat, lon) / 1000.0
+        far[day] = max(far[day], distance)
+        return distance
 
     for v in visits:
-        if v["lat"] is not None:
-            note(v["local_date"], v["lat"], v["lon"])
+        if v["lat"] is not None and note(v["local_date"], v["lat"], v["lon"]) > home.AWAY_KM:
+            away_visits.add(v["id"])
     for local, lat, lon in obs:
         note(local.date().isoformat(), lat, lon)
 
@@ -177,8 +180,9 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
         h = homes.at(first)
         assert h is not None
         cand = [v for d in span for v in by_day.get(d, [])]
-        away = [v for v in cand if v["lat"] is not None
-                and haversine_m(h["lat"], h["lon"], v["lat"], v["lon"]) / 1000.0 > home.AWAY_KM]
+        # A move can put a different home on the last day. Keep the starting
+        # period as context, but use each stop's own baseline for the boundaries.
+        away = [v for v in cand if v["id"] in away_visits]
         if not away:
             continue  # away only by the location track: no photos to put in a trip
         t0, t1 = min(v["start_utc"] for v in away), max(v["end_utc"] for v in away)

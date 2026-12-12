@@ -50,6 +50,23 @@ class StopTests(unittest.TestCase):
 
 
 class HomeTripTests(unittest.TestCase):
+    def test_move_across_a_trip_ends_at_the_last_away_stop_for_that_day(self):
+        s = Store()
+        self.addCleanup(s.c.close)
+        for day in range(5, 21):
+            s.photo(f"2025-01-{day:02d} 23:00:00", HOME)
+            s.photo(f"2025-02-{day:02d} 23:00:00", TAIPEI, offset=480)
+        before = s.photo("2025-01-31 09:00:00", HOME)
+        outbound = s.photo("2025-01-31 15:00:00", (35.68, 139.76))
+        last_away = s.photo("2025-02-01 10:00:00", HOME)
+        after = s.photo("2025-02-01 19:00:00", TAIPEI, offset=480)
+        stats = group_all(s.c)
+        self.assertEqual((stats["home_periods"], stats["trips"]), (2, 1))
+        members = [mid for vid, in s.c.execute("SELECT visit_id FROM trip_visits") for mid in _members(s.c, vid)]
+        self.assertEqual(sorted(members), [outbound, last_away])
+        self.assertFalse({before, after}.intersection(members))
+        self.assertNotIn("Taipei", s.c.execute("SELECT name FROM trips").fetchone()[0])
+
     def build(self):
         s = Store()
         d0 = date(2025, 1, 1)

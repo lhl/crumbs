@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright, expect
 
 from asgi_server import live_api
 from crumbs.images import MAGICK
-from crumbs import api, config, db, flighty, label_server, place_links
+from crumbs import api, config, db, flighty, label_server, place_links, segments
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
@@ -52,6 +52,9 @@ def main(root):
     conn.execute("UPDATE review_questions SET priority=5 WHERE id=10")
     conn.commit()
     add_night(conn)
+    with conn:
+        conn.execute("UPDATE visits SET started_utc=datetime(started_at,'-9 hours'), ended_utc=datetime(ended_at,'-9 hours')")
+    segments.build(conn)
     flights = root / "flights.csv"
     write_csv(flights, flight(Date="2025-11-24", **{"Gate Departure (Scheduled)": "2025-11-24T01:00",
                                                    "Gate Arrival (Scheduled)": "2025-11-24T14:00",
@@ -116,6 +119,13 @@ def main(root):
         page.locator("[data-section=trips]").click()
         page.locator(".history-tile").click()
         expect(page.locator("#history .ask-card")).to_have_count(2)
+        expect(page.locator(".leg-list button")).to_contain_text("Near Kyoto")
+        expect(page.locator(".leg-list button")).to_contain_text("1 GPS night")
+        page.locator(".leg-list button").click()
+        expect(page.locator("#history .ask-card")).to_have_count(2)
+        expect(page.locator(".overnight")).to_contain_text("Check-in Inn")
+        page.locator("#history-back").click()
+        expect(page.locator(".leg-list button")).to_be_focused()
         page.locator(".trip-context > summary").click()
         expect(page.locator(".trip-context .plan")).to_have_count(4)
         expect(page.locator(".trip-context .overnight")).to_contain_text("Planned Inn")
@@ -124,6 +134,7 @@ def main(root):
         page.locator(".stay-review input").fill("Fictional Cottage")
         page.locator(".stay-confirm").click()
         expect(page.locator(".stay-review summary")).to_contain_text("You confirmed · Fictional Cottage")
+        expect(page.locator(".leg-list button")).to_contain_text("1 confirmed")
         page.locator("[data-section=plans]").click()
         expect(page.locator("#history .plan")).to_have_count(4)
         expect(page.locator("#history-content")).to_contain_text("AAA → BBB")

@@ -22,7 +22,7 @@ class PipelineTests(TestCase):
 
     def test_noop_then_only_affected_stages(self):
         c = self.c
-        expected = ["tz", "group", "stays", "correlate", "place-links", "candidates", "reconcile"]
+        expected = ["tz", "group", "stays", "segments", "correlate", "place-links", "candidates", "reconcile"]
         self.assertEqual(pipeline.status(c)["stale"], expected)
         with patch("crumbs.classify.classify_one", side_effect=AssertionError("reused previous checkpoint")):
             self.assertEqual(list(pipeline.run(c)), expected)

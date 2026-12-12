@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, itinerary, lodging, moments
+from . import ask, itinerary, lodging, moments, segments
 
 PAGE_SIZE = 16
 
@@ -40,10 +40,12 @@ def _stops(conn, kind="", value=None):
              LEFT JOIN current_place_links pl ON pl.provider=c.provider AND pl.venue_id=c.venue_id AND pl.state='linked'
              LEFT JOIN places p ON p.id=pl.place_id
              LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'"""
-    if where:
+    if kind == "segment":
+        sql += " WHERE v.id IN (SELECT visit_id FROM segment_visits WHERE segment_id=?)"
+    elif where:
         sql += f" WHERE {where}=?"
     sql += " ORDER BY COALESCE(v.started_utc,v.started_at),v.id"
-    for row in conn.execute(sql, (value,) if where else ()):
+    for row in conn.execute(sql, (value,) if where or kind == "segment" else ()):
         place = ask.visit_place(conn, row["id"])
         key, basis = _identity(place, row)
         if kind == "place" and key != value:
@@ -124,9 +126,9 @@ def _inspect(conn, vid, ex):
 
 def read(conn, params):
     """Index, paged timeline or one detailed stop from a consistent snapshot."""
-    kinds = [key for key in ("day", "trip", "place", "visit") if key in params]
+    kinds = [key for key in ("day", "trip", "segment", "place", "visit") if key in params]
     if len(kinds) > 1 or any(len(params[key]) != 1 for key in kinds):
-        raise ValueError("Choose one day, trip, place or visit")
+        raise ValueError("Choose one day, trip, segment, place or visit")
     offset = int(params.get("offset", ["0"])[0])
     if offset < 0:
         raise ValueError("Expected a nonnegative offset")
@@ -136,8 +138,13 @@ def read(conn, params):
             return index(conn)
         kind = kinds[0]
         value = params[kind][0]
+        segment = None
+        if kind == "segment":
+            segment = conn.execute("SELECT * FROM current_trip_segments WHERE id=?", (value,)).fetchone()
+            if segment is None:
+                raise LookupError("No matching trip segment")
         stops = list(_stops(conn, kind, value))
-        if not stops:
+        if not stops and segment is None:
             raise LookupError("No matching visits")
         page = stops[offset:offset + PAGE_SIZE]
         ex = ask._latest_extractions(conn, [s["visit_id"] for s in page])
@@ -155,6 +162,17 @@ def read(conn, params):
             trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
             out["plans"] = [event for event in itinerary.events(conn) if itinerary.overlaps(event, trip)]
             out["lodging"] = lodging.evidence(conn, trip["id"])
+            out["segments"] = segments.outline(conn, trip["id"])
+            by_night = dict(conn.execute("""SELECT night_key,segment_id FROM segment_nights n
+                JOIN current_trip_segments s ON s.id=n.segment_id WHERE s.trip_id=?""", (trip["id"],)))
+            for night in out["lodging"]["nights"]:
+                night["segment_id"] = by_night.get(night["review"]["key"])
+        if segment is not None and not offset:
+            keys = {r[0] for r in conn.execute("SELECT night_key FROM segment_nights WHERE segment_id=?", (value,))}
+            if keys:
+                stay = lodging.evidence(conn, segment["trip_id"])
+                out["lodging"] = {**stay, "other_checkins": [],
+                                  "nights": [n for n in stay["nights"] if n["review"]["key"] in keys]}
         return out
     finally:
         conn.execute("RELEASE history_read")

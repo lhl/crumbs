@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 from typing import Callable
 
-from . import checkins, classify, config, embed, extract, foursquare, group, locations, model_endpoints, place_links, places, reconcile, runs, signage, tz
+from . import checkins, classify, config, embed, extract, foursquare, group, locations, model_endpoints, place_links, places, reconcile, runs, segments, signage, tz
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,8 @@ def stages():
         Stage("group", group.ALGO, ("media_items", "tz_estimates", "location_records"),
               ("visits", "visit_media", "home_periods", "trips", "trip_visits"), group.group_all),
         Stage("stays", locations.STAY_ALGO, ("location_records",), ("stays",), locations.derive_stays),
+        Stage("segments", segments.ALGO, ("visits", "trips", "trip_visits", "home_periods", "stays"),
+              ("trip_segments", "segment_visits", "segment_nights"), segments.build),
         Stage("correlate", "correlate-v1", ("visits", "stays", "location_records", "tz_estimates"),
               ("visit_stays",), lambda c: _record(c, "correlate", "correlate-v1", locations.correlate)),
         Stage("place-links", place_links.ALGO, ("places", "place_sources", "checkin_observations"),
@@ -68,7 +70,8 @@ def status(conn):
     models = {role: model_endpoints.endpoint(role).storage_model for role in ("decision", "vision", "general")}
     counts = {name: conn.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in (
         "media_items", "current_classification", "current_extraction", "visits", "trips", "stays", "places",
-        "checkins", "visit_checkins", "current_place_links", "corrections", "itinerary_events", "flights")}
+        "checkins", "visit_checkins", "current_place_links", "corrections", "itinerary_events", "flights",
+        "current_trip_segments")}
     counts["open_questions"] = conn.execute("SELECT count(*) FROM review_questions WHERE status='open'").fetchone()[0]
     pending = {"classify": len(_pending_classifications(conn)), "extract": len(extract.extraction_targets(conn, active=True)),
                "embed": _pending_vectors(conn)}

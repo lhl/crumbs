@@ -195,20 +195,78 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     }
   }
 
+  function outline(legs) {
+    const parent = stack.at(-1);
+    const details = document.createElement('details');
+    details.className = 'trip-legs';
+    details.open = legs.length <= 6 || !!parent.leg;
+    details.innerHTML = `<summary>${count(legs.length, 'trip leg')} · approximate areas</summary>
+      <p>Grouped by distance and time. Names come from overnight GPS points or nearby towns.
+      Gaps can separate visits to the same area.</p>
+      <div class="leg-list"></div>`;
+    content.append(details);
+    const list = details.querySelector('.leg-list');
+    const filter = document.createElement('input');
+    filter.type = 'search';
+    filter.placeholder = 'Find an area or date';
+    filter.setAttribute('aria-label', 'Filter trip legs');
+    if (legs.length > 6) list.before(filter);
+
+    function draw(restoreFocus = false) {
+      const text = filter.value.trim().toLowerCase();
+      list.replaceChildren();
+      for (const leg of legs) {
+        const area = leg.area ? `Near ${leg.area} · ${leg.country}` : 'Area unknown';
+        const dates = dateRange(leg.first_day || 'Unknown date', leg.last_day || 'Unknown date');
+        if (!`${area} ${dates}`.toLowerCase().includes(text)) continue;
+        const btn = document.createElement('button');
+        const source = { overnight: 'overnight GPS', stops: 'photo stops', unknown: 'no reliable area' };
+        btn.innerHTML = `<b>${leg.position}. ${esc(area)}</b>
+          <small>${esc(dates)} · ${source[leg.basis]}</small>
+          <span>${count(leg.visits, 'visit')} · ${count(leg.nights, 'GPS night')}
+          ${leg.confirmed ? ' · ' + leg.confirmed + ' confirmed' : ''}</span>`;
+        btn.onclick = () => {
+          parent.leg = leg.id;
+          push('segment', leg.id, `${area} · ${dates}`);
+        };
+        list.append(btn);
+        if (restoreFocus && parent.leg === leg.id && !text) {
+          btn.focus({ preventScroll: true });
+          btn.scrollIntoView({ block: 'nearest' });
+        }
+      }
+      if (!list.childElementCount) list.textContent = 'No matching legs.';
+    }
+    filter.oninput = () => draw();
+    draw(true);
+    return (id, change) => {
+      const leg = legs.find(l => l.id === id);
+      if (leg && change) {
+        leg.confirmed += change;
+        const top = list.scrollTop;
+        draw();
+        list.scrollTop = top;
+      }
+    };
+  }
+
   async function timeline(offset = 0) {
     const { kind, key, heading } = stack.at(-1);
     if (!offset) reset(heading);
     const page = await read({ [kind]: key, offset });
     if (!page) return;
     status.textContent = `${count(page.total, 'visit')} · camera local time`;
-    if (page.plans?.length || page.lodging?.nights.length || page.lodging?.other_checkins.length) {
+    const onReview = page.segments?.length ? outline(page.segments) : null;
+    if (kind === 'segment' && page.lodging) {
+      drawLodging(content, page.lodging, { esc, push, showPhoto, inTrip: true });
+    } else if (page.plans?.length || page.lodging?.nights.length || page.lodging?.other_checkins.length) {
       const details = document.createElement('details');
       details.className = 'trip-context';
       details.innerHTML = `<summary>Plans and overnight evidence · ${count(page.plans.length, 'event')} · ${count(page.lodging.nights.length, 'night')}</summary>
         <p>Plans and nearby hotels are clues. Only your answers confirm a stay.</p>`;
       content.append(details);
       drawPlans(details, page.plans, esc);
-      drawLodging(details, page.lodging, { esc, push, showPhoto, inTrip: true });
+      drawLodging(details, page.lodging, { esc, push, showPhoto, inTrip: true, onReview });
     }
     for (const s of page.stops) {
       const row = document.createElement('article');

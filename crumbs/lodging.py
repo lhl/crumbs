@@ -82,6 +82,16 @@ def _answer(conn, key):
     return {"key": key, "revision": 0, "decision": None, "name": None, **(dict(row) if row else {})}
 
 
+def trip_nights(conn):
+    """Raw away-dwell observations for segmentation, independent of lodging decisions."""
+    homes = home.HomeIndex(list(conn.execute("SELECT * FROM home_periods")))
+    trips = list(conn.execute("SELECT * FROM trips WHERE started_utc IS NOT NULL AND ended_utc IS NOT NULL"))
+    for key, night, stamp, stay in _nights(conn, homes):
+        instant = stamp.isoformat(" ")
+        if trip := _trip(trips, instant):
+            yield trip["id"], key, night, instant, stay
+
+
 def review(conn, key, revision, decision, name=None):
     """Confirm only what the owner supplied. A suggested property is never preselected."""
     if (type(revision) is not int or revision < 0 or decision not in ("stay", "dismiss", "clear")

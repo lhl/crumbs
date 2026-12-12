@@ -13,7 +13,17 @@ Use the review form on a stop to confirm, reject, skip, or name the place when a
 
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.
 
-The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop and trip IDs can change on regrouping.
+The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop, trip and segment IDs can change on regrouping.
+
+## Trip legs
+
+Open **History → Trips** and select a trip. Expand **Trip legs** to open an approximate area and see just its visits and overnight evidence. Longer outlines have a filter for area names and displayed dates. A GPS night means the location track covered 03:00. Confirmed stays have a separate count. A leg with no photos can still have a GPS night.
+
+`crumbs run --no-inference` builds the outline locally. Within a trip, the stage orders timed stops and overnight points by UTC. A leg follows the first point within 25 km, in the same estimated country and time zone. A gap over 36 hours, an unknown area or a change in these bounds breaks the grouping. Untimed visits stay in the full trip. Dates span camera days and the evening labels of overnight points.
+
+The label uses the most frequent area at overnight points, or at stops if there are no such nights. Crumbs uses the offline GeoNames town within 15 km or its region within 40 km. Otherwise the area stays unknown. The radius, time gap and approximate names are heuristics. The outline cannot establish a route or an exact municipal boundary.
+
+The first page of `GET /v1/history?trip=5` includes `segments`. Pass a returned ID as `?segment=1` to open that leg. After input changes, outlines stay hidden until the segment stage runs again.
 
 ## Inspect detected regions
 

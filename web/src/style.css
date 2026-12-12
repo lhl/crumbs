@@ -204,7 +204,13 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   .v-related button { flex-basis: 44px; height: 44px; }
   .v-meta { max-height: 50px; overflow: auto; }
 }
-.other-stays, .trip-context { max-width: 720px; margin: 12px auto; font-size: 14px; }
+.other-stays, .trip-context, .trip-legs { max-width: 720px; margin: 12px auto; font-size: 14px; }
+.trip-legs summary { cursor: pointer; font-weight: 650; }
+.trip-legs p { line-height: 1.5; }
+.trip-legs input { max-width: 100%; margin-bottom: 8px; }
+.leg-list { display: grid; gap: 6px; max-height: 46vh; overflow: auto; }
+#history .leg-list button { border-radius: 12px; display: grid; gap: 4px; text-align: left; overflow-wrap: anywhere; }
+.leg-list small { font-size: 12px; color: #42665d; }
 .other-stays > div { padding: 8px 0; border-top: 1px solid #ddd; }
 #history .overnight, #history .plan { font-size: 14px; line-height: 1.55; }
 #history .plan b, .night-head b { font-size: 16px; }

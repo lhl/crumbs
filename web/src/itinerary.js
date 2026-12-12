@@ -54,7 +54,7 @@ export function drawPlans(container, entries, esc) {
   }
 }
 
-export function drawLodging(container, report, { esc, push, inTrip, showPhoto }) {
+export function drawLodging(container, report, { esc, push, inTrip, showPhoto, onReview }) {
   function tripLink(el, r) {
     if (!inTrip && r.trip_id) {
       const btn = document.createElement('button');
@@ -101,11 +101,11 @@ export function drawLodging(container, report, { esc, push, inTrip, showPhoto })
       row.append(btn);
       setImg(btn.querySelector('img'), p.media_id, 'thumb');
     }
-    reviewNight(row, n);
+    reviewNight(row, n, onReview);
   }
 }
 
-function reviewNight(row, night) {
+function reviewNight(row, night, onReview) {
   const details = document.createElement('details');
   details.className = 'stay-review';
   details.innerHTML = `<summary></summary><form>
@@ -152,11 +152,13 @@ function reviewNight(row, night) {
         message.textContent = result.error || 'Unable to save this answer.';
         return;
       }
+      const wasConfirmed = night.review.decision === 'stay';
       night.review = result;
       update();
       message.textContent = '';
       details.open = false;
       summary.focus();
+      onReview?.(night.segment_id, Number(result.decision === 'stay') - Number(wasConfirmed));
     } catch {
       message.textContent = 'Could not confirm the save. Reopen Stays to check the answer.';
     } finally {

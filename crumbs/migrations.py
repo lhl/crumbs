@@ -520,6 +520,42 @@ def m28_lodging_reviews(conn):
     """)
 
 
+def m29_trip_segments(conn):
+    """Keep the trip outline separate from its mutable stop and dwell inputs."""
+    _script(conn, """
+    CREATE VIEW segment_revision AS SELECT sum(revision) AS rev FROM revisions
+        WHERE dataset IN ('visits','trips','trip_visits','home_periods','stays');
+    CREATE TABLE trip_segments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL, started_utc TEXT NOT NULL, ended_utc TEXT NOT NULL,
+        first_day TEXT, last_day TEXT, zone TEXT,
+        area TEXT, level TEXT CHECK(level IN ('city','region')), country TEXT,
+        confidence TEXT NOT NULL CHECK(confidence IN ('approximate','unknown')),
+        basis TEXT NOT NULL, revision INTEGER NOT NULL,
+        run_id INTEGER NOT NULL REFERENCES runs(id), created_by TEXT NOT NULL,
+        provenance TEXT NOT NULL DEFAULT 'inferred',
+        UNIQUE(trip_id,position)
+    );
+    CREATE TABLE segment_visits (
+        segment_id INTEGER NOT NULL REFERENCES trip_segments(id) ON DELETE CASCADE,
+        visit_id INTEGER NOT NULL REFERENCES visits(id) ON DELETE CASCADE,
+        PRIMARY KEY(segment_id,visit_id)
+    );
+    CREATE INDEX segment_by_visit ON segment_visits(visit_id);
+    CREATE TABLE segment_nights (
+        segment_id INTEGER NOT NULL REFERENCES trip_segments(id) ON DELETE CASCADE,
+        stay_id INTEGER NOT NULL REFERENCES stays(id) ON DELETE CASCADE,
+        night_key TEXT NOT NULL, night TEXT NOT NULL,
+        PRIMARY KEY(segment_id,night_key)
+    );
+    CREATE INDEX segment_by_stay ON segment_nights(stay_id);
+    CREATE VIEW current_trip_segments AS SELECT * FROM trip_segments
+        WHERE revision=(SELECT rev FROM segment_revision)
+    """)
+    _track_revisions(conn, "trip_segments", "segment_visits", "segment_nights")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -548,6 +584,7 @@ MIGRATIONS = [
     (26, "saved segmentation prompts and verified region boxes", m26_regions),
     (27, "non-displacing check-in history", m27_checkin_history),
     (28, "owner lodging judgments per inferred night", m28_lodging_reviews),
+    (29, "approximate trip areas from stops and local nights", m29_trip_segments),
 ]
 
 

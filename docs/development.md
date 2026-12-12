@@ -20,3 +20,26 @@ After changing dependencies, run `uv lock` and review the lockfile before commit
 `crumbs serve` starts FastAPI on Uvicorn with access logging, forwarded headers and the external documentation UI disabled. SQLite queries run on workers. At most four agent requests use the separate model concurrency allowance at once. The web app uses the private owner routes. Only the read routes intended for Muse appear in the generated specification. The packaged [skill](../crumbs/skills/crumbs-skill.md) is served at `/v1/skill`.
 
 After a public route or model change, run `python scripts/export_openapi.py` and review the diff in [openapi.json](muse/openapi.json). The API tests compare the public response with that snapshot, check owner and agent boundaries over HTTP, and exercise regular reads while agent calls are blocked.
+
+## Build a synthetic archive
+
+Run the following from the checkout with the `places` extra, ExifTool, ImageMagick and the DejaVu Sans font installed. Use a **new directory**. The generator refuses an existing directory, clears inherited Crumbs model and database settings for its process, and makes no network calls.
+
+```sh
+.venv/bin/python scripts/make_fixture.py data/example
+env -u CRUMBS_DB CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs lodging
+env -u CRUMBS_DB CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs ask "When did I check in at Harbor Tea Room?"
+```
+
+The inputs and SQLite store stay under the destination. Locations are public station and city-center coordinates. All visits, names, flight details and bookings are fictional. Three generated text cards and one blank image carry test EXIF and GPS. The saved segmentation files contain simulated rectangles, with no model inference. The generator calls the ordinary CLI readers for photos, masks, a Wanderings track, current and historical Foursquare records, OSM, Overture, TripIt and Flighty. It then runs the offline stages. Expect four stops on two days, one trip, one overnight dwell and three inferred check-in associations. The earlier name Harbor Tea Room should find the Violet Harbor Cafe check-in.
+
+To exercise real hosted model calls on **only this generated store**, install the [Shisa extra](model-endpoints.md) and use the same destination throughout. Each command below assumes the new archive has been generated successfully and contains only the examples. Run `status` first to verify that scope.
+
+```sh
+env -u CRUMBS_DB -u CRUMBS_PRODUCTION_MODEL CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs-shisa status
+env -u CRUMBS_DB -u CRUMBS_PRODUCTION_MODEL CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs-shisa run
+env -u CRUMBS_DB -u CRUMBS_PRODUCTION_MODEL CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs-shisa ask --agent "Where and when did I see Cedar soup? Does the evidence show I ate it?"
+env -u CRUMBS_DB -u CRUMBS_PRODUCTION_MODEL CRUMBS_DATA_DIR=data/example/store .venv/bin/crumbs-shisa serve
+```
+
+The question tests whether the answer distinguishes menu text from an order. Follow the [web app instructions](../web/README.md) to inspect the generated trip in History. The browser-only synthetic map is a separate feature.

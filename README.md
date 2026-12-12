@@ -61,6 +61,8 @@ In a second terminal, follow the [web app guide](web/README.md). `crumbs status`
 
 ### Try Shisa
 
+Start with [a generated archive](docs/development.md#build-a-synthetic-archive) to exercise sync history, travel plans, overnight evidence and the model pipeline without personal inputs.
+
 With `SHISA_API_KEY` in the environment, `crumbs-shisa check-models` exercises decision, vision and Ask roles with **synthetic** inputs. It makes hosted requests. `crumbs-shisa` enables the Shisa profile and remote access for that command. It defaults to `data/crumbs-shisa/` unless you explicitly set a data directory or database. Verify the selected store with `crumbs-shisa status` before sending photos. See [model configuration](docs/model-endpoints.md) for the equivalent exports, role overrides and scoring.
 
 ## Models and measurements

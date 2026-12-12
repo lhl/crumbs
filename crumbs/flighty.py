@@ -16,6 +16,8 @@ from pathlib import Path
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import runs
+
 CLOCKS = {"gate_out": "Gate Departure", "takeoff": "Take off", "landing": "Landing", "gate_in": "Gate Arrival"}
 REQUIRED = {"Airline", "Flight", "From", "To", "Canceled"}
 
@@ -64,7 +66,10 @@ def _record(row):
 
 
 def import_flighty(conn, path):
-    data = Path(path).expanduser().read_bytes()
+    return import_bytes(conn, Path(path).expanduser().read_bytes())
+
+
+def import_bytes(conn, data):
     try:
         reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
         columns = reader.fieldnames or []
@@ -90,8 +95,7 @@ def import_flighty(conn, path):
 
     added = changed = 0
     digest = "sha256:" + sha256(data).hexdigest()
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with runs.atomic(conn) as conn:
         source = conn.execute("SELECT id FROM source_imports WHERE kind='flighty' AND source_ref=?", (digest,)).fetchone()
         source_id = source[0] if source else conn.execute(
             "INSERT INTO source_imports(kind,scope,source_ref) VALUES ('flighty','Flighty CSV',?)", (digest,)).lastrowid

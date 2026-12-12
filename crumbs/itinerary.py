@@ -11,6 +11,8 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
+from . import runs
+
 _FLIGHT = re.compile(r"([A-Z0-9]{2,3}\s?\d{1,4}[A-Z]?) ([A-Z]{3}) TO ([A-Z]{3})")
 _LODGING = re.compile(r"check-(in|out):\s*(.+)", re.I)
 _RECURRENCE = ("RRULE", "RDATE", "EXDATE", "EXRULE", "RECURRENCE-ID")
@@ -105,18 +107,18 @@ def _parse(event, tripit, method):
 
 
 def import_tripit(conn, path):
-    return _import(conn, path, "tripit", "TripIt")
+    return import_bytes(conn, Path(path).expanduser().read_bytes(), tripit=True)
 
 
 def import_calendar(conn, path):
-    return _import(conn, path, "calendar", "iCalendar")
+    return import_bytes(conn, Path(path).expanduser().read_bytes())
 
 
-def _import(conn, path, provider, title):
+def import_bytes(conn, data, *, tripit=False):
     """One transaction per local calendar. Replaying an older file cannot undo an edit."""
     from icalendar import Calendar
 
-    data = Path(path).expanduser().read_bytes()
+    provider, title = ("tripit", "TripIt") if tripit else ("calendar", "iCalendar")
     digest = "sha256:" + sha256(data).hexdigest()
     try:
         calendar = Calendar.from_ical(data)
@@ -144,8 +146,7 @@ def _import(conn, path, provider, title):
     if not rows:
         raise ValueError("No single events to import. Recurring series are unsupported.")
     added = changed = older = 0
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with runs.atomic(conn) as conn:
         source = conn.execute("SELECT id FROM source_imports WHERE kind=? AND source_ref=?", (provider, digest)).fetchone()
         source_id = source[0] if source else conn.execute(
             "INSERT INTO source_imports(kind,scope,source_ref) VALUES (?,?,?)", (provider, title, digest)).lastrowid

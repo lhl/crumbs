@@ -175,6 +175,18 @@ def main(argv=None) -> int:
 
         print(json.dumps(sources.inventory(conn), indent=2))
         return 0
+    if args.cmd == "import-file":
+        import json
+        from .sources import files
+
+        try:
+            report = files.import_file(conn, args.source, args.path.expanduser().read_bytes(), args.confirm)
+        except files.StalePreview as e:
+            ap.error(str(e))
+        except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+            ap.error("Could not import this file. Check the selected format and file contents.")
+        print(json.dumps(report, indent=2))
+        return 0
     if args.cmd == "imports":
         import json
         from .sources import ledger

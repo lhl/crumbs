@@ -62,7 +62,12 @@ def _wanderings_point(feature):
 
 
 def import_wanderings(conn, path: Path) -> dict:
-    data = path.expanduser().read_bytes()
+    return import_bytes(conn, path.expanduser().read_bytes())
+
+
+def import_bytes(conn, data) -> dict:
+    from . import runs
+
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
     try:
         doc = json.loads(data)
@@ -76,8 +81,7 @@ def import_wanderings(conn, path: Path) -> dict:
             rows.append(_wanderings_point(feature))
         except (KeyError, AttributeError, TypeError, ValueError, OSError, OverflowError):
             raise ValueError(f"Invalid Wanderings point at record {n}") from None
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with runs.atomic(conn) as conn:
         earlier = conn.execute("SELECT id FROM source_imports WHERE kind='wanderings' AND source_ref=?",
                                (digest,)).fetchone()
         import_id = earlier[0] if earlier else conn.execute(

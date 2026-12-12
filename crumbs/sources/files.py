@@ -1,0 +1,71 @@
+"""Preview one structured export using the same readers as direct imports.
+
+No upload cache. An approval binds the exact file, reader, archive and
+source state. Repeat the read and the comparison under the write lock.
+"""
+
+from hashlib import sha256
+import hmac
+import json
+from typing import Literal, get_args
+
+from .. import runs
+
+
+Format = Literal["foursquare", "foursquare-history", "wanderings", "calendar", "tripit", "flighty"]
+FORMATS = get_args(Format)
+_TABLES = {
+    "foursquare": ("checkin_observations", "checked_utc", "UTC"),
+    "wanderings": ("location_records", "recorded_at", "UTC"),
+    "calendar": ("itinerary_observations", "starts_at", "calendar"),
+    "tripit": ("itinerary_observations", "starts_at", "calendar"),
+    "flighty": ("flight_observations", "departure_day", "departure"),
+}
+
+
+class StalePreview(ValueError):
+    """A different file, format, archive or revision requires a new preview."""
+
+
+def _read(conn, source: Format, data):
+    from .. import flighty, foursquare, itinerary, locations
+
+    if source in ("foursquare", "foursquare-history"):
+        return foursquare.import_bytes(conn, data, historical=source == "foursquare-history")
+    if source == "wanderings":
+        stats = locations.import_bytes(conn, data)
+        return {"points": stats["points_in_file"], "new": stats["new_points"]}
+    if source == "flighty":
+        return flighty.import_bytes(conn, data)
+    return itinerary.import_bytes(conn, data, tripit=source == "tripit")
+
+
+def import_file(conn, source: Format, data: bytes, confirm: str | None = None):
+    """Return aggregate counts for the input and the range of newly written observations."""
+    if source not in FORMATS or not data:
+        raise ValueError("Choose a supported source and a nonempty file.")
+    if conn.in_transaction:
+        raise ValueError("Finish the current transaction first.")
+    kind = "foursquare" if source == "foursquare-history" else source
+    table, clock, basis = _TABLES[kind]
+    digest = sha256(data).hexdigest()
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+        prior = conn.execute(f"SELECT coalesce(max(id),0) FROM {table}").fetchone()[0]
+        # A withdrawal need not affect the highest surviving row ID.
+        batches = [r[0] for r in conn.execute("SELECT id FROM source_imports WHERE kind=? ORDER BY id", (kind,))]
+        stats = _read(runs.Batch(conn), source, data)
+        count, first, last, dated = conn.execute(f"""
+            SELECT count(*), min(d), max(d), count(d)
+            FROM (SELECT date(substr({clock},1,10)) d FROM {table} WHERE id>?)""", (prior,)).fetchone()
+        result = {"source": source, "bytes": len(data), "stats": stats, "writes": count,
+                  "first_day": first, "last_day": last, "undated": count - dated, "basis": basis}
+        signed = json.dumps([digest, batches, prior, result], sort_keys=True).encode()
+        code = hmac.digest(secret, b"structured-import:" + signed, "sha256").hex()
+        if confirm is None:
+            conn.rollback()
+            return {**result, "state": "preview", "confirm": code if count else None}
+        if not count or not confirm.isascii() or not hmac.compare_digest(confirm, code):
+            raise StalePreview("The file, source or archive changed. Preview the import again.")
+        return {**result, "state": "saved"}

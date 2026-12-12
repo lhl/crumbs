@@ -56,6 +56,21 @@ Crumbs compares the [shared content identifier](https://developer.apple.com/docu
 
 The two records retain their own source dates and import histories. `crumbs events DAY` includes a paired photo’s local ID on the video entry when available. Only the still participates in photo analysis.
 
+## Preview a structured file
+
+Use `crumbs import-file SOURCE PATH` to check an export before saving it. The command runs the actual reader locally against the selected archive and rolls back the transaction. It shows reader counts, how many observations would be written and the dates of those changes. It omits titles, places and identifiers. Counts include prior versions and cancellations. A replay with zero writes needs no confirmation.
+
+| Source | Format | Dates of changes |
+| --- | --- | --- |
+| `foursquare` | Current check-in JSON | UTC |
+| `foursquare-history` | [Older check-in JSON](foursquare.md) that should preserve newer versions | UTC |
+| `wanderings` | GeoJSON point export | UTC |
+| `tripit` | TripIt calendar (.ics) | Calendar start date |
+| `calendar` | Other [single calendar events](itineraries.md) (.ics) | Calendar start date |
+| `flighty` | Flighty CSV | Departure date |
+
+For example, run `crumbs import-file foursquare-history data/earlier.json`. Review the counts and repeat the command with `--confirm CODE` using the returned `confirm` value. Crumbs checks the exact file, source, archive and import state again while holding the write lock. If any of those changed, preview again. The original `import-…` commands still save directly. After importing, run `crumbs run --no-inference` to refresh affected local stages.
+
 ## Inspect import batches
 
 Open **Status → Sources → Inspect import batches**. Choose a source or browse all batches, newest ID first. The same offline list is available as `crumbs imports` or `crumbs imports foursquare`. Use the source keys from `crumbs sources`.

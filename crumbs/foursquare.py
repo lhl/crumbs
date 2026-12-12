@@ -201,8 +201,14 @@ def _start(conn, source):
 
 
 def import_file(conn, path: Path, *, historical=False):
+    return import_bytes(conn, path.read_bytes(), historical=historical)
+
+
+def import_bytes(conn, data, *, historical=False):
+    from . import runs
+
     try:
-        items, _ = _items(json.loads(path.read_bytes()))
+        items, _ = _items(json.loads(data))
     except (json.JSONDecodeError, UnicodeError, RecursionError):
         raise ValueError("Expected a Foursquare JSON export") from None
     # Ignore changes to omitted fields, ordering and whitespace. No provider
@@ -219,8 +225,7 @@ def import_file(conn, path: Path, *, historical=False):
     if historical:
         ref = "historical:" + ref
         stats["historical"] = 0
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with runs.atomic(conn) as conn:
         if conn.execute("SELECT 1 FROM source_imports WHERE kind='foursquare' AND source_ref=?", (ref,)).fetchone():
             return stats
         new, changed, recovered = _store(conn, rows.values(), _start(conn, ref), archive=True, historical=historical)

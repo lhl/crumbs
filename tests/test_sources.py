@@ -31,6 +31,17 @@ class SourceTests(TestCase):
             self.assertEqual(cli.main(list(map(str, args))), 0)
         return out.getvalue()
 
+    def test_confirm_file_import(self):
+        path = self.root / "omit.json"
+        path.write_text(json.dumps([checkin(1, "omit")]))
+        preview = json.loads(self.invoke("import-file", "foursquare", path))
+        self.assertEqual(preview["stats"]["new"], 1)
+        self.assertEqual(json.loads(self.invoke("imports")), [])
+        saved = self.invoke("import-file", "foursquare", path, "--confirm", preview["confirm"])
+        self.assertEqual(json.loads(saved)["state"], "saved")
+        self.assertNotIn("omit", saved)
+        self.assertEqual(len(json.loads(self.invoke("imports"))), 1)
+
     def test_inventory_and_local_readers(self):
         self.assertTrue(all(s["records"] == 0 for s in json.loads(self.invoke("sources"))))
         cases = {"tripit": ("import-tripit", "omit.ics"), "flighty": ("import-flighty", "omit.csv"),

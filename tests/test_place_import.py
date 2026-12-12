@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import tempfile
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
 
 from crumbs import place_import, places
 from test_places import _store
@@ -27,6 +28,31 @@ class PlaceImportTests(TestCase):
         self.assertEqual(places.nearby(self.c, 0, 179.999, 300), [])
         self.c.execute("DELETE FROM places")
         self.assertEqual(self.c.execute("SELECT COUNT(*) FROM place_bounds").fetchone()[0], 0)
+
+    @patch("crumbs.place_import.overture_rows")
+    def test_replay_backfills_sources_without_reverting_a_later_snapshot(self, read):
+        first = self.root / "first.parquet"
+        later = self.root / "later.parquet"
+        first.write_bytes(b"earlier")
+        later.write_bytes(b"later")
+
+        def record(key, name):
+            return (key, name, "cafe", None, 0, 0, [], "food", {"version": name})
+
+        original = record("one", "Synthetic Cafe")
+        read.return_value = [original]
+        place_import.import_places(self.c, [first])
+        read.return_value = [record("one", "Synthetic Brew"), record("two", "Synthetic Garden")]
+        self.assertEqual(place_import.import_places(self.c, [later])["updated"], 1)
+        read.return_value = [original, record("two", "Synthetic Green"), record("three", "Synthetic Tree")]
+        stats = place_import.import_places(self.c, [first])
+        self.assertEqual((stats["new"], stats["updated"]), (1, 0))
+        self.assertEqual([r[0] for r in self.c.execute("SELECT name FROM places ORDER BY id")],
+                         ["Synthetic Brew", "Synthetic Garden", "Synthetic Tree"])
+        self.assertEqual(self.c.execute("SELECT count(*) FROM place_sources").fetchone()[0], 5)
+        before = self.c.total_changes
+        place_import.import_places(self.c, [first])
+        self.assertEqual(self.c.total_changes, before)
 
     @skipUnless(find_spec("osmium"), "install .[places]")
     def test_osm_with_way_alias_and_explicit_coverage(self):

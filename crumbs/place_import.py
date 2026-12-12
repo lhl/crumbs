@@ -119,13 +119,18 @@ def import_places(conn, paths, cells=None):
                     stats["new"] += 1
                 else:
                     pid = row[0]
-                    if tuple(row[1:]) != fields:
+                    # First import order also determines the attribution used by
+                    # place_links. A replay must not restore an older snapshot.
+                    if tuple(row[1:]) != fields and not (old and conn.execute(
+                            "SELECT 1 FROM place_sources WHERE place_id=? AND import_id>? LIMIT 1",
+                            (pid, import_id)).fetchone()):
                         conn.execute("UPDATE places SET name=?,kind=?,cuisine=?,lat=?,lon=?,names_json=?,sector=?,"
                                      "source=? WHERE id=?", (*fields, source, pid))
                         stats["updated"] += 1
-                if not old:
-                    conn.execute("INSERT INTO place_sources(place_id,import_id,attribution_json) VALUES (?,?,?)",
-                                 (pid, import_id, json.dumps(attribution, ensure_ascii=False)))
+                # A newer reader can recognize more features in the same bytes.
+                conn.execute("INSERT INTO place_sources(place_id,import_id,attribution_json) VALUES (?,?,?) "
+                             "ON CONFLICT(place_id,import_id) DO NOTHING",
+                             (pid, import_id, json.dumps(attribution, ensure_ascii=False)))
         if cells:
             for cell in set(coverage(cells)):
                 conn.execute("INSERT OR REPLACE INTO place_fetch_cells(cell,source,places_found) VALUES (?,?,?)",

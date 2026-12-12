@@ -10,7 +10,7 @@ crumbs candidates
 crumbs reconcile
 ```
 
-The importer accepts one provider per call. It reads local files only. It keeps provider IDs, alternate names, food and lodging sectors, import hashes and source attribution. Reimporting a changed provider feature updates the lookup in place, retaining its ID. Missing features in a new extract are not deleted. A location alone never confirms a visit.
+The importer accepts one provider per call. It reads local files only. It keeps provider IDs, alternate names, food and lodging sectors, import hashes and source attribution. Import different snapshots in chronological order. Precedence follows the order in which Crumbs first saw each distinct file, newest import first. Replaying a known file can add newly supported features and credits while preserving newer records and stable IDs. Missing features in a new extract are not deleted. A location alone never confirms a visit.
 
 - [OpenStreetMap](https://www.openstreetmap.org/copyright) regional .osm or .osm.pbf files can come from [Geofabrik](https://download.geofabrik.de/). Credit © OpenStreetMap contributors, ODbL 1.0. Crumbs uses named food amenities and common lodging types on nodes and ways. Way locations use the center of the bounding box. Relations and incomplete ways are omitted.
 - [Overture Maps Foundation, Places](https://docs.overturemaps.org/guides/places/) uses GeoParquet points and the current taxonomy. Keep the [provider attributions and licenses](https://docs.overturemaps.org/attribution/) with the extract. The November 2026 Places release includes CDLA-Permissive-2.0, Apache-2.0 and CC0-1.0 sources. Crumbs stores the sources for each imported place. A current listing does not establish that a business operated on a past date.

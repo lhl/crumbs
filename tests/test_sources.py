@@ -42,6 +42,29 @@ class SourceTests(TestCase):
         self.assertNotIn("omit", saved)
         self.assertEqual(len(json.loads(self.invoke("imports"))), 1)
 
+    def test_sync_stdout_has_only_the_final_report(self):
+        progress = StringIO()
+        pages = [([checkin(2, "omit")], 3), ([checkin(1, "omit")], 3), ([], 3)]
+        with patch("crumbs.foursquare.access_token", return_value="omit"), \
+                patch("crumbs.foursquare.page", side_effect=pages), redirect_stderr(progress):
+            report = self.invoke("sync-foursquare")
+        self.assertEqual(json.loads(report), {"pages": 2, "read": 2, "new": 2, "changed": 0,
+                                              "reported_total": 3, "reported_but_unavailable": 1})
+        self.assertEqual(progress.getvalue().splitlines(), ["Read 1 of 3 check-ins", "Read 2 of 3 check-ins"])
+        self.assertNotIn("omit", report)
+
+    def test_interrupted_sync_leaves_stdout_empty(self):
+        result, err = StringIO(), StringIO()
+        pages = [([checkin(1, "omit")], None), ValueError("Page missing")]
+        with patch("crumbs.foursquare.access_token", return_value="omit"), \
+                patch("crumbs.foursquare.page", side_effect=pages), redirect_stdout(result), \
+                redirect_stderr(err), self.assertRaises(SystemExit):
+            cli.main(["sync-foursquare"])
+        self.assertEqual(result.getvalue(), "")
+        self.assertIn("Read 1 of unknown", err.getvalue())
+        self.assertIn("Page missing", err.getvalue())
+        self.assertNotIn("omit", err.getvalue())
+
     def test_inventory_and_local_readers(self):
         self.assertTrue(all(s["records"] == 0 for s in json.loads(self.invoke("sources"))))
         cases = {"tripit": ("import-tripit", "omit.ics"), "flighty": ("import-flighty", "omit.csv"),
@@ -54,7 +77,9 @@ class SourceTests(TestCase):
         (self.root / "omit.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": [point]}))
         for command, filename in cases.values():
             for _ in range(2):
-                self.invoke(command, self.root / filename)
+                stats = self.invoke(command, self.root / filename)
+                self.assertIsInstance(json.loads(stats), dict)
+                self.assertNotIn("omit", stats)
         report = self.invoke("sources")
         self.assertNotIn("omit", report)
         rows = {s["key"]: s for s in json.loads(report)}
@@ -86,7 +111,9 @@ class SourceTests(TestCase):
     @skipUnless(shutil.which(images.MAGICK) and shutil.which("exiftool"), "needs image tools")
     def test_photo_scan(self):
         subprocess.run([images.MAGICK, "-size", "15x15", "xc:green", str(self.root / "synthetic.jpg")], check=True)
-        self.invoke("import-photos", self.root, "--scope", "omit-scope")
+        stats = self.invoke("import-photos", self.root, "--scope", "omit-scope")
+        self.assertIsInstance(json.loads(stats), dict)
+        self.assertNotIn("omit", stats)
         report = self.invoke("sources")
         self.assertNotIn("omit", report)
         self.assertEqual(next(s["records"] for s in json.loads(report) if s["key"] == "photos"), 1)
@@ -100,7 +127,9 @@ class SourceTests(TestCase):
         path = self.root / "omit.osm"
         path.write_text("""<osm version="0.6"><node id="1" lat="35" lon="135">
             <tag k="name" v="Fictional"/><tag k="tourism" v="hotel"/></node></osm>""")
-        self.invoke("import-places", path)
+        stats = self.invoke("import-places", path)
+        self.assertIsInstance(json.loads(stats), dict)
+        self.assertNotIn("omit", stats)
         batch, = json.loads(self.invoke("imports", "places"))
         self.assertEqual((batch["retained"], batch["events"]), ({"place_credits": 1}, 0))
         self.assertEqual(next(s["records"] for s in json.loads(self.invoke("sources")) if s["key"] == "places"), 1)

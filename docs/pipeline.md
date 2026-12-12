@@ -9,7 +9,9 @@ crumbs run
 crumbs runs
 ```
 
-`sources` lists the built-in readers, marks network commands, and reports record counts and the most recent import record (UTC) for each source. These counts reflect evidence retained in the store. For example, they count the latest version of each check-in, active TripIt plans and all Flighty flights including cancellations. An import record is created when a batch starts. Replaying a file may reuse the same record, and the device uses one record across posts. Use `status` for the latest completed Foursquare sync.
+`sources` lists the built-in readers, marks network commands, and reports record counts and the most recent import record (UTC) for each source. These counts reflect evidence retained in the store. For example, they count the latest version of each check-in, active TripIt plans and all Flighty flights including cancellations. Replaying a file may reuse the same record, and the device uses one record across posts. A live Foursquare sync starts a batch only when it saves a new or changed observation. Use `status` for the latest completed sync.
+
+Source import commands such as `import-tripit`, `import-photos` and `import-foursquare` write one JSON object with their counts to standard output. `sync-foursquare` writes the final counts there too, with progress on standard error. Scripts that parsed the earlier command prefix and Python dictionary should read JSON instead. Check the exit code as well. A photo import can report individual analysis failures and exit unsuccessfully.
 
 The registry in `crumbs/sources/` handles CLI registration and inventory. New readers accept a connection and parsed arguments, validate the source-specific format, own their transactions and return aggregate statistics. Attach a reader to a source with a count query, source import kinds, evidence description and explicit network setting. Keep private values out of both output and validation messages.
 

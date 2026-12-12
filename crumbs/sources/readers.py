@@ -1,4 +1,5 @@
 """CLI adapters. Import optional libraries only when their reader is run."""
+import sys
 
 
 def photos(conn, args):
@@ -78,7 +79,7 @@ def sync(conn, args):
     from .. import foursquare
 
     def progress(count, total):
-        print(f"Read {count} of {total if total is not None else 'unknown'} check-ins", flush=True)
+        print(f"Read {count} of {total if total is not None else 'unknown'} check-ins", file=sys.stderr, flush=True)
 
     return foursquare.record_sync(conn, full=args.full, progress=progress)
 

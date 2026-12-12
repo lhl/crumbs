@@ -56,7 +56,7 @@ def read(conn, args):
     except (OSError, UnicodeError, OverflowError, RecursionError):
         raise ValueError(f"{args.cmd} failed. Check the input and required tools.") from None
     if stats is not None:
-        print("import:" if args.cmd == "import-photos" else args.cmd + ":", stats)
+        print(json.dumps(stats, indent=2))
         return int(bool(stats.get("analysis_failed")))
     return 0
 

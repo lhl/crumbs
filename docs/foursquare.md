@@ -19,6 +19,7 @@ crumbs import-foursquare --historical data/exports/earlier.json
 ```
 
 - First sync reads from newest to oldest, up to 250 check-ins per page. Later syncs stop after the page containing the most recent check-in from the last completed run. Use `--full` after historical edits or to recover an older gap.
+- The CLI sends page progress to standard error. On success, standard output contains one JSON object with `pages`, `read`, `new` and `changed`. The count read includes overlapping records. An interrupted sync exits with an error and prints no final report.
 - The provider may report a total larger than the history it returns. After a short page followed by an empty page the command reports the difference as `reported_but_unavailable`. It never manufactures missing entries. An empty first page needs an explicit total of zero. An empty page after a full batch while more entries are expected is an error.
 - Each completed page is committed. If a request fails, rerun the command. Already imported records are deduplicated, and a failed sync never advances the completion marker. If another Foursquare import starts before a sync finishes, the earlier run stops before it can replace newer work. Respect rate limits if the provider returns HTTP 429.
 - `crumbs runs` records each sync attempt. A successful refresh updates coverage even when nothing changed. `crumbs imports foursquare` shows a new live batch only when the sync saves at least one new or changed observation. Changes across pages belong to the same batch. Earlier empty batches remain in the archive.

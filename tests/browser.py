@@ -15,6 +15,7 @@ from playwright.sync_api import sync_playwright, expect
 
 from asgi_server import live_api
 from browser_checkins import photo_overlaps, revised_checkin
+from browser_text import related_photos
 from crumbs.images import MAGICK
 from crumbs.timeutil import utc_ms
 from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments, trip_names
@@ -1582,6 +1583,7 @@ def main(root):
         standalone_checkins(browser, root, web, errors)
         photo_overlaps(browser, root, web, errors)
         revised_checkin(browser, root, web, errors)
+        related_photos(browser, root, web, errors)
         withdraw_import(browser, root, web, errors)
         route_db = root / "route.db"
         with closing(db.connect(route_db)) as route:

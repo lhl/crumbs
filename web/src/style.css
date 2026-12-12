@@ -268,7 +268,10 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #history .description { padding: 8px 10px; margin: 10px 0; background: #f4f3ef; border-radius: 10px; }
 #history .description summary { color: #30554b; font-size: 13px; }
 .photo-search, .result-pages { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
-.photo-search label { display: inline-flex; gap: 5px; align-items: center; font-size: 14px; cursor: pointer; }
+.photo-search label:not([hidden]) { display: inline-flex; gap: 5px; align-items: center; font-size: 14px; cursor: pointer; }
+.photo-search select { max-width: 100%; }
+.related-reading { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #e1e6e2; }
+.related-reading strong { display: block; margin: 3px 0; color: #14523f; }
 #history .photo-search input[type=checkbox] { width: 16px; height: 16px; accent-color: #195c4b; }
 .result-pages { margin: 16px 0; justify-content: center; }
 .photo-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; }

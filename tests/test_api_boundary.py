@@ -81,7 +81,28 @@ class BoundaryTests(TestCase):
             self.assertEqual(self.request(path)[0], 404)
         code, answer = self.request("/v1/ask?q=grilled+fish", "agent")
         self.assertEqual(code, 200)
-        api.contract.Answer.model_validate(answer)
+        public = api.contract.Answer.model_validate(answer).model_dump(mode="json", exclude_unset=True)
+        self.assertEqual(answer, public)
+        self.assertEqual(answer["results"][0]["place"]["name"], "Synthetic Grill")
+
+    def test_read_only_ask_omits_private_fields_at_every_level(self):
+        response = {
+            "status": "answered", "answer": "One card", "evidence": {"checkins": [123]}, "private": "omit",
+            "agent": {"used": True, "trace": [{"step": "tool", "args": "omit"}]},
+            "results": [{"visit_id": 3, "checkin": {"name": "omit", "gap_s": 12}, "review": {"choice": "omit"},
+                         "place": {"name": "Public choice", "rejected": "omit", "place_id": 4},
+                         "dishes": [{"name": "Tea", "basis": "menu", "private": "omit"}], "media": [7]}],
+        }
+        with patch("crumbs.agent.run_agent", return_value=response):
+            path = "/v1/ask?q=tea&agent=1"
+            code, answer = self.request(path, "agent")
+            self.assertEqual(code, 200)
+            self.assertNotIn("omit", json.dumps(answer))
+            self.assertNotIn("evidence", answer)
+            self.assertEqual(answer["results"], [{"visit_id": 3, "place": {"name": "Public choice"},
+                                                  "dishes": [{"name": "Tea", "basis": "menu"}], "media": [7]}])
+            self.assertEqual(answer["agent"]["lookups"], 1)
+            self.assertEqual(self.request(path), (200, response))
 
     def test_file_preview_requires_owner_exact_type_and_current_confirmation(self):
         path = "/v1/imports/file?source=foursquare"

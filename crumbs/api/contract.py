@@ -165,17 +165,15 @@ class Answer(BaseModel):
 
 
 def agent_output(out: dict):
-    """Limit cards and remove owner review controls and internal tool traces."""
+    """Expose only the published answer fields, including inside each card."""
     out = dict(out)
-    out["results"] = [
-        {key: value for key, value in card.items() if key != "review"} for card in out.get("results", [])[:MAX_RESULTS]
-    ]
+    out["results"] = out.get("results", [])[:MAX_RESULTS]
     if isinstance(out.get("agent"), dict):
         activity = out["agent"]
         out["agent"] = {k: activity.get(k) for k in ("used", "latency_s", "error")} | {
             "lookups": sum(1 for t in activity.get("trace", []) if t.get("step") == "tool")
         }
-    return out
+    return Answer.model_validate(out).model_dump(mode="json", exclude_unset=True)
 
 
 def public_schema(app):

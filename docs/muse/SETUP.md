@@ -70,6 +70,8 @@ From the Muse side, through its helper:
    offline, not guess).
 
 The [read-only contract](openapi.json) is available without a token at `GET /v1/openapi.json`.
+
+With the agent token, `GET /v1/ask` returns up to ten result cards. Crumbs filters the response to the published fields, including inside dishes and place records. Review controls, rejected labels, raw check-in details, internal evidence lists and tool traces stay out of the structured response. The text and card titles can still name private places, including places supported by check-ins.
 The server generates it from the registered read routes. No owner write actions or owner-only reports appear there.
 
 ## What crosses the line

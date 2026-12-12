@@ -27,8 +27,10 @@ def main(argv=None) -> int:
     p_imp.add_argument("--scope", default="")
     sub.add_parser("stats", help="row counts per table")
     sub.add_parser("embed", help="DINOv3-embed all imported photos (EMB-01)")
-    p_sim = sub.add_parser("similar", help="near-duplicate pairs from embeddings")
-    p_sim.add_argument("--threshold", type=float, default=0.98)
+    p_sim = sub.add_parser("similar", help="nearest photos or near-duplicate pairs from embeddings")
+    mode = p_sim.add_mutually_exclusive_group()
+    mode.add_argument("--threshold", type=float, default=0.98, help="minimum cosine for the pairs report")
+    mode.add_argument("--photo", type=int, help="show the 12 closest photos to this media ID")
     sub.add_parser("group", help="deterministic visit/trip grouping (REC-01)")
     p_cls = sub.add_parser("classify", help="classify photos with the configured decision model")
     p_cls.add_argument("--workers", type=int, default=4)
@@ -128,11 +130,19 @@ def main(argv=None) -> int:
 
         print("embed:", embed_all(conn))
     elif args.cmd == "similar":
-        from .embed import similarity_report
+        import json
+        from .embed import similar_photos, similarity_report
 
-        report = similarity_report(conn, args.threshold)
+        try:
+            if args.photo is not None:
+                print(json.dumps(similar_photos(conn, args.photo), indent=2))
+                return 0
+            report = similarity_report(conn, args.threshold, pair_limit=25)
+        except (LookupError, ValueError, OverflowError) as e:
+            ap.error(str(e))
         pairs = report.pop("pairs")
-        print("similar:", report, f"| {len(pairs)} pairs")
+        count = report.pop("pair_count")
+        print("similar:", report, f"| {count} pairs")
         for a, b, s in pairs[:25]:
             print(f"  media {a} ~ {b}  cos={s}")
     elif args.cmd == "group":

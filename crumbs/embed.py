@@ -6,6 +6,7 @@ swapped without code changes; the model string stored per row records which
 checkpoint produced the vectors.
 """
 
+from heapq import nlargest
 import os
 import struct
 import time
@@ -66,26 +67,89 @@ def embed_all(conn, batch_size: int = 32) -> dict:
     return {"embedded": done, "seconds": round(dt, 1), "img_per_s": round(done / dt, 1) if dt else None}
 
 
-def similarity_report(conn, threshold: float = 0.98) -> dict:
-    """Near-duplicate / near-identical pairs by cosine similarity (dedup signal)."""
+def _blocks(conn, dim, exclude=None):
+    """Read bounded blocks of valid vectors in the selected embedding space."""
     import numpy as np
 
     rows = conn.execute(
-        "SELECT media_id, vector FROM embeddings WHERE model = ? ORDER BY media_id", (MODEL_LABEL,)
-    ).fetchall()
-    ids = [r["media_id"] for r in rows]
-    mat = np.stack([np.frombuffer(r["vector"], dtype=np.float32) for r in rows])
-    mat = mat / np.linalg.norm(mat, axis=1, keepdims=True)
-    # Blocked upper triangle: never materializes the full n x n matrix
-    # (53k photos would need ~11 GB as float32).
+        """SELECT media_id,vector FROM embeddings WHERE model=? AND dim=? AND media_id IS NOT ?
+           AND typeof(vector)='blob' AND length(vector)=4*dim ORDER BY media_id""", (MODEL_LABEL, dim, exclude))
+    size = max(1, min(1024, (4 * 1024 * 1024) // (dim * 4)))
+    while chunk := rows.fetchmany(size):
+        ids = np.array([r[0] for r in chunk], dtype=np.int64)
+        data = np.frombuffer(b"".join(r[1] for r in chunk), dtype="<f4").reshape(-1, dim)
+        # Accumulate in double precision so even unusually large finite
+        # float32 values can be normalized without overflow.
+        with np.errstate(invalid="ignore"):
+            norms = np.sqrt(np.einsum("ij,ij->i", data, data, dtype=np.float64))
+        good = np.isfinite(norms) & (norms > 0)
+        if good.any():
+            yield ids[good], data[good], norms[good]
+
+
+def similar_photos(conn, media_id: int, limit: int = 12) -> dict:
+    """Exact cosine neighbors. No service, model weights or full matrix needed."""
+    import numpy as np
+
+    if not 1 <= limit <= 50:
+        raise ValueError("limit must be between 1 and 50")
+    row = conn.execute("SELECT dim,vector FROM embeddings WHERE model=? AND media_id=?",
+                       (MODEL_LABEL, media_id)).fetchone()
+    if row is None:
+        raise LookupError("No embedding for this photo under the active model")
+    dim, blob = row
+    if not isinstance(blob, bytes) or not isinstance(dim, int) or dim <= 0 or len(blob) != dim * 4:
+        raise ValueError("Invalid reference embedding")
+    ref = np.frombuffer(blob, dtype="<f4").astype(np.float64)
+    norm = np.linalg.norm(ref)
+    if not np.isfinite(norm) or not norm:
+        raise ValueError("Invalid reference embedding")
+    ref /= norm
+    best = []
+    for ids, data, norms in _blocks(conn, dim, media_id):
+        scores = np.einsum("ij,j->i", data, ref) / norms
+        # Deterministic ties, including duplicates that normalize identically.
+        best = nlargest(limit, [*best, *zip(scores.tolist(), (-ids).tolist())])
+    results = []
+    for score, neg_id in best:
+        item = conn.execute(
+            """SELECT m.id AS media_id,m.captured_local,
+                      (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
+                      json_extract(c.labels_json,'$.category') AS category,vm.visit_id,tv.trip_id
+               FROM media_items m LEFT JOIN current_classification c ON c.media_id=m.id
+               LEFT JOIN visit_media vm ON vm.media_id=m.id LEFT JOIN trip_visits tv ON tv.visit_id=vm.visit_id
+               WHERE m.id=?""", (-neg_id,)).fetchone()
+        if item:
+            results.append({**dict(item), "cosine": round(min(1.0, max(-1.0, score)), 6)})
+    return {"media_id": media_id, "model": MODEL_LABEL, "results": results}
+
+
+def similarity_report(conn, threshold: float = 0.98, *, pair_limit=None) -> dict:
+    """Near-duplicate pairs within each dimension of the active model."""
+    import numpy as np
+
+    if not -1 <= threshold <= 1:
+        raise ValueError("threshold must be between -1 and 1")
     pairs = []
-    block = 2048
-    for start in range(0, len(ids), block):
-        sims = mat[start:start + block] @ mat.T
-        rows, cols = np.nonzero(sims >= threshold)
-        for r, col in zip(rows.tolist(), cols.tolist()):
-            i = start + r
-            if col > i:
-                pairs.append((ids[i], ids[col], round(float(sims[r, col]), 4)))
-    pairs.sort(key=lambda p: -p[2])
-    return {"vectors": len(ids), "threshold": threshold, "pairs": pairs}
+    total = pair_count = 0
+    for dim, in conn.execute("SELECT DISTINCT dim FROM embeddings WHERE model=? AND dim>0 AND typeof(dim)='integer'",
+                             (MODEL_LABEL,)):
+        blocks = [(ids, (data / norms[:, None]).astype(np.float32)) for ids, data, norms in _blocks(conn, dim)]
+        total += sum(len(ids) for ids, _ in blocks)
+        for i, (ids, data) in enumerate(blocks):
+            for j, (other_ids, other) in enumerate(blocks[i:], i):
+                sims = data @ other.T
+                mask = sims >= threshold
+                if i == j:
+                    mask = np.triu(mask, k=1)
+                rows, cols = np.nonzero(mask)
+                pair_count += len(rows)
+                if pair_limit is not None and len(rows) > pair_limit:
+                    # The CLI only prints a small sample. Keep memory bounded
+                    # even for a low threshold on a large collection.
+                    top = np.argsort(-sims[rows, cols], kind="stable")[:pair_limit]
+                    rows, cols = rows[top], cols[top]
+                for r, col in zip(rows.tolist(), cols.tolist()):
+                    pairs.append((int(ids[r]), int(other_ids[col]), round(min(1.0, float(sims[r, col])), 4)))
+    pairs.sort(key=lambda p: (-p[2], p[0], p[1]))
+    return {"vectors": total, "threshold": threshold, "pairs": pairs[:pair_limit], "pair_count": pair_count}

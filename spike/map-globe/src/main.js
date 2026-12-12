@@ -205,6 +205,14 @@ const gallery = createGallery({
   panel: $('gallery'),
   viewer: $('viewer'),
   describe,
+  async neighbors(id) {
+    const r = await apiFetch(`/v1/media/${id}/similar`);
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.status);
+    return data.results.map((p) => ({
+      ...evidencePhoto(p.media_id, p.visit_id, p.trip_id, p), cosine: p.cosine,
+    }));
+  },
   actions: [
     { label: 'Show on map', when: (p) => p.lat != null, run: (p) => { backToMap(); selectPhoto(p.id, { fly: true }); } },
     { label: 'All photos from this visit', when: (p) => (photosByVisit.get(p.visitId)?.length || 0) > 1,

@@ -14,3 +14,14 @@ Use the review form on a stop to confirm, reject, skip, or name the place when a
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.
 
 The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop and trip IDs can change on regrouping.
+
+## Visually similar photos
+
+Open an evidence photo or a map preview and choose **Similar photos**. The viewer shows up to 12 nearest images, including photos without GPS. Move between matches with the arrow keys or thumbnail strip. **Back to original** returns to your starting image. A high cosine score indicates similar image features. It cannot establish a venue or meal.
+
+The comparison uses stored DINOv3 vectors locally and needs no inference server. Run `crumbs embed` with a local checkpoint first if the archive has no vectors. Only the same embedding label and dimension are compared. Keep `DINOV3_LABEL` distinct for different checkpoints.
+
+- `crumbs similar --photo 1` returns the nearest photos for media ID 1.
+- `crumbs similar --threshold 0.98` counts all near-duplicate pairs and prints up to 25.
+- `GET /v1/media/1/similar?limit=12` is owner-only and accepts limits from 1 to 50.
+- The Ask tool `similar_photos` starts from a photo ID already returned by another lookup and shows visual matches with a visit. As with any hosted Ask session, tool results can be sent to the configured provider.

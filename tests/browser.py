@@ -15,6 +15,7 @@ from playwright.sync_api import sync_playwright, expect
 from crumbs import api, config, db
 from test_ask_review import build_store
 from test_history import add_trip
+from test_similarity import add_vectors
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -40,6 +41,7 @@ def main(root):
     db.init_schema(conn)
     build_store(conn)
     add_trip(conn)
+    add_vectors(conn)
     conn.execute("UPDATE media_items SET gps_lat=35.0,gps_lon=135.0 WHERE id<3")
     conn.execute("UPDATE review_questions SET priority=5 WHERE id=10")
     conn.commit()
@@ -80,6 +82,13 @@ def main(root):
         page.locator("[data-day='2026-01-20']").click()
         page.get_by_text("See evidence", exact=True).click()
         page.locator(".evidence-row button").click()
+        expect(page.locator(".v-meta")).to_contain_text("2026-01-20")
+        page.get_by_text("Similar photos", exact=True).click()
+        expect(page.locator(".v-related button")).to_have_count(2)
+        expect(page.locator(".v-pos")).to_contain_text("cosine 0.800")
+        page.keyboard.press("ArrowRight")
+        expect(page.locator(".v-pos")).to_contain_text("cosine 0.600")
+        page.get_by_text("Back to original", exact=True).click()
         expect(page.locator(".v-meta")).to_contain_text("2026-01-20")
         page.keyboard.press("Escape")
         page.locator("#btn-review").click()

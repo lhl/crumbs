@@ -190,6 +190,18 @@ def make_handler(conn):
                     return self._json({"places": search_name(conn, q.get("q", [""])[0])})
                 if path == "/v1/anchor":
                     return self._json(self._anchor(q, tier))
+                similar = re.fullmatch(r"/v1/media/(\d+)/similar", path)
+                if similar:
+                    if self._role() != "owner":
+                        return self._json({"error": "owner only"}, 403)
+                    from .embed import similar_photos
+
+                    try:
+                        return self._json(similar_photos(conn, int(similar[1]), int(q.get("limit", ["12"])[0])))
+                    except LookupError as e:
+                        return self._json({"error": str(e)}, 404)
+                    except (ValueError, OverflowError) as e:
+                        return self._json({"error": str(e)}, 400)
                 if path.startswith("/v1/media/") and path.endswith("/preview"):
                     return self._preview(int(path.split("/")[3]), q.get("size", ["small"])[0])
                 if path == "/v1/history":

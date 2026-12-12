@@ -83,6 +83,8 @@ def _tool_specs(has_location: bool):
         ("day_timeline", "The moments of one day in time order (each usually one meal or stop) with their "
          "dishes and photo text.",
          {"date": {"type": "string", "description": "YYYY-MM-DD"}}, ["date"]),
+        ("similar_photos", "Find visual neighbors of an already returned photo. Similarity alone cannot identify a place.",
+         {"photo_id": {"type": "integer"}}, ["photo_id"]),
         ("look_at_photos", "Have the vision model look at photos already returned by a tool and answer a short "
          "question about what is visible. Only for visual details the text does not cover.",
          {"photo_ids": {"type": "array", "items": {"type": "integer"}, "description": "1-2 photo_id values"},
@@ -225,6 +227,20 @@ class Tools:
                         "matches the question, check its name with look_at_photos on its text_photo_ids, "
                         "then answer in 1-2 sentences; no other lookups are needed."}
 
+    def similar_photos(self, photo_id=None):
+        from .embed import similar_photos
+
+        if type(photo_id) is not int or photo_id not in self.photos:
+            return {"error": "Choose a photo_id returned by an earlier lookup."}
+        try:
+            matches = similar_photos(self.conn, photo_id)["results"]
+        except (ValueError, LookupError) as e:
+            return {"error": str(e)}
+        hits = [{"photo_id": r["media_id"], "visit_id": r["visit_id"], "date": (r["captured_local"] or "")[:10],
+                 "cosine": r["cosine"]} for r in matches if r["visit_id"] is not None][:MAX_CARDS]
+        self.photos.update(h["photo_id"] for h in hits)
+        return {"photos": hits, "returned": len(hits), "note": "Visual similarity only. Verify with other evidence."}
+
     def look_at_photos(self, photo_ids=(), question=""):
         if isinstance(photo_ids, (int, str)):
             photo_ids = [photo_ids]
@@ -234,7 +250,7 @@ class Tools:
             return {"error": "photo_ids must be integers"}
         unknown = [p for p in ids if p not in self.photos]
         if not ids or unknown:
-            return {"error": "only photo_id or text_photo_ids values returned by find_photos or day_timeline "
+            return {"error": "only photo_id or text_photo_ids values returned by earlier lookups "
                              "can be looked at"}
         out = []
         for pid in ids:
@@ -260,7 +276,7 @@ class Tools:
     def call(self, name, args):
         fn = getattr(self, name, None) if name in {"search_dishes", "food_visits_in_city", "visits_at_place",
                                                   "visit_details", "visits_near_me", "find_photos",
-                                                  "day_timeline", "look_at_photos"} else None
+                                                  "day_timeline", "similar_photos", "look_at_photos"} else None
         if fn is None:
             return {"error": f"unknown tool {name}"}
         try:

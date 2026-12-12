@@ -116,6 +116,14 @@ export function updateTripName({ key, name }) {
   if (previous !== trip.name) return { previous, name: trip.name, id: trip.id };
 }
 
+// Use a separate, deterministic tail for photos without a known instant.
+export function photoOrder(a, b) {
+  if (Number.isFinite(a.time) && Number.isFinite(b.time)) return a.time - b.time;
+  if (Number.isFinite(a.time)) return -1;
+  if (Number.isFinite(b.time)) return 1;
+  return (a.capturedAt || '9999-12-31T23:59:59').localeCompare(b.capturedAt || '9999-12-31T23:59:59') || a.mediaId - b.mediaId;
+}
+
 // Only the authenticated owner API supplies personal map data.
 export function parseMapData(data, source) {
   if (!data?.features?.length) return null;
@@ -134,8 +142,10 @@ export function parseMapData(data, source) {
       tripId: p.trip_id != null ? `trip-${p.trip_id}` : 'unassigned',
       lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
       // Order and play by the UTC instant; show the camera's wall-clock time.
-      time: p.captured_utc ? Date.parse(p.captured_utc.replace(' ', 'T') + 'Z') : Date.parse((p.captured_at || '').replace(' ', 'T')),
-      capturedAt: p.captured_at,
+      time: p.captured_utc && p.precision !== 'day' ? Date.parse(p.captured_utc.replace(' ', 'T') + 'Z') : null,
+      capturedAt: p.precision === 'day' ? p.captured_at?.slice(0, 10) : p.captured_at,
+      precision: p.precision,
+      tzSource: p.tz_source,
       offsetMin: p.offset_min,
       title: (p.rel_path || '').split('/').pop() || `photo ${p.media_id}`,
       category: cat, emoji: EMOJI_ALL[cat] || '📍',
@@ -143,8 +153,8 @@ export function parseMapData(data, source) {
       hue: (p.media_id * 47) % 360,
       visitId: p.visit_id,
     };
-  }).filter((p) => Number.isFinite(p.time));
-  return { photos: photos.sort((a, b) => a.time - b.time), visits, source };
+  });
+  return { photos: photos.sort(photoOrder), visits, source };
 }
 
 export async function loadRealData(apiFetch) {

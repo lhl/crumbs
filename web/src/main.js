@@ -2,7 +2,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
-import { generatePhotos, loadRealData, photoThumb, TRIPS, updateTripName } from './data.js';
+import { generatePhotos, loadRealData, photoOrder, photoThumb, TRIPS, updateTripName } from './data.js';
 import { apiFetch, setImg } from './api.js';
 import { createStatus } from './status.js';
 import { createInbox, nearbyChoices } from './review.js';
@@ -77,7 +77,8 @@ const STYLES = {
 const sample = new URLSearchParams(location.search).get('sample') === '1';
 let photos = sample ? generatePhotos() : [];
 let activeTrip = 'all';
-let currentIdx = 0; // index into the *visible, time-ordered* photo list
+let playback = []; // Only photos with UTC instants participate in trails.
+let currentIdx = 0;
 let playing = false;
 let playTimer = null;
 let thumbMarkers = [];
@@ -139,24 +140,9 @@ function toGeoJSON(list) {
 }
 
 function trailFor(tripId, upToTime = Infinity) {
-  const pts = photos.filter((p) => p.tripId === tripId && p.time <= upToTime);
-  return pts.map((p) => [p.lon, p.lat]);
-}
-
-// Partial trail: whole segments before the cutoff, plus an interpolated head segment.
-function partialTrail(tripId, cutoffTime) {
-  const pts = photos.filter((p) => p.tripId === tripId);
-  const coords = [];
-  for (let i = 0; i < pts.length; i++) {
-    if (pts[i].time <= cutoffTime) { coords.push([pts[i].lon, pts[i].lat]); continue; }
-    if (i > 0) {
-      const a = pts[i - 1], b = pts[i];
-      const f = (cutoffTime - a.time) / (b.time - a.time);
-      if (f > 0) coords.push([a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f]);
-    }
-    break;
-  }
-  return coords;
+  if (tripId === 'unassigned' || upToTime == null) return [];
+  return photos.filter((p) => p.tripId === tripId && Number.isFinite(p.time) && p.time <= upToTime)
+    .map((p) => [p.lon, p.lat]);
 }
 
 function refreshSources() {
@@ -169,7 +155,6 @@ function refreshSources() {
     map.addLayer({ id: `trail-${trip.id}`, type: 'line', source: `trail-${trip.id}`,
       paint: { 'line-color': trip.color, 'line-width': 2.5, 'line-opacity': 0.35, 'line-dasharray': [2, 2] } });
   }
-  updateScrub();
   renderThumbMarkers(list);
   updateStats(list);
 }
@@ -194,14 +179,22 @@ function renderThumbMarkers(list) {
 }
 
 function updateStats(list = visiblePhotos()) {
-  $('stats').textContent = `${list.length.toLocaleString()} mapped photos · ${TRIPS.length} trip${TRIPS.length === 1 ? '' : 's'} · ${dataSource}`;
+  playback = list.filter((p) => Number.isFinite(p.time));
+  updateScrub();
+  const timed = list.length === playback.length ? '' : ` · ${playback.length.toLocaleString()} timed`;
+  const mapped = `${list.length.toLocaleString()} mapped photo${list.length === 1 ? '' : 's'}`;
+  $('stats').textContent = `${mapped}${timed} · ${TRIPS.length} trip${TRIPS.length === 1 ? '' : 's'} · ${dataSource}`;
 }
 
 // -- Photos: gallery panel + full-size viewer ---------------------------------
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // The camera's wall-clock time where the photo was taken, with its UTC offset when known.
 const utcOffset = (m) => m == null ? '' : ` UTC${m < 0 ? '−' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`;
-const when = (p) => p.capturedAt ? p.capturedAt.slice(0, 16) + utcOffset(p.offsetMin) : (Number.isFinite(p.time) ? new Date(p.time).toLocaleString() : 'undated');
+function when(p) {
+  if (p.precision === 'day' && p.capturedAt) return `${p.capturedAt.slice(0, 10)} · Date only`;
+  if (p.capturedAt) return p.capturedAt.slice(0, 16) + utcOffset(p.offsetMin);
+  return Number.isFinite(p.time) ? new Date(p.time).toLocaleString() : 'Undated';
+}
 const tripName = (id) => TRIPS.find((t) => t.id === id)?.name ?? (id === 'unassigned' ? 'no trip' : id);
 
 function describe(p) {
@@ -261,18 +254,20 @@ function showDefaultGallery() {
 }
 
 function updateScrub() {
-  const list = visiblePhotos();
-  if (!list.length) return;
-  const p = list[Math.min(currentIdx, list.length - 1)];
-  $('scrub').value = String(Math.round((list.indexOf(p) / Math.max(1, list.length - 1)) * 1000));
-  $('clock').textContent = when(p);
+  const scrub = $('scrub');
+  scrub.disabled = !playback.length;
+  $('btn-play').disabled = playback.length < 2;
+  scrub.value = String(Math.round((Math.max(0, currentIdx) / Math.max(1, playback.length - 1)) * 1000));
+  const p = playback[currentIdx];
+  $('clock').textContent = p ? when(p) : playback.length ? 'Outside playback' : 'No timed photos';
+  scrub.setAttribute('aria-valuetext', $('clock').textContent);
 }
 
 function selectPhoto(id, { fly }) {
-  const list = visiblePhotos();
-  const p = list.find((x) => x.id === id) || photos.find((x) => x.id === id);
+  const p = photoById.get(id);
   if (!p) return;
-  currentIdx = Math.max(0, list.indexOf(p));
+  currentIdx = playback.indexOf(p);
+  if (currentIdx < 0) setPlaying(false);
   const card = $('photo-card');
   card.innerHTML = `<button class="card-img" title="Open photo"><img alt=""></button>${describe(p)}`;
   const img = card.querySelector('img');
@@ -281,7 +276,7 @@ function selectPhoto(id, { fly }) {
   document.querySelectorAll('.thumb-marker').forEach((el) => el.classList.toggle('on', el.dataset.id === id));
   // Trail progress: draw the active trip's trail up to this photo.
   const src = map.getSource(`trail-progress`);
-  src?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: partialTrail(p.tripId, p.time) } });
+  src?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: trailFor(p.tripId, p.time) } });
   if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), speed: 1.2 });
   updateScrub();
 }
@@ -328,7 +323,7 @@ function addLayers() {
     const id = f.properties.cluster_id;
     const n = f.properties.point_count;
     const leaves = await src.getClusterLeaves(id, Math.min(n, 5000), 0);
-    const list = leaves.map((l) => photoById.get(l.properties.id)).filter(Boolean).sort((a, b) => a.time - b.time);
+    const list = leaves.map((l) => photoById.get(l.properties.id)).filter(Boolean).sort(photoOrder);
     gallery.show('Photos here', list, n > list.length ? `first ${list.length.toLocaleString()} of ${n.toLocaleString()}` : '');
     const zoom = await src.getClusterExpansionZoom(id);
     map.easeTo({ center: f.geometry.coordinates, zoom });
@@ -405,6 +400,7 @@ if (!sample) loadRealData(apiFetch).then((real) => {
   updateStats();
 });
 tripSelect.addEventListener('change', (e) => {
+  setPlaying(false);
   activeTrip = e.target.value; currentIdx = 0; refreshSources();
   const list = visiblePhotos();
   if (list.length) {
@@ -418,24 +414,24 @@ tripSelect.addEventListener('change', (e) => {
 $('btn-inview').addEventListener('click', showInView);
 $('btn-stress').addEventListener('click', (e) => {
   photos = generatePhotos({ stress: 5000 });
+  indexPhotos();
+  showDefaultGallery();
   e.target.disabled = true; e.target.textContent = '+5,000 added';
   refreshSources();
 });
 $('scrub').addEventListener('input', (e) => {
-  const list = visiblePhotos();
-  currentIdx = Math.round((Number(e.target.value) / 1000) * (list.length - 1));
-  if (list[currentIdx]) selectPhoto(list[currentIdx].id, { fly: false });
+  currentIdx = Math.round((Number(e.target.value) / 1000) * (playback.length - 1));
+  if (playback[currentIdx]) selectPhoto(playback[currentIdx].id, { fly: false });
 });
 function setPlaying(on) {
-  playing = on;
-  $('btn-play').textContent = on ? '⏸ Pause' : '▶ Play trail';
+  playing = on && playback.length > 1;
+  $('btn-play').textContent = playing ? '⏸ Pause' : '▶ Play trail';
   clearInterval(playTimer);
-  if (on) {
+  if (playing) {
+    if (currentIdx < 0 || currentIdx >= playback.length - 1) selectPhoto(playback[0].id, { fly: false });
     playTimer = setInterval(() => {
-      const list = visiblePhotos();
-      currentIdx += 1;
-      if (currentIdx >= list.length) { setPlaying(false); return; }
-      selectPhoto(list[currentIdx].id, { fly: false });
+      if (currentIdx + 1 >= playback.length) { setPlaying(false); return; }
+      selectPhoto(playback[currentIdx + 1].id, { fly: false });
     }, 450);
   }
 }
@@ -500,7 +496,7 @@ function renderCards(container, cards, stop) {
 function evidencePhoto(id, visitId, tripId, row) {
   if (row?.precision === 'day') return {
     ...(byMedia(id) || {}), id: `m${id}`, mediaId: id, title: `photo ${id}`, capturedAt: row.captured_local,
-    category: row.category || 'unclassified', offsetMin: null, visitId, tripId: 'unassigned',
+    category: row.category || 'unclassified', precision: 'day', offsetMin: null, visitId, tripId: 'unassigned',
   };
   return byMedia(id) || {
     id: `m${id}`, mediaId: id, title: `photo ${id}`, capturedAt: row?.captured_local,

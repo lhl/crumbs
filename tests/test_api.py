@@ -125,6 +125,12 @@ class ApiTests(unittest.TestCase):
                 c.execute("UPDATE media_items SET gps_lat=3 WHERE id=1")
             self.assertEqual(fetch()["geometry"]["coordinates"], [2, 3])
             self.assertEqual(export.call_count, 3)
+            with c:
+                c.execute("""UPDATE media_items SET captured_local='2024-02-29 00:00:00',
+                             captured_precision='day',captured_offset_min=NULL WHERE id=1""")
+            props = fetch()["properties"]
+            self.assertEqual((props["captured_at"], props["precision"], props["captured_utc"]),
+                             ("2024-02-29", "day", None))
 
     def test_owner_can_rename_and_reset_a_trip_without_stale_writes_or_map_cache(self):
         from test_ask_review import build_store

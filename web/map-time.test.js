@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parseMapData } from './src/data.js';
+
+test('untimed points stay on the map without borrowing the browser time zone', () => {
+  function point(id, local, utc = null, precision = 'second') {
+    return { geometry: { coordinates: [id, id] }, properties: {
+      media_id: id, captured_at: local, captured_utc: utc, precision,
+    } };
+  }
+  const { photos } = parseMapData({ features: [
+    point(1, null, null, null),
+    point(2, '2024-02-29 00:00:00', null, 'day'),
+    point(3, '2024-03-01 08:30:00'),
+    point(4, '2024-03-01 06:00:00', '2024-02-29 22:00:00'),
+    point(5, '2024-02-29 18:00:00', '2024-02-29 23:00:00'),
+  ] }, 'test');
+  assert.deepEqual(photos.map(p => p.mediaId), [4, 5, 2, 3, 1]);
+  assert.equal(photos[0].time, Date.UTC(2024, 1, 29, 22));
+  assert.equal(photos[2].capturedAt, '2024-02-29');
+  assert.deepEqual(photos.slice(2).map(p => p.time), [null, null, null]);
+});

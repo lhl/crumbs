@@ -11,7 +11,9 @@ import json
 
 def export_geojson(conn) -> dict:
     rows = conn.execute(
-        """SELECT m.id, m.rel_path, m.captured_local AS captured_at, t.utc AS captured_utc, t.offset_min,
+        """SELECT m.id, m.rel_path, t.precision,
+                  CASE WHEN t.precision='day' THEN substr(t.local,1,10) ELSE t.local END AS captured_at,
+                  t.utc AS captured_utc, t.offset_min,
                   t.tz_source, m.gps_lat, m.gps_lon,
                   vm.visit_id, tv.trip_id,
                   json_extract(c.labels_json, '$.category') AS category,
@@ -30,7 +32,8 @@ def export_geojson(conn) -> dict:
             "geometry": {"type": "Point", "coordinates": [r["gps_lon"], r["gps_lat"]]},
             "properties": {
                 "media_id": r["id"], "rel_path": r["rel_path"], "captured_at": r["captured_at"],
-                "captured_utc": r["captured_utc"], "offset_min": r["offset_min"], "tz_source": r["tz_source"],
+                "precision": r["precision"], "captured_utc": r["captured_utc"],
+                "offset_min": r["offset_min"], "tz_source": r["tz_source"],
                 "visit_id": r["visit_id"], "trip_id": r["trip_id"],
                 "category": r["category"] or "unclassified",
                 "evidence_types": json.loads(r["evidence_types"]) if r["evidence_types"] else [],

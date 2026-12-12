@@ -38,6 +38,38 @@ from test_similarity import add_vectors, put
 from test_stop_boundaries import sample as stop_sample
 
 
+def map_clocks(browser, web, url, errors):
+    page = browser.new_page(timezone_id="America/New_York")
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script(f"localStorage.crumbsApi = '{url}'")
+    stamps = [
+        ("2025-01-20", None, "day"),
+        ("2025-01-21 10:10:00", "2025-01-21 02:10:00", "second"),
+        ("2025-01-22 13:40:00", "2025-01-22 05:40:00", "second"),
+    ]
+    features = [{"geometry": {"coordinates": [i, 25]},
+                 "properties": {"media_id": i, "captured_at": local, "precision": precision,
+                                "captured_utc": utc, "offset_min": 480 if utc else None}}
+                for i, (local, utc, precision) in enumerate(stamps, 1)]
+    page.route("**/v1/map", lambda route: route.fulfill(json={"features": features}))
+    page.goto(web)
+    expect(page.locator("#stats")).to_contain_text("3 mapped photos · 2 timed")
+    expect(page.locator("#clock")).to_contain_text("2025-01-21 10:10")
+    page.locator("#btn-play").click()
+    expect(page.locator("#clock")).to_contain_text("2025-01-22 13:40")
+    expect(page.locator("#btn-play")).to_contain_text("Play trail")
+    page.locator(".g-item").last.click()
+    expect(page.locator("#viewer")).to_contain_text("2025-01-20 · Date only")
+    expect(page.locator("#viewer")).not_to_contain_text("00:00")
+    del features[1:]
+    page.reload()
+    expect(page.locator("#stats")).to_contain_text("1 mapped photo · 0 timed")
+    expect(page.locator("#clock")).to_have_text("No timed photos")
+    expect(page.locator("#scrub")).to_be_disabled()
+    expect(page.locator("#btn-play")).to_be_disabled()
+    page.close()
+
+
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
@@ -1026,6 +1058,7 @@ def main(root):
         expect(page.locator("#btn-status")).to_be_hidden()
         expect(page.locator("#ask-box")).to_be_hidden()
         assert not any("/v1/" in u for u in requests)
+        map_clocks(browser, web, url, errors)
         route_db = root / "route.db"
         with closing(db.connect(route_db)) as route:
             db.init_schema(route)

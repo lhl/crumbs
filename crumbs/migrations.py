@@ -632,6 +632,11 @@ def m34_descriptions(conn):
     )""")
 
 
+def m35_description_revision(conn):
+    """Invalidate owner searches when a description changes."""
+    _track_revisions(conn, "photo_descriptions")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -666,6 +671,7 @@ MIGRATIONS = [
     (32, "visit radius lookup index", m32_visit_bounds),
     (33, "invalidate cached sign matches on place sector changes", m33_sector_changes),
     (34, "versioned photo descriptions and multi-label inferences", m34_descriptions),
+    (35, "photo description revisions for owner search", m35_description_revision),
 ]
 
 

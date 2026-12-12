@@ -4,6 +4,7 @@ import { checkinBrowser } from './checkins.js';
 import { apiFetch, setImg } from './api.js';
 import { drawLodging, drawPlans } from './itinerary.js';
 import { dayCell, drawEvents, legend } from './events.js';
+import { photoBrowser, descriptionMarkup } from './photo-search.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -121,6 +122,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   }
 
   const showCheckins = checkinBrowser({ tools, content, panel, status, read, push, esc });
+  const showSearch = photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos });
 
   async function browse(restore) {
     request++;
@@ -133,6 +135,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       return;
     }
     if (section === 'checkins') return showCheckins(restore);
+    if (section === 'photos') return showSearch(restore);
     if (section === 'plans') {
       status.textContent = index.plans.length
         ? `${count(index.plans.length, 'event')} · Travel plans and flight records. Attendance is unverified.`
@@ -202,6 +205,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         <div><b>${esc(time(p.captured_local))} · ${esc(p.category || 'unclassified')}</b>
         ${labels.length ? `<p>${labels.join(' · ')}</p>` : ''}
         ${(p.directory || []).map(directoryClue).join('')}
+        ${descriptionMarkup(p.description, esc)}
         ${p.text ? `<details><summary>Visible text</summary><p>${esc(p.text)}</p></details>` : ''}
         <small>${p.classifier ? `Classification · ${esc(p.classifier)} · ${esc(p.triage)}` : ''}</small>
         <small>${p.reader ? `Extraction · ${esc(p.reader)} · ${esc(p.extraction)}` : ''}</small></div>`;

@@ -103,6 +103,21 @@ def _key(target):
     return target.storage_model, target.checkpoint, ALGO
 
 
+def active_key():
+    return _key(model_endpoints.endpoint("vision"))
+
+
+def get(conn, mid, key):
+    row = conn.execute("""SELECT data_json FROM photo_descriptions WHERE media_id=?
+                        AND model=? AND checkpoint=? AND created_by=?""", (mid, *key)).fetchone()
+    if not row:
+        return None
+    from .status import _display_name
+
+    return {"model": _display_name(key[0]), "checkpoint": _display_name(key[1]), "version": key[2],
+            "data": json.loads(row[0])}
+
+
 def describe(conn, values, workers=2):
     ids = selection(values)
     if workers < 1:

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import shutil
@@ -14,7 +15,7 @@ from playwright.sync_api import sync_playwright, expect
 
 from asgi_server import live_api
 from crumbs.images import MAGICK
-from crumbs import api, config, db, flighty, label_server, place_links, segments
+from crumbs import api, config, db, descriptions, flighty, label_server, place_links, segments
 from test_ask_review import build_store
 from test_checkins import add as add_checkin
 from test_flighty import flight, write_csv
@@ -75,6 +76,12 @@ def main(root):
                             35.00045,135,'synthetic','attraction')""")
     place_links.build(conn)
     with conn:
+        analysis = dict.fromkeys(descriptions.Description.model_fields)
+        analysis.update(caption="Grilled fish on a blue plate.", subjects=["food"], serving="plated",
+                        dishes_visible=["fish"], privacy_cues=["people"])
+        run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('describe','test')").lastrowid
+        conn.execute("""INSERT INTO photo_descriptions(media_id,model,checkpoint,created_by,data_json,run_id)
+                        VALUES (1,?,?,?,?,?)""", (*descriptions.active_key(), json.dumps(analysis), run))
         run = conn.execute("INSERT INTO runs(stage,created_by) VALUES ('import-sam','test')").lastrowid
         conn.execute("INSERT INTO region_scans(media_id,import_id,run_id,model,prompts_json) "
                      "VALUES(3,1,?,'sam-3.1','{}')", (run,))
@@ -292,6 +299,27 @@ def main(root):
         page.get_by_text("See evidence", exact=True).click()
         expect(page.locator(".evidence-row")).to_contain_text("matcha parfait")
         assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        page.locator("[data-section=photos]").click()
+        expect(page.locator(".photo-match")).to_have_count(3)
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        search = page.get_by_label("Search photos", exact=True)
+        search.fill("BLUE soup")
+        search.press("Enter")
+        match = page.locator(".photo-match")
+        expect(match).to_have_count(1)
+        expect(match).to_contain_text("Grilled fish on a blue plate.")
+        expect(match).to_contain_text("miso soup")
+        match.locator("img").click()
+        expect(page.locator("#viewer")).to_be_visible()
+        page.keyboard.press("Escape")
+        match.get_by_text("See evidence").click()
+        page.get_by_text("Inferred cues", exact=True).click()
+        expect(page.locator(".description")).to_contain_text("privacy cues · people")
+        page.locator("#history-back").click()
+        expect(search).to_have_value("BLUE soup")
+        search.fill("")
+        page.get_by_label("Photo scope").select_option("undated")
+        expect(page.locator("#history-status")).to_contain_text("No matches")
         page.locator("#history-close").click()
         page.locator("#ask-q").fill("where did I have grilled fish?")
         page.locator("#ask-btn").click()

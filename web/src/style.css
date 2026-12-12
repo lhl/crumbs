@@ -201,6 +201,21 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #history article p { margin: 4px 0 8px; white-space: pre-wrap; }
 #history .evidence-row { padding: 10px 0; border-top: 1px solid #eee; border-radius: 0; }
 #history .directory-clue { background: #edf4f0; border-left: 3px solid #42806c; padding: 7px 10px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+#history .description { padding: 8px 10px; margin: 10px 0; background: #f4f3ef; border-radius: 10px; }
+#history .description summary { color: #30554b; font-size: 13px; }
+.photo-search, .result-pages { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+.result-pages { margin: 16px 0; justify-content: center; }
+.photo-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; }
+.photo-match { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 14px; background: white; border: 1px solid #e1e6e2; font-size: 14px; line-height: 1.4; max-width: 345px; min-width: 0; }
+.photo-match p { margin: 6px 0 0; }
+#history .photo-match button:first-child { padding: 0; width: 100%; display: block; border: 0; background: #e8ece8; border-radius: 8px; cursor: zoom-in; }
+#history .photo-match img { width: 100%; aspect-ratio: 4 / 3; display: block; border-radius: inherit; object-fit: contain; }
+#history .photo-match button:last-child { margin-top: auto; font-size: 13px; padding: 6px 11px; }
+@media (max-width: 600px) {
+  #history .photo-search input { width: 100%; }
+  .photo-results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .photo-match { padding: 8px; font-size: 13px; gap: 6px; }
+}
 #history summary { cursor: pointer; }
 @media (max-width: 600px) {
   #history { padding: 16px 12px; }

@@ -97,6 +97,7 @@ function report(body, data, reload) {
     const total = role === 'decision' ? counts.current_classification : role === 'vision' ? counts.current_extraction : counts.active_embeddings;
     body.append(metric(title, amount(total), pending[key] ? `${amount(pending[key])} pending` : 'No pending work'));
   }
+  body.append(metric('Photo descriptions', amount(counts.descriptions), `${amount(counts.captions)} with captions · optional`));
   body.append(element('h2', 'Models and privacy'));
   for (const [key, label] of Object.entries(roles)) {
     const batch = data.batch?.[key];

@@ -29,7 +29,8 @@ class DescriptionTests(TestCase):
         self.chat = self.enterContext(patch.object(models, "chat", return_value=completion(json.dumps(MENU))))
 
     def test_subjects_and_caption_use_one_request_per_new_photo(self):
-        before = list(self.c.execute("SELECT * FROM revisions"))
+        production = "SELECT * FROM revisions WHERE dataset!='photo_descriptions'"
+        before = list(self.c.execute(production))
         result = desc.describe(self.c, ["1", "1"])
         self.assertEqual(result["selected"], 1)
         self.assertEqual(result["descriptions"][1], MENU)
@@ -44,7 +45,7 @@ class DescriptionTests(TestCase):
         self.assertEqual(desc.describe(self.c, ["2"])["descriptions"][2], TRAIN)
         self.assertEqual(self.chat.call_count, 2)
         self.assertEqual(self.c.execute("SELECT count(*) FROM runs WHERE stage='describe' AND status='ok'").fetchone()[0], 2)
-        self.assertEqual(list(self.c.execute("SELECT * FROM revisions")), before)
+        self.assertEqual(list(self.c.execute(production)), before)
         self.assertEqual(self.c.execute("SELECT count(*) FROM current_classification").fetchone()[0], 2)
         self.assertIsNone(self.c.execute("SELECT 1 FROM current_extraction").fetchone())
 

@@ -8,7 +8,7 @@ Free-form answers group by label and are explicitly marked as such.
 from hashlib import sha256
 import json
 
-from . import ask, events, itinerary, lodging, moments, names, places, segments
+from . import ask, descriptions, events, itinerary, lodging, moments, names, places, segments
 
 PAGE_SIZE = 16
 
@@ -124,6 +124,7 @@ def directory_clues(conn, lat, lon, readings):
 def _inspect(conn, vid, ex):
     """One stop only. Expose the inputs behind each inference, never raw model replies."""
     photos = []
+    key = descriptions.active_key()
     for r in conn.execute(
             """SELECT m.id,m.captured_local,m.gps_lat,m.gps_lon,
                       (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
@@ -140,7 +141,7 @@ def _inspect(conn, vid, ex):
         readings = data.get("place_name_candidates") or []
         clues = directory_clues(conn, photo.pop("gps_lat"), photo.pop("gps_lon"), readings)
         photos.append({**photo, "text": data.get("visible_text"), "dishes": data.get("dish_candidates") or [],
-                       "names": readings, "directory": clues})
+                       "names": readings, "directory": clues, "description": descriptions.get(conn, r["id"], key)})
     stays = [dict(r) for r in conn.execute(
         "SELECT stay_id,center_distance_m,time_relation FROM visit_stays WHERE visit_id=? ORDER BY center_distance_m",
         (vid,))]

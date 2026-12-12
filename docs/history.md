@@ -3,17 +3,22 @@
 Run `crumbs serve`, open the [web app](../web/README.md) and choose **History**. This view needs the local API and owner access. It works with stored results while the model server is offline.
 
 - **Places** groups visits by registry record, check-in venue, or the same owner-entered label. Inferred registry matches and check-ins can share a group when a [shared venue ID](foursquare.md#link-venues-across-sources) and location connect the two records. The title retains the first name, and alternate names for the group are searchable. A name hint alone keeps the two sources separate. Repeated labels can refer to different branches. Groups can include suggested visits, with owner confirmations counted separately. Visits without a name remain on the calendar.
+- **Photos** searches the whole store, including photos without GPS, stops or dates. Search by local date, classification, evidence type, visible text, dish, sign name, or optional [description](model-endpoints.md#describe-selected-photos). Each space-separated term must occur somewhere on the same photo, ignoring case and character width. For example, `2025 menu soup` can match terms in different fields. This is a substring search. A menu match says nothing about what you ate.
 - **Calendar** shows stops alongside [source dates](#source-dates). The month controls skip empty months. A day can open without any photo visits.
 - **Trips** shows the inferred away-from-home runs. Local outings can appear only on the calendar and place pages. Stop order uses the UTC instant when available. Dates and clock times are local.
 - **See evidence** shows the ranking and reasons, linked dwell stays, and individual photos grouped into moments. Photos without GPS can still appear here. Readings include the model and checkpoint. Dish labels distinguish what looks visible from names read on a menu or receipt. They do not prove an order.
 
 **Nearby name match** compares a name read in a photo with the [offline directory](offline-places.md) of attractions, transport and shops within 150 m of that photo’s GPS. Matches require the same normalized name or alternate name. If several listings match, the closest three appear with the total number of possibilities. This clue can help identify a mall or station around a meal. It never changes the stop ranking or confirms a visit.
 
+In Photos, open a thumbnail to step through the current results or choose **See evidence** on a grouped photo to inspect its stop. **With privacy cues** selects possible issues flagged by the description model. Other photos can still contain private content. Status shows how many photos have descriptions and captions for the active vision checkpoint. Searches and evidence views make no inference requests.
+
 Use the review form on a stop to confirm, reject, skip, or name the place when a question is open. The owner’s answer takes precedence in the title. The original map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
 ## Owner API
 
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.
+
+`GET /v1/photos?q=soup&scope=all` searches up to 160 characters across current readings with an in-memory index. Results include at most 24 photos per page, newest first and undated last. Send `next` or `previous` as `offset`. Other scopes are `caption`, `text`, `privacy`, `ungrouped` and `undated`. Only the active vision model, checkpoint and description version contribute captions.
 
 The API requires the owner token when authentication is configured. It returns local IDs, never raw check-in identifiers or original file paths. Stop, trip and segment IDs can change on regrouping.
 

@@ -20,6 +20,7 @@ import uvicorn
 
 from .. import config, current, db
 from ..places import Sector
+from ..photo_search import PhotoSearch
 from ..status import glimmer_status, owner_status, remote_roles
 from . import contract, guard, queries, sync
 from .guard import error
@@ -97,6 +98,7 @@ def create_app(conn) -> FastAPI:
     agent_slots = anyio.CapacityLimiter(4)
     crop_slots = anyio.CapacityLimiter(2)
     map_data = queries.MapData()
+    photo_index = PhotoSearch()
     checkin_sync = sync.CheckinSync()
     reads = APIRouter(prefix="/v1")
     owner = APIRouter(prefix="/v1", dependencies=[Depends(guard.owner)], include_in_schema=False)
@@ -312,6 +314,10 @@ def create_app(conn) -> FastAPI:
         from ..history import read
 
         return _history(conn, request, read)
+
+    @owner.get("/photos")
+    def photos(request: Request):
+        return _history(conn, request, photo_index.read)
 
     @owner.get("/checkins")
     def checkins(request: Request):

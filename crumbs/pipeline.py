@@ -67,6 +67,7 @@ def _pending_vectors(conn):
 
 def status(conn):
     """Read-only plan, including downstream work caused by an earlier stale stage."""
+    from . import descriptions
     models = {role: model_endpoints.endpoint(role).storage_model for role in ("decision", "vision", "general")}
     counts = {name: conn.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in (
         "media_items", "current_classification", "current_extraction", "visits", "trips", "stays", "places",
@@ -76,6 +77,9 @@ def status(conn):
     pending = {"classify": len(_pending_classifications(conn)), "extract": len(extract.extraction_targets(conn, active=True)),
                "embed": _pending_vectors(conn)}
     counts["active_embeddings"] = counts["media_items"] - pending["embed"]
+    counts["descriptions"], counts["captions"] = conn.execute("""
+        SELECT count(*),count(json_extract(data_json,'$.caption')) FROM photo_descriptions
+        WHERE model=? AND checkpoint=? AND created_by=?""", descriptions.active_key()).fetchone()
     for table in ("classifications", "extractions"):
         counts["comparator_" + table] = conn.execute(
             f"SELECT count(*) FROM {table} WHERE role='comparator'").fetchone()[0]

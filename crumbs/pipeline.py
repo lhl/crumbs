@@ -71,6 +71,9 @@ def status(conn):
     pending = {"classify": len(_pending_classifications(conn)), "extract": len(extract.extraction_targets(conn, active=True)),
                "embed": _pending_vectors(conn)}
     counts["active_embeddings"] = counts["media_items"] - pending["embed"]
+    for table in ("classifications", "extractions"):
+        counts["comparator_" + table] = conn.execute(
+            f"SELECT count(*) FROM {table} WHERE role='comparator'").fetchone()[0]
     changes = set()
     state = dict(conn.execute("SELECT stage,signature FROM pipeline_state"))
     revs = dict(conn.execute("SELECT dataset,revision FROM revisions"))

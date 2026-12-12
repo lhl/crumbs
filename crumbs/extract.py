@@ -52,7 +52,7 @@ EVIDENCE_EVIDENCE = {"menu", "receipt", "sign", "storefront", "dish", "document"
 def extraction_targets(conn, *, active=False):
     target = model_endpoints.endpoint("vision")
     existing = ("current_extraction e ON e.media_id=m.id" if active else
-                "extractions e ON e.media_id=m.id AND e.model=? AND e.checkpoint=?")
+                "extractions e ON e.media_id=m.id AND e.model=? AND e.checkpoint=? AND e.role='production'")
     rows = conn.execute(
         f"""SELECT m.id, m.content_hash, m.gps_lat, m.gps_lon, c.labels_json FROM media_items m
            JOIN current_classification c ON c.media_id = m.id

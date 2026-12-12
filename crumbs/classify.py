@@ -120,17 +120,22 @@ def classify_one(image_path: Path) -> dict:
     return {"parsed": normalize_labels(parsed), "raw": resp, "content": content}
 
 
-def classify_all(conn, workers: int = 4, *, pending=None) -> dict:
+def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
     target = model_endpoints.endpoint("decision")
     target.key()  # fail before queuing the corpus if the credential is missing
     model, checkpoint = target.storage_model, target.checkpoint
+    if labeled_only and pending is not None:
+        raise ValueError("The evaluation sample is determined by owner category labels")
+    role = "comparator" if labeled_only else "production"
+    sample = ("JOIN (SELECT DISTINCT media_id FROM labels WHERE source='user' AND field='category') l "
+              "ON l.media_id=m.id" if labeled_only else "")
     rows = pending if pending is not None else conn.execute(
-        """SELECT m.id, m.content_hash FROM media_items m
-           LEFT JOIN classifications c ON c.media_id = m.id AND c.model = ? AND c.checkpoint = ?
+        f"""SELECT m.id, m.content_hash FROM media_items m {sample}
+           LEFT JOIN classifications c ON c.media_id = m.id AND c.model = ? AND c.checkpoint = ? AND c.role = ?
            WHERE c.id IS NULL ORDER BY m.id""",
-        (model, checkpoint),
+        (model, checkpoint, role),
     ).fetchall()
 
     def work(r):
@@ -158,9 +163,9 @@ def classify_all(conn, workers: int = 4, *, pending=None) -> dict:
                     continue
                 with conn:
                     conn.execute(
-                        "INSERT INTO classifications (media_id, model, checkpoint, labels_json, raw_json) "
-                        "VALUES (?, ?, ?, ?, ?)",
-                        (media_id, model, checkpoint,
+                        "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (media_id, model, checkpoint, role,
                          json.dumps(result["parsed"], ensure_ascii=False),
                          json.dumps({"content_text": result.get("content", ""),
                                      "timings": result["raw"].get("timings", {})}, ensure_ascii=False)),

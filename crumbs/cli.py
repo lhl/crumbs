@@ -34,6 +34,8 @@ def main(argv=None) -> int:
     mode.add_argument("--photo", type=int, help="show the 12 closest photos to this media ID")
     sub.add_parser("group", help="deterministic visit/trip grouping (REC-01)")
     p_cls = sub.add_parser("classify", help="classify photos with the configured decision model")
+    p_eval = sub.add_parser("classify-labeled", help="evaluate the decision model on owner-labeled photos only")
+    p_eval.add_argument("--workers", type=int, default=4)
     p_cls.add_argument("--workers", type=int, default=4)
     p_exp = sub.add_parser("export-spike", help="export private map GeoJSON for offline analysis")
     p_exp.add_argument("--out", default="-")
@@ -182,14 +184,14 @@ def main(argv=None) -> int:
         from .group import group_all
 
         print("group:", group_all(conn))
-    elif args.cmd == "classify":
+    elif args.cmd in ("classify", "classify-labeled"):
         from .classify import classify_all
 
         try:
-            stats = classify_all(conn, workers=args.workers)
+            stats = classify_all(conn, workers=args.workers, labeled_only=args.cmd == "classify-labeled")
         except ValueError as e:
             ap.error(str(e))
-        print("classify:", stats)
+        print(args.cmd, stats)
         return int(stats["failed"] > 0)
     elif args.cmd == "export-spike":
         import json

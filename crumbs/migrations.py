@@ -395,6 +395,31 @@ def m21_label_collection(conn):
     conn.execute("CREATE INDEX idx_labels_photo ON labels(media_id,source,field)")
 
 
+def m22_model_roles(conn):
+    """Separate evaluation reads even when the model and checkpoint coincide.
+
+    Preserve the sole Glimmer read for any photo. The early GGUF sample
+    doubles as production evidence until its replacement actually exists.
+    """
+    for table in ("classifications", "extractions"):
+        _add_column(conn, table, "role", "TEXT NOT NULL DEFAULT 'production' "
+                    "CHECK(role IN ('production','comparator'))")
+        conn.execute(f"""UPDATE {table} AS sample SET role='comparator'
+            WHERE sample.model IN ('pe-core-l14-336', 'glimmer-de') OR
+            (sample.model='muse-glimmer-30b' AND sample.checkpoint='gguf-q4_k_m+mmproj'
+             AND EXISTS (SELECT 1 FROM {table} later WHERE later.media_id=sample.media_id
+                         AND later.model=sample.model AND later.id>sample.id
+                         AND later.checkpoint IN ('fp8-block-vllm','shisa-ai/Muse-Glimmer-30B-FP8-BLOCK')))""")
+        # Evaluation-only writes must never invalidate the production queue.
+        for event, condition in (("INSERT", "NEW.role='production'"), ("DELETE", "OLD.role='production'"),
+                                 ("UPDATE", "OLD.role='production' OR NEW.role='production'")):
+            trigger = f"revision_{table}_{event}"
+            conn.execute(f"DROP TRIGGER {trigger}")
+            conn.execute(f"""CREATE TRIGGER {trigger} AFTER {event} ON {table} WHEN {condition} BEGIN
+                UPDATE revisions SET revision=revision+1 WHERE dataset='{table}';
+                END""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -416,6 +441,7 @@ MIGRATIONS = [
     (19, "last full source sync coverage", m19_sync_coverage),
     (20, "versioned flight observations", m20_flights),
     (21, "owner label collection method", m21_label_collection),
+    (22, "separate production and comparator evidence", m22_model_roles),
 ]
 
 

@@ -229,7 +229,8 @@ def select_models(conn):
     """Install connection-local views, including on API worker connections."""
     from . import model_endpoints
 
-    conn.executescript(_current_views(*model_endpoints.production_models()))
+    role_aware = any(row[1] == "role" for row in conn.execute("PRAGMA table_info(classifications)"))
+    conn.executescript(_current_views(*model_endpoints.production_models(), role_aware=role_aware))
 
 
 class ThreadLocalConnection:
@@ -260,7 +261,7 @@ class ThreadLocalConnection:
         return self._conn().__exit__(*exc)
 
 
-def _current_views(decision_model: str, vision_model: str) -> str:
+def _current_views(decision_model: str, vision_model: str, *, role_aware=True) -> str:
     """Views over the active decision and vision models' latest rows per photo.
 
     Several models write `classifications` / `extractions` (production
@@ -271,17 +272,18 @@ def _current_views(decision_model: str, vision_model: str) -> str:
     """
     decision = decision_model.replace("'", "''")
     vision = vision_model.replace("'", "''")
+    production = "AND role='production'" if role_aware else ""
     return f"""
 DROP VIEW IF EXISTS temp.current_classification;
 CREATE TEMP VIEW current_classification AS
 SELECT c.* FROM classifications c
-WHERE c.model = '{decision}' AND c.id = (
-    SELECT MAX(c2.id) FROM classifications c2 WHERE c2.media_id = c.media_id AND c2.model = '{decision}');
+WHERE c.model = '{decision}' {production} AND c.id = (
+    SELECT MAX(c2.id) FROM classifications c2 WHERE c2.media_id = c.media_id AND c2.model = '{decision}' {production});
 DROP VIEW IF EXISTS temp.current_extraction;
 CREATE TEMP VIEW current_extraction AS
 SELECT e.* FROM extractions e
-WHERE e.model = '{vision}' AND e.id = (
-    SELECT MAX(e2.id) FROM extractions e2 WHERE e2.media_id = e.media_id AND e2.model = '{vision}');
+WHERE e.model = '{vision}' {production} AND e.id = (
+    SELECT MAX(e2.id) FROM extractions e2 WHERE e2.media_id = e.media_id AND e2.model = '{vision}' {production});
 """
 
 

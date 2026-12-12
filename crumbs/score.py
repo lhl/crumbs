@@ -178,21 +178,21 @@ def compare_models(conn, files=()):
     """Evaluate saved reads on the same photos without touching model selection."""
     truth = {m: v["category"][0] for m, v in latest_labels(conn).items() if "category" in v}
     models = defaultdict(dict)
-    for mid, model, checkpoint, label in conn.execute(
-            """SELECT media_id,model,checkpoint,json_extract(labels_json,'$.category')
+    for mid, model, checkpoint, role, label in conn.execute(
+            """SELECT media_id,model,checkpoint,role,json_extract(labels_json,'$.category')
                FROM classifications WHERE media_id IN
                (SELECT media_id FROM labels WHERE source='user' AND field='category') ORDER BY id"""):
-        # Later successful reads supersede earlier ones only within a checkpoint.
+        # Keep production and comparator passes distinct even for the same checkpoint.
         if label:
-            models[model, checkpoint][mid] = label
+            models[model, checkpoint, role][mid] = label
     if files:
         by_hash = dict(conn.execute("SELECT content_hash,id FROM media_items WHERE id IN "
                                     "(SELECT media_id FROM labels WHERE source='user' AND field='category')"))
         for spec in files:
             name, _, path = spec.partition("=")
-            if not name or not path or (name, None) in models:
+            if not name or not path or (name, None, "file") in models:
                 raise ValueError("Use a distinct NAME=FILE for each comparison JSONL")
-            models[name, None] = _from_file(path, by_hash)
+            models[name, None, "file"] = _from_file(path, by_hash)
     common = set(truth).intersection(*models.values()) if models else set()
     shared = {m: truth[m] for m in common}
     methods = _methods(conn)
@@ -203,9 +203,10 @@ def compare_models(conn, files=()):
         del values["confusion"]
         return values
 
-    runs = [{"model": name, "checkpoint": checkpoint, "all": stats(truth, output), "common": stats(shared, output),
+    runs = [{"model": name, "checkpoint": checkpoint, "role": role,
+             "all": stats(truth, output), "common": stats(shared, output),
              **({"sample": stats(sample, output)} if sample else {})}
-            for (name, checkpoint), output in models.items()]
+            for (name, checkpoint, role), output in models.items()]
     return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
             "common": len(common), "common_food": sum(t == "food" for t in shared.values()),
             "sample": len(sample), "sample_food": sum(t == "food" for t in sample.values()), "runs": runs}

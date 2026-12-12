@@ -3,7 +3,8 @@ import json
 from unittest import TestCase
 from unittest.mock import patch
 
-from crumbs import descriptions, history, photo_search, pipeline
+from crumbs import agent, ask, descriptions, history, photo_search, pipeline
+from test_agent import FakeGlimmer, call
 from test_checkins import fixture
 from test_descriptions import TRAIN
 
@@ -60,6 +61,52 @@ class PhotoSearchTests(TestCase):
         self.assertEqual(self.query(scope="ungrouped")["items"][0]["media_id"], 2)
         self.c.execute("UPDATE classifications SET labels_json='{}'")
         self.assertEqual(self.query("food")["total"], 0)
+
+    def test_owner_tool_matches_active_visual_fields_and_cites_only_visible_clues(self):
+        self.save(1, TRAIN)
+        search = call("search_photos", text="ＴＲＡＩＮ arrives", city="Kyoto", month="2025-11")
+        fake = FakeGlimmer({"tool_calls": [search]}, {"content": "The caption suggests a train [p1]."})
+        result = agent.run_agent(self.c, "Photo of a train?", chat=fake)
+        self.assertEqual(result["status"], "answered")
+        self.assertIn("search_photos", fake.sent[0]["tools"])
+        card, = result["results"]
+        self.assertEqual(card["visual_clues"], {"caption": TRAIN["caption"]})
+        self.assertIn("Model clues · caption · A train arrives.", ask._card_line(card))
+        sent = fake.sent[-1]["messages"][-1]["content"]
+        for private in ("EX 42", "faces", "omit", "gps", "visible_text", "people"):
+            self.assertNotIn(private, sent)
+        tools = agent.Tools(self.c)
+        for params in ({"month": "2024"}, {"city": "Taipei"}, {"month": "2025-11-25"}):
+            self.assertFalse(tools.search_photos("train", **params)["photos"])
+        for text in ("EX 42", "faces", "unmatched train"):
+            self.assertFalse(tools.search_photos(text)["photos"])
+        self.assertIn("error", tools.call("search_photos", {"text": "train", "month": "2025-02-29"}))
+        with patch.object(descriptions, "active_key", return_value=("other", "other", "other")):
+            self.assertFalse(tools.search_photos("train")["photos"])
+            self.assertEqual(tools.search_photos("food")["photos"][0]["visual_clues"], {"category": "food"})
+        self.c.execute("DELETE FROM visit_media WHERE media_id=1")
+        self.assertFalse(tools.search_photos("train")["photos"])
+        self.assertEqual(self.query("train", "ungrouped")["total"], 1)
+
+    def test_read_only_agent_cannot_request_caption_tool_even_by_name(self):
+        self.save(1, TRAIN)
+        fake = FakeGlimmer({"tool_calls": [call("search_photos", text="train")]}, {"content": "Train [p1]"})
+        result = agent.run_agent(self.c, "Train?", chat=fake, owner=False)
+        self.assertEqual(result["status"], "unknown")
+        self.assertNotIn("search_photos", fake.sent[0]["tools"])
+        self.assertIn("unknown tool", fake.sent[1]["messages"][-1]["content"])
+        self.assertNotIn(TRAIN["caption"], json.dumps(fake.sent))
+
+    def test_only_shown_visual_hits_can_be_reread(self):
+        self.save(1, TRAIN)
+        self.save(2, TRAIN)
+        tools = agent.Tools(self.c)
+        with patch.object(agent, "MAX_CARDS", 1):
+            result = tools.search_photos("train")
+        self.assertTrue(result["more"])
+        self.assertEqual(result["returned"], 1)
+        self.assertEqual(set(tools.photos), {2})  # newer photo
+        self.assertIn("error", tools.call("look_at_photos", {"photo_ids": [1], "question": "details?"}))
 
     def test_day_only_and_unknown_are_searchable_without_an_invented_clock(self):
         self.c.execute("UPDATE media_items SET captured_local=NULL WHERE id=3")

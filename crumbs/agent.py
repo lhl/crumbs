@@ -69,7 +69,7 @@ in the user's language. No lists, no markdown.
 """ + SKILL
 
 
-def _tool_specs(has_location: bool):
+def _tool_specs(has_location: bool, owner: bool = False):
     month = {"type": "string", "description": "optional YYYY-MM-DD, YYYY-MM or YYYY"}
     city = {"type": "string", "description": "Approximate offline area filter (city, region or country). "
                                              "Use the requested name, optionally qualified as city, country."}
@@ -100,6 +100,11 @@ def _tool_specs(has_location: bool):
                         "description": "Choose distinct IDs from earlier replies. At most three reads per question."},
           "question": {"type": "string"}}, ["photo_ids", "question"]),
     ]
+    if owner:
+        specs.append(("search_photos", "Search saved model captions and visual labels for grouped photos. "
+                      "Use short English words for objects, settings or visual details. "
+                      "Cite matching photos as [p123]. These are model guesses, never proof of a place or event.",
+                      {"text": {"type": "string"}, "city": city, "month": month}, ["text"]))
     if has_location:
         specs.append(("visits_near_me", "Past visits within 1 km of the user's current location.", {}, []))
     return [{"type": "function", "function": {
@@ -122,20 +127,24 @@ def _compact(card):
 
 
 class Tools:
-    def __init__(self, conn, lat=None, lon=None, vision=None, *, approximate=False, similarity_index=None):
+    def __init__(self, conn, lat=None, lon=None, vision=None, *, approximate=False, similarity_index=None, owner=True):
         self.conn, self.lat, self.lon = conn, lat, lon
         self.approximate = approximate
         self.similarity_index = similarity_index
         self.vision = vision or _vision
         self.cards = {}  # visit_id -> full card, everything any tool returned
         self.photos = {}  # citable photo IDs in the order offered to the model
+        self.visual_clues = {}
         self.looked = set()
-        self.schemas = {s["function"]["name"]: s["function"]["parameters"]
-                        for s in _tool_specs(lat is not None and lon is not None)}
+        self.specs = _tool_specs(lat is not None and lon is not None, owner)
+        self.schemas = {s["function"]["name"]: s["function"]["parameters"] for s in self.specs}
 
     @cached_property
     def ex(self):
         return _latest_extractions(self.conn)
+
+    def extracts_for(self, visits):
+        return self.ex if "ex" in vars(self) else _latest_extractions(self.conn, visits)
 
     def _keep(self, cards):
         for c in cards[:MAX_CARDS]:
@@ -143,11 +152,14 @@ class Tools:
         return {"visits": [_compact(c) for c in cards[:MAX_CARDS]], "total_found": len(cards)}
 
     def _photo_hits(self, hits):
+        ex = self.extracts_for([hit["visit_id"] for hit in hits if hit["visit_id"] not in self.cards])
         for hit in hits:
             mid, vid = hit["photo_id"], hit["visit_id"]
             self.photos[mid] = None
+            if "visual_clues" in hit:
+                self.visual_clues.setdefault(mid, {}).update(hit["visual_clues"])
             if vid not in self.cards:
-                self.cards[vid] = visit_card(self.conn, vid, self.ex, matched_media=[mid])
+                self.cards[vid] = visit_card(self.conn, vid, ex, matched_media=[mid])
 
     def _area(self, city):
         if not city:
@@ -239,6 +251,21 @@ class Tools:
         if not hits:
             out["note"] = f"no photo text matches '{text}'; try another spelling or language once"
         return out
+
+    def search_photos(self, text, city=None, month=None):
+        from .photo_search import visual_hits
+
+        if not 2 <= len(text.strip()) <= 160:
+            return {"error": "Use 2 to 160 characters describing what is visible."}
+        area, err = self._area(city)
+        if err:
+            return err
+        hits = visual_hits(self.conn, text, area, _window(month), MAX_CARDS + 1)
+        more = len(hits) > MAX_CARDS
+        hits = hits[:MAX_CARDS]
+        self._photo_hits(hits)
+        return {"photos": hits, "returned": len(hits), "more": more, "note": "Latest matching grouped photos only. "
+                "Visual clues are model estimates. Caption coverage may be incomplete. Cite each photo as [pID]."}
 
     def day_timeline(self, date=""):
         m = re.fullmatch(r"\s*(\d{4}-\d{2}-\d{2})\s*", str(date or ""))
@@ -426,9 +453,16 @@ def _ground(tools: Tools, text: str, error):
         if not shown:
             photos = list(tools.photos)[:MAX_CARDS]
     moments = []
-    for pid in photos[:MAX_CARDS]:
-        card = moment_card(tools.conn, tools.ex, pid)
+    photo_ids = photos[:MAX_CARDS]
+    visits = [v[0] for v in tools.conn.execute(
+        "SELECT DISTINCT visit_id FROM visit_media WHERE media_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(photo_ids),))] if photo_ids else []
+    ex = tools.extracts_for(visits)
+    for pid in photo_ids:
+        card = moment_card(tools.conn, ex, pid)
         if card:
+            if pid in tools.visual_clues:
+                card["visual_clues"] = tools.visual_clues[pid]
             moments.append(card)
         elif pid in cited_p:
             unsupported_p.append(pid)
@@ -447,13 +481,12 @@ def _ground(tools: Tools, text: str, error):
 
 
 def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, *,
-              approximate=False, similarity_index=None) -> dict:
+              approximate=False, similarity_index=None, owner=True) -> dict:
     if local := owner_questions.answer(conn, question):
         result, reason = local
         return {**result, "agent": {"used": False, "trace": [], "reason": reason}}
     t0 = time.time()
-    tools = Tools(conn, lat, lon, vision=vision, approximate=approximate, similarity_index=similarity_index)
-    specs = _tool_specs(lat is not None and lon is not None)
+    tools = Tools(conn, lat, lon, vision=vision, approximate=approximate, similarity_index=similarity_index, owner=owner)
     messages: list[dict] = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
     trace, text, error = [], "", None
 
@@ -466,7 +499,7 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, 
                 nudge += " Lead with the name the closer look reads, citing that moment's [p<photo_id>]."
             prompt, available = messages + [{"role": "user", "content": nudge}], []
         else:
-            prompt, available = messages, specs
+            prompt, available = messages, tools.specs
         try:
             message = chat(prompt, available, tool_choice=choice)
         except urllib.error.HTTPError as exc:
@@ -500,7 +533,9 @@ def run_agent(conn, question: str, lat=None, lon=None, chat=_chat, vision=None, 
             for c, args in calls:
                 name = c["function"]["name"]
                 result = tools.call(name, args, visible=visible)
-                found = result.get("total_found", 1 if name == "visit_details" and "error" not in result else None)
+                found = result.get("total_found", result.get("returned"))
+                if name == "visit_details" and "error" not in result:
+                    found = 1
                 if name == "look_at_photos":
                     looked = looked or bool(result.get("observations"))
                     trace.append({"step": "look", "seen": [o["seen"] for o in result.get("observations", [])]})

@@ -450,6 +450,8 @@ function placeHtml(c) {
 }
 
 function cardHtml(c) {
+  const clues = Object.entries(c.visual_clues || {}).map(([key, value]) =>
+    `${esc(key.replaceAll('_', ' '))} · ${esc(value)}`).join(' · ');
   const dishes = c.dishes.map((d) => `<span class="dish" title="${esc(d.basis)}">${esc(d.name)}<i>${esc(d.basis)}</i></span>`).join('');
   const thumbs = c.media.map((m, i) => `<button class="card-thumb" data-i="${i}" aria-label="Open evidence photo ${i + 1}"><img alt="" data-media="${m}"></button>`).join('');
   const rejected = c.place.rejected ? `<div class="muted">You said it wasn't ${esc(c.place.rejected)}.</div>` : '';
@@ -469,6 +471,7 @@ function cardHtml(c) {
     <div class="ask-head"><b>${esc(c.date || 'undated')}</b>${c.moment ? ` <span class="src">${esc(c.moment)}</span>` : ''} · ${placeHtml(c)}</div>
     ${c.checkin ? `<div class="muted">Check-in · ${esc(c.checkin.name)} · ${Math.round(c.checkin.distance_m)} m away · ${c.checkin.gap_s ? Math.ceil(c.checkin.gap_s / 60) + ' min from stop' : 'during stop'}</div>` : ''}
     ${thumbs ? `<div class="thumbs">${thumbs}</div>` : ''}
+    ${clues ? `<div class="muted visual-clues">Model clues · ${clues}</div>` : ''}
     ${dishes ? `<div class="dishes">${dishes}</div>` : ''}
     ${rejected}${review}
   </div>`;

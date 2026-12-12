@@ -62,7 +62,8 @@ def _ask(conn, role, question, agent, near, lat, lon, tier, similarity_index):
     if agent:
         from ..agent import run_agent
 
-        out = run_agent(conn, question, lat=lat, lon=lon, approximate=tier < 2, similarity_index=similarity_index)
+        out = run_agent(conn, question, lat=lat, lon=lon, approximate=tier < 2, similarity_index=similarity_index,
+                        owner=role == "owner")
     else:
         out = ask(conn, question, lat=lat, lon=lon, approximate=tier < 2)
     if use_current:

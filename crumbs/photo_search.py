@@ -23,6 +23,50 @@ def folded(value):
     return unicodedata.normalize("NFKC", value).casefold()
 
 
+def visual_hits(conn, query, area, window, limit):
+    """Compact evidence for owner Ask. Only return matched visual fields from grouped photos."""
+    from .ask import _in_scope
+
+    terms = set(folded(query).split())
+    hits = []
+    # A left join to the production view can scan the whole model for each photo.
+    # Look up the active classification by its indexed media ID instead.
+    rows = conn.execute("""
+        SELECT v.id, v.center_lat, v.center_lon, m.id AS media_id, m.captured_local AS started_at,
+               (SELECT json_extract(labels_json,'$.category')
+                FROM current_classification WHERE media_id=m.id) AS category, d.data_json
+        FROM media_items m CROSS JOIN visit_media vm ON vm.media_id=m.id
+        JOIN visits v ON v.id=vm.visit_id
+        LEFT JOIN photo_descriptions d ON d.media_id=m.id AND d.model=? AND d.checkpoint=? AND d.created_by=?
+        ORDER BY m.captured_local DESC,m.id DESC""", descriptions.active_key())
+    for row in rows:
+        if not _in_scope(row, area, window):
+            continue
+        description = json.loads(row["data_json"]) if row["data_json"] else {}
+        fields = {"category": row["category"]}
+        for key in ("caption", "subjects", "dishes_visible", "setting", "serving", "text_kinds", "lodging", "transport"):
+            if value := description.get(key):
+                fields[key] = " · ".join(value) if isinstance(value, list) else value
+        missing = terms.copy()
+        matches = {}
+        for key, label in fields.items():
+            if not label:
+                continue
+            label = label.replace("_", " ")
+            normalized = folded(label)
+            found = {term for term in missing if term in normalized}
+            if found:
+                matches[key] = label
+                missing -= found
+        if missing or not matches:
+            continue
+        hits.append({"photo_id": row["media_id"], "visit_id": row["id"],
+                     "date": (row["started_at"] or "")[:10] or None, "visual_clues": matches})
+        if len(hits) == limit:
+            break
+    return hits
+
+
 def _date(row):
     stamp = row["captured_local"]
     return stamp[:10] if stamp and row["precision"] == "day" else stamp

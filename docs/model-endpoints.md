@@ -66,7 +66,11 @@ The optional `describe all` command processes **every** missing description in t
 
 Fields include subjects, visible dishes, food setting and serving, text types, lodging details, transport modes, a visible train or flight number, and possible privacy cues. Fields can be unknown. Descriptions are unverified model readings. Dish or meal cues do not establish what someone ordered or ate. Missing privacy cues give no assurance that an image is safe to share. Inspect images yourself before sharing.
 
-This is a separate experiment. `crumbs run` never requests descriptions. Stored descriptions leave classification, extraction, scoring, and agent evidence unchanged.
+`crumbs run` never requests descriptions. Saved descriptions leave classification, extraction and place scoring unchanged.
+
+With `crumbs ask --agent` or **Use the Ask agent** as the owner, try “Which photo captions mention a blue plate?” The `search_photos` tool searches current categories, captions and selected visual labels by keyword. It matches all words in a single photo, optionally filtering by area or local date. It shows up to six recent matches attached to stops. **History → Photos** also covers ungrouped photos.
+
+The planner can receive matched fields, dates and record IDs. The tool omits structured service numbers, privacy flags and document readings. Visible words or personal information can still appear in captions. A cited photo shows its **Model clues** next to the evidence. The read-only agent token cannot use this tool.
 
 ## Use your own endpoints
 

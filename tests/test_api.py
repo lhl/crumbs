@@ -250,9 +250,10 @@ class ApiTests(unittest.TestCase):
             with patch("crumbs.agent.run_agent", return_value={
                     "status": "answered", "answer": "synthetic", "results": [{"visit_id": i, "review": {}} for i in range(15)],
                     "agent": {"used": True, "latency_s": 1.0, "error": None,
-                              "trace": [{"step": "tool", "tool": "search_dishes"}, {"step": "answer"}]}}):
+                              "trace": [{"step": "tool", "tool": "search_dishes"}, {"step": "answer"}]}}) as run:
                 a = get("/v1/ask?q=synthetic&agent=1&near=current", "synthetic-agent")
                 o = get("/v1/ask?q=synthetic&agent=1", "synthetic-owner")
+                self.assertEqual([call.kwargs["owner"] for call in run.call_args_list], [False, True])
             self.assertEqual((len(a["results"]), a["agent"]), (10, {"used": True, "latency_s": 1.0, "error": None, "lookups": 1}))
             self.assertEqual(a["current_location"], {"as_of": None, "age_s": None})  # phone never posted
             self.assertEqual((len(o["results"]), len(o["agent"]["trace"])), (15, 2))

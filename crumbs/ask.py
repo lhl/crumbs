@@ -270,8 +270,10 @@ def _card_line(c):
     else:
         place = "unnamed place"
     dishes = ", ".join(f"{d['name']} [{d['basis']}]" for d in c["dishes"][:4])
+    clues = " · ".join(f"{k.replace('_', ' ')} · {v}" for k, v in c.get("visual_clues", {}).items())
     period = f" · {c['moment']}" if c.get("moment") else ""
-    return f"- {c['date'] or 'undated'}{period} · {place}" + (f" — {dishes}" if dishes else "")
+    return (f"- {c['date'] or 'undated'}{period} · {place}" + (f" — {dishes}" if dishes else "")
+            + (f" — Model clues · {clues}" if clues else ""))
 
 
 def _answer(header, cards, extra_evidence=None):

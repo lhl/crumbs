@@ -730,6 +730,13 @@ def main(root):
         expect(page.locator("#ask-agent")).not_to_be_checked()
         page.locator("#ask-agent").check()
         expect(page.locator("#ask-agent")).to_be_checked()
+        lookup = {"id": "synthetic", "function": {"name": "search_photos", "arguments": '{"text":"blue plate"}'}}
+        with patch("crumbs.model_endpoints.chat", side_effect=[
+                {"choices": [{"message": {"tool_calls": [lookup]}}]},
+                {"choices": [{"message": {"content": "A plate [p1]"}}]}]):
+            page.locator("#ask-q").fill("My photos of a blue plate?")
+            page.locator("#ask-btn").click()
+            expect(page.locator("#ask-answer .visual-clues")).to_contain_text("Model clues · caption · Grilled fish")
         page.unroute("**/v1/health")
         page.route("**/v1/map", lambda route: route.fulfill(status=403, json={"error": "owner only"}))
         page.reload()

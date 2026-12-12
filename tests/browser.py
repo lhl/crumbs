@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright, expect
 
 from crumbs import api, config, db
 from test_ask_review import build_store
+from test_history import add_trip
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -38,7 +39,8 @@ def main(root):
     conn = db.connect(store)
     db.init_schema(conn)
     build_store(conn)
-    conn.execute("UPDATE media_items SET gps_lat=35.0,gps_lon=135.0")
+    add_trip(conn)
+    conn.execute("UPDATE media_items SET gps_lat=35.0,gps_lon=135.0 WHERE id<3")
     conn.execute("UPDATE review_questions SET priority=5 WHERE id=10")
     conn.commit()
     conn.close()
@@ -62,7 +64,26 @@ def main(root):
         page.add_init_script(f"localStorage.crumbsApi = '{url}'")
         page.goto(web)
         page.set_default_timeout(8000)
+        page.locator("#btn-history").click()
+        expect(page.locator(".history-tile")).to_contain_text("Synthetic Grill")
+        page.locator("#history-tools input").fill("grill")
+        page.locator(".history-tile").click()
+        page.get_by_text("See evidence", exact=True).click()
+        expect(page.locator(".evidence-row")).to_contain_text("grilled fish")
+        expect(page.locator("#history ol")).to_contain_text("gps 40 m")
+        page.locator("#history-back").click()
+        expect(page.locator("#history .ask-card")).to_have_count(1)
+        page.locator("[data-section=trips]").click()
+        page.locator(".history-tile").click()
+        expect(page.locator("#history .ask-card")).to_have_count(2)
+        page.locator("[data-section=days]").click()
+        page.locator("[data-day='2026-01-20']").click()
+        page.get_by_text("See evidence", exact=True).click()
+        page.locator(".evidence-row button").click()
+        expect(page.locator(".v-meta")).to_contain_text("2026-01-20")
+        page.keyboard.press("Escape")
         page.locator("#btn-review").click()
+        expect(page.locator("#history")).to_be_hidden()
         expect(page.locator("#inbox-status")).to_contain_text("2 left")
         expect(page.locator("#inbox .candidate")).to_contain_text("Synthetic Grill")
         page.locator("#inbox .card-thumb").first.click()
@@ -78,13 +99,22 @@ def main(root):
         page.locator("#inbox [data-answer=name]").click()
         expect(page.locator("#inbox-status")).to_contain_text("0 left")
         expect(page.locator("#inbox-history")).to_contain_text("Synthetic Tea")
-        page.locator("#review-close").click()
+        page.locator("#btn-history").click()
+        expect(page.locator("#inbox")).to_be_hidden()
+        page.locator("[data-section=places]").click()
+        expect(page.locator(".history-tile")).to_have_count(2)
+        page.locator(".history-tile").first.click()
+        expect(page.locator("#history .src")).to_contain_text("you named it")
+        page.get_by_text("See evidence", exact=True).click()
+        expect(page.locator(".evidence-row")).to_contain_text("matcha parfait")
+        assert page.evaluate("document.querySelector('#history').scrollWidth <= innerWidth")
+        page.locator("#history-close").click()
         page.locator("#ask-q").fill("where did I have grilled fish?")
         page.locator("#ask-btn").click()
         expect(page.locator("#ask-answer")).to_contain_text("you confirmed")
         assert not errors, errors
         browser.close()
-    print("Browser review, viewer and Ask passed")
+    print("Browser history, review, viewer and Ask passed")
 
 
 if __name__ == "__main__":

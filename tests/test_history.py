@@ -1,0 +1,71 @@
+"""Owner timelines and their underlying observations, all synthetic."""
+
+import json
+from unittest import TestCase
+from unittest.mock import patch
+
+from crumbs import checkins, history, reconcile, review
+from test_checkins import add, fixture
+
+
+def add_trip(c):
+    with c:
+        c.execute("INSERT INTO trips(id,name,started_at,ended_at,created_by) "
+                  "VALUES (5,'Tea trail','2025-11-24 12:00:00','2025-11-25 13:00:00','synthetic')")
+        c.execute("INSERT INTO trip_visits VALUES (5,1),(5,2)")
+
+
+class HistoryTests(TestCase):
+    def setUp(self):
+        self.c = fixture()
+        self.addCleanup(self.c.close)
+        add_trip(self.c)
+
+    def test_trip_day_and_evidence(self):
+        home = history.read(self.c, {})
+        self.assertEqual((len(home["days"]), len(home["places"]), home["unknown_places"]), (3, 1, 2))
+        self.assertEqual(home["trips"][0]["count"], 2)
+        with patch.object(history, "PAGE_SIZE", 1):
+            self.assertEqual(history.read(self.c, {"trip": ["5"]})["next"], 1)
+            page = history.read(self.c, {"trip": ["5"], "offset": ["1"]})
+            self.assertIsNone(page["next"])
+            self.assertEqual(page["stops"][0]["visit_id"], 2)
+        stop = history.read(self.c, {"day": ["2025-11-24"]})["stops"][0]
+        self.assertEqual(stop["trip"], "Tea trail")
+        self.assertEqual(stop["card"]["media"], [1])
+        self.assertNotIn("evidence", stop)
+        detail = history.read(self.c, {"visit": ["1"]})["stops"][0]["evidence"]
+        self.assertEqual(detail["moments"][0]["media"], [1])
+        self.assertEqual(detail["photos"][0]["dishes"][0]["name"], "grilled fish")
+        self.assertEqual(detail["ranking"][0]["source"], "synthetic")
+        self.assertNotIn("source_path", json.dumps(detail))
+        self.c.execute("UPDATE visit_resolutions SET status='unknown', top_place_id=NULL, reasons_json='[\"no GPS center\"]'")
+        self.assertEqual(history.read(self.c, {"visit": ["1"]})["stops"][0]["evidence"]["notes"], ["no GPS center"])
+
+    def test_group_only_by_known_identity_and_respect_owner_decisions(self):
+        add(self.c, name="Synthetic Lantern", venue="never-disclose-this-id")
+        add(self.c, key="two", name="Synthetic Lantern", venue="never-disclose-this-id", when="2025-11-25 03:30:00")
+        reconcile.reconcile_all(self.c)
+        idx = history.read(self.c, {})
+        self.assertNotIn("never-disclose-this-id", json.dumps(idx))
+        item = idx["places"][0]
+        self.assertEqual((item["count"], item["confirmed"], item["basis"]), (2, 0, "check-in venue"))
+        q = self.c.execute("SELECT id FROM review_questions WHERE kind='checkin' LIMIT 1").fetchone()[0]
+        review.answer_question(self.c, q, "confirm")
+        self.assertEqual(history.read(self.c, {})["places"][0]["confirmed"], 1)
+        self.assertEqual(history.read(self.c, {"place": [item["key"]]})["total"], 2)
+        add(self.c, key="two", name="Synthetic Lantern", venue="different", when="2025-11-25 03:30:00")
+        checkins.link(self.c)
+        self.assertEqual(len(history.read(self.c, {})["places"]), 2)
+
+    def test_rejections_free_labels_and_bad_input(self):
+        review.answer_question(self.c, 10, "reject")
+        review.answer_question(self.c, 11, "name", "Synthetic Grill")
+        idx = history.read(self.c, {})
+        self.assertEqual([(p["count"], p["basis"]) for p in idx["places"]], [(1, "same label")])
+        with self.assertRaises(ValueError):
+            history.read(self.c, {"day": ["2025-11-25"], "visit": ["2"]})
+        with self.assertRaises(ValueError):
+            history.read(self.c, {"offset": ["-1"]})
+        with self.assertRaises(LookupError):
+            history.read(self.c, {"visit": ["bad"]})

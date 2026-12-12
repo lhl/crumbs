@@ -1,0 +1,145 @@
+"""Owner history grouped by camera-local days, trips and candidate places.
+
+The index honors exactly the same owner decisions and abstentions as Ask.
+Only registry ids and observed venue identities link visits to the same place.
+Free-form answers group by label and are explicitly marked as such.
+"""
+
+from hashlib import sha256
+import json
+
+from . import ask, moments
+
+PAGE_SIZE = 16
+
+
+def _identity(place, row):
+    if not place["name"]:
+        return None, None
+    if place["place_id"] is not None:
+        return f"p{place['place_id']}", "registry"
+    if row["venue_id"] and (place["status"] == "candidate-checkin" or
+                            row["confirmed_checkin"] == row["checkin_id"]):
+        identity = f"{row['provider']}:{row['venue_id']}"
+        return "v" + sha256(identity.encode()).hexdigest()[:24], "check-in venue"
+    return "n" + sha256(place["name"].casefold().encode()).hexdigest()[:24], "same label"
+
+
+def _stops(conn, kind=None, value=None):
+    where = {"trip": "t.id", "visit": "v.id", "day": "COALESCE(v.local_date,substr(v.started_at,1,10))"}.get(kind)
+    sql = """SELECT v.id,v.started_at,v.ended_at,v.photo_count,v.local_date,t.id AS trip_id,t.name AS trip,
+                    c.provider,c.venue_id,c.id AS checkin_id,
+                    CASE WHEN json_extract(u.reasons_json,'$.confirmed_checkin')
+                         THEN json_extract(u.reasons_json,'$.checkin_id') END AS confirmed_checkin,
+                    (SELECT min(media_id) FROM visit_media WHERE visit_id=v.id) AS cover
+             FROM visits v LEFT JOIN trip_visits tv ON tv.visit_id=v.id
+             LEFT JOIN trips t ON t.id=tv.trip_id
+             LEFT JOIN visit_checkins l ON l.visit_id=v.id LEFT JOIN checkins c ON c.id=l.checkin_id
+             LEFT JOIN visit_resolutions u ON u.visit_id=v.id AND u.created_by='user'"""
+    if where:
+        sql += f" WHERE {where}=?"
+    sql += " ORDER BY COALESCE(v.started_utc,v.started_at),v.id"
+    for row in conn.execute(sql, (value,) if where else ()):
+        place = ask.visit_place(conn, row["id"])
+        key, basis = _identity(place, row)
+        if kind == "place" and key != value:
+            continue
+        yield {"visit_id": row["id"], "start": row["started_at"], "end": row["ended_at"],
+               "date": row["local_date"] or (row["started_at"] or "")[:10] or None,
+               "trip_id": row["trip_id"], "trip": row["trip"], "place_key": key, "basis": basis,
+               "place": place, "photos": row["photo_count"], "cover": row["cover"]}
+
+
+def index(conn):
+    groups = {"days": {}, "trips": {}, "places": {}}
+    unknown = 0
+    for stop in _stops(conn):
+        p = stop["place"]
+        unknown += not p["name"]
+        for section, key, name in (("days", stop["date"], stop["date"]),
+                                   ("trips", stop["trip_id"], stop["trip"] or "Unnamed trip"),
+                                   ("places", stop["place_key"], p["name"])):
+            if key is None:
+                continue
+            group = groups[section].setdefault(key, {"key": key, "title": name, "count": 0, "photos": 0,
+                                                     "confirmed": 0, "first": stop["date"], "cover": stop["cover"]})
+            if section == "places":
+                group["basis"] = stop["basis"]
+            group["last"] = stop["date"]
+            group["count"] += 1
+            group["photos"] += stop["photos"]
+            group["confirmed"] += p["status"] == "confirmed"
+    result = {name: sorted(items.values(), key=lambda g: g["last"] or "", reverse=True)
+              for name, items in groups.items()}
+    result["places"].sort(key=lambda g: -g["count"])
+    result["unknown_places"] = unknown
+    return result
+
+
+def _inspect(conn, vid, ex):
+    """One stop only. Expose the inputs behind each inference, never raw model replies."""
+    photos = []
+    for r in conn.execute(
+            """SELECT m.id,m.captured_local,
+                      (SELECT offset_min FROM current_media_time WHERE media_id=m.id) AS offset_min,
+                      (SELECT tz_source FROM current_media_time WHERE media_id=m.id) AS tz_source,
+                      c.model AS classifier,c.checkpoint AS triage,
+                      json_extract(c.labels_json,'$.category') AS category,
+                      e.model AS reader,e.checkpoint AS extraction
+               FROM visit_media vm JOIN media_items m ON m.id=vm.media_id
+               LEFT JOIN current_classification c ON c.media_id=m.id
+               LEFT JOIN current_extraction e ON e.media_id=m.id
+               WHERE vm.visit_id=? ORDER BY m.captured_local,m.id""", (vid,)):
+        data = ex.get(r["id"]) or {}
+        photos.append({**dict(r), "text": data.get("visible_text"), "dishes": data.get("dish_candidates") or [],
+                       "names": data.get("place_name_candidates") or []})
+    stays = [dict(r) for r in conn.execute(
+        "SELECT stay_id,center_distance_m,time_relation FROM visit_stays WHERE visit_id=? ORDER BY center_distance_m",
+        (vid,))]
+    score = conn.execute(
+        """SELECT status,reasons_json,created_by FROM visit_resolutions
+           WHERE visit_id=? AND created_by LIKE 'reconcile-%' ORDER BY id DESC LIMIT 1""", (vid,)).fetchone()
+    reasons = json.loads(score["reasons_json"]) if score else {}
+    ranking = reasons.get("ranked", []) if isinstance(reasons, dict) else []
+    for candidate in ranking:
+        place = conn.execute("SELECT name,source FROM places WHERE id=?", (candidate["place_id"],)).fetchone()
+        if place:
+            candidate.update(dict(place))
+    return {"photos": photos, "stays": stays, "ranking": ranking, "notes": reasons if isinstance(reasons, list) else [],
+            "score_status": score["status"] if score else None,
+            "scorer": score["created_by"] if score else None,
+            "moments": [{"start": m["start"], "end": m["end"], "media": m["media"]}
+                        for m in moments.visit_moments(conn, vid, ex)]}
+
+
+def read(conn, params):
+    """Index, paged timeline or one detailed stop from a consistent snapshot."""
+    kinds = [key for key in ("day", "trip", "place", "visit") if key in params]
+    if len(kinds) > 1 or any(len(params[key]) != 1 for key in kinds):
+        raise ValueError("Choose one day, trip, place or visit")
+    offset = int(params.get("offset", ["0"])[0])
+    if offset < 0:
+        raise ValueError("Expected a nonnegative offset")
+    conn.execute("SAVEPOINT history_read")
+    try:
+        if not kinds:
+            return index(conn)
+        kind = kinds[0]
+        value = params[kind][0]
+        stops = list(_stops(conn, kind, value))
+        if not stops:
+            raise LookupError("No matching visits")
+        page = stops[offset:offset + PAGE_SIZE]
+        ex = ask._latest_extractions(conn, [s["visit_id"] for s in page])
+        for stop in page:
+            vid = stop["visit_id"]
+            card = ask.visit_card(conn, vid, ex=ex)
+            if len(card["media"]) < 4:
+                card["media"] = list(dict.fromkeys(card["media"] + ask._visit_media(conn, vid)))[:4]
+            stop["card"] = card
+            if kind == "visit":
+                stop["evidence"] = _inspect(conn, vid, ex)
+        return {"total": len(stops), "offset": offset, "stops": page,
+                "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}
+    finally:
+        conn.execute("RELEASE history_read")

@@ -42,6 +42,7 @@ from . import config, current, db, netguard
 from .status import glimmer_status
 from .places import haversine_m, nearby as places_nearby, search_name
 
+
 def _tier_of(q) -> int:
     try:
         return max(0, min(2, int(q.get("tier", ["1"])[0])))
@@ -191,6 +192,17 @@ def make_handler(conn):
                     return self._json(self._anchor(q, tier))
                 if path.startswith("/v1/media/") and path.endswith("/preview"):
                     return self._preview(int(path.split("/")[3]), q.get("size", ["small"])[0])
+                if path == "/v1/history":
+                    if self._role() != "owner":
+                        return self._json({"error": "owner only"}, 403)
+                    from .history import read
+
+                    try:
+                        return self._json(read(conn, parse_qs(u.query, keep_blank_values=True)))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
+                    except LookupError as e:
+                        return self._json({"error": str(e)}, 404)
                 if path == "/v1/review/inbox":
                     if self._role() != "owner":
                         return self._json({"error": "owner only"}, 403)

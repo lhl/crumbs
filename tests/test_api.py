@@ -215,9 +215,15 @@ class ApiTests(unittest.TestCase):
             self.assertEqual((len(a["results"]), a["agent"]), (10, {"used": True, "latency_s": 1.0, "error": None, "lookups": 1}))
             self.assertEqual(a["current_location"], {"as_of": None, "age_s": None})  # phone never posted
             self.assertEqual((len(o["results"]), len(o["agent"]["trace"])), (15, 2))
-            with self.assertRaises(urllib.error.HTTPError) as err:
-                get("/v1/review/inbox", "synthetic-agent")
-            self.assertEqual(err.exception.code, 403)
+            self.assertEqual(get("/v1/history", "synthetic-owner")["places"], [])
+            for path in ("/v1/review/inbox", "/v1/history", "/v1/history?visit=1", "/v1/map"):
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    get(path, "synthetic-agent")
+                self.assertEqual(err.exception.code, 403)
+            for path, code in (("/v1/history?visit=1", 404), ("/v1/history?offset=x", 400)):
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    get(path, "synthetic-owner")
+                self.assertEqual(err.exception.code, code)
             for path in ("/v1/review/1", "/v1/current"):
                 req = urllib.request.Request(base + path, method="POST", data=b'{"lat": 1, "lon": 2}',
                                              headers={"Authorization": "Bearer synthetic-agent"})

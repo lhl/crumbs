@@ -11,6 +11,7 @@
     <div id="app">
       <header>
         <strong>🥖 Crumbs</strong>
+        <button id="btn-history" aria-controls="history" aria-expanded="false">History</button>
         <button id="btn-review" aria-controls="inbox" aria-expanded="false">Review places</button>
         <span class="muted">globe + flat map · photos · time trail</span>
         <span id="api-status" class="pill unknown">API …</span>
@@ -19,6 +20,22 @@
         <span id="fps" class="muted"></span>
         <span id="tile-status" class="muted"></span>
       </header>
+      <section id="history" aria-labelledby="history-title" hidden>
+        <div class="inbox-bar">
+          <h1 id="history-title" tabindex="-1">History</h1>
+          <button id="history-back" hidden>Back</button>
+          <button id="history-close">Back to map</button>
+        </div>
+        <nav aria-label="Browse history">
+          <button data-section="places">Places</button>
+          <button data-section="days">Calendar</button>
+          <button data-section="trips">Trips</button>
+        </nav>
+        <div id="history-tools"></div>
+        <p id="history-status" role="status"></p>
+        <div id="history-content"></div>
+        <button id="history-more" hidden>Show more</button>
+      </section>
       <section id="inbox" aria-labelledby="inbox-title" hidden>
         <div class="inbox-bar"><h1 id="inbox-title">Review places</h1>
           <button id="review-refresh">Refresh</button><button id="review-close">Back to map</button>

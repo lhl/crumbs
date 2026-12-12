@@ -5,6 +5,7 @@ import { layers as protomapsLayers, namedFlavor } from '@protomaps/basemaps';
 import { generatePhotos, loadRealData, photoThumb, TRIPS } from './data.js';
 import { API, apiFetch, apiSetting, setImg } from './api.js';
 import { createInbox } from './review.js';
+import { createHistory } from './history.js';
 import { createGallery } from './gallery.js';
 
 // Fully-local basemap (PWA-05): one PMTiles archive + local glyphs/sprites, all same-origin.
@@ -77,12 +78,14 @@ let playing = false;
 let playTimer = null;
 let thumbMarkers = [];
 let photoById = new Map();
+let photoByMedia = new Map();
 let photosByVisit = new Map();
 let visitMeta = new Map();
 let dataSource = 'synthetic';
 
 function indexPhotos() {
   photoById = new Map(photos.map((p) => [p.id, p]));
+  photoByMedia = new Map(photos.filter((p) => p.mediaId != null).map((p) => [p.mediaId, p]));
   photosByVisit = new Map();
   for (const p of photos) {
     if (p.visitId == null) continue;
@@ -91,7 +94,7 @@ function indexPhotos() {
   }
 }
 indexPhotos();
-const byMedia = (id) => photos.find((p) => p.mediaId === id);
+const byMedia = (id) => photoByMedia.get(id);
 
 const $ = (id) => document.getElementById(id);
 // ?demo=1: presentation chrome for the demo video (no spike/debug controls),
@@ -180,7 +183,7 @@ function renderThumbMarkers(list) {
 
 function updateStats(list = visiblePhotos()) {
   const src = { api: 'live from the local API', export: 'static export', synthetic: 'synthetic demo data' }[dataSource];
-  $('stats').textContent = `${list.length.toLocaleString()} photos · ${TRIPS.length} trips · ${src}`;
+  $('stats').textContent = `${list.length.toLocaleString()} mapped photos · ${TRIPS.length} trip${TRIPS.length === 1 ? '' : 's'} · ${src}`;
 }
 
 // -- Photos: gallery panel + full-size viewer ---------------------------------
@@ -203,9 +206,11 @@ const gallery = createGallery({
   viewer: $('viewer'),
   describe,
   actions: [
-    { label: 'Show on map', when: (p) => p.lat != null, run: (p) => { gallery.close(); inbox.close(); selectPhoto(p.id, { fly: true }); } },
+    { label: 'Show on map', when: (p) => p.lat != null, run: (p) => { backToMap(); selectPhoto(p.id, { fly: true }); } },
     { label: 'All photos from this visit', when: (p) => (photosByVisit.get(p.visitId)?.length || 0) > 1,
-      run: (p) => { gallery.close(); inbox.close(); showVisit(p.visitId); } },
+      run: (p) => { backToMap(); showVisit(p.visitId); } },
+    { label: 'Visit evidence', when: (p) => p.mediaId != null && p.visitId != null,
+      run: (p) => { gallery.close(); archive.open(p.visitId); } },
   ],
 });
 
@@ -483,13 +488,13 @@ function cardHtml(c) {
   </div>`;
 }
 
-function renderCards(container, cards) {
+function renderCards(container, cards, stop) {
   container.innerHTML = cards.map(cardHtml).join('');
   container.querySelectorAll('img[data-media]').forEach((img) => setImg(img, Number(img.dataset.media), 'thumb'));
   container.querySelectorAll('.ask-card').forEach((el, k) => {
     const c = cards[k];
-    const list = c.media.map((m) => byMedia(m) || { id: `m${m}`, mediaId: m, title: `photo ${m}`, category: 'unclassified',
-      time: NaN, lat: null, lon: null, tripId: 'unassigned', evidence: [] });
+    const list = c.media.map((m) => evidencePhoto(m, c.visit_id, stop?.trip_id,
+      stop?.evidence?.photos.find((p) => p.id === m)));
     el.querySelectorAll('.card-thumb').forEach((b) => b.addEventListener('click', () => gallery.open(list, Number(b.dataset.i))));
   });
   container.querySelectorAll('.review').forEach((form) => {
@@ -498,7 +503,31 @@ function renderCards(container, cards) {
   });
 }
 
-const inbox = createInbox({ renderCards, esc, onClose: () => map.resize() });
+function evidencePhoto(id, visitId, tripId, row) {
+  return byMedia(id) || {
+    id: `m${id}`, mediaId: id, title: `photo ${id}`, capturedAt: row?.captured_local,
+    category: row?.category || 'unclassified', offsetMin: row?.offset_min, visitId,
+    tripId: tripId ? `trip-${tripId}` : 'unassigned',
+  };
+}
+
+function backToMap() {
+  gallery.close();
+  inbox.close();
+  archive.close();
+}
+
+const inbox = createInbox({ renderCards, esc, onOpen: () => { setPlaying(false); archive.close(); },
+  onClose: () => map.resize() });
+const archive = createHistory({
+  renderCards, esc,
+  onOpen: () => { setPlaying(false); inbox.close(); },
+  onClose: () => map.resize(),
+  showPhotos(stop, i) {
+    const list = stop.evidence.photos.map((r) => evidencePhoto(r.id, stop.visit_id, stop.trip_id, r));
+    gallery.open(list, i);
+  },
+});
 
 async function answerReview(box, answer) {
   if (box.dataset.saving) return;
@@ -523,6 +552,7 @@ async function answerReview(box, answer) {
       form.closest('.ask-card').replaceWith(tmp.firstElementChild);
     }
     if (fromInbox) inbox.refresh();
+    archive.refresh();
   } catch (e) {
     delete box.dataset.saving;
     box.querySelectorAll('button').forEach((b) => { b.disabled = false; });

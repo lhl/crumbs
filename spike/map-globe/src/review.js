@@ -1,6 +1,6 @@
 import { apiFetch } from './api.js';
 
-export function createInbox({ renderCards, esc, onClose }) {
+export function createInbox({ renderCards, esc, onOpen, onClose }) {
   const get = (id) => document.getElementById(id);
   const panel = get('inbox');
   const button = get('btn-review');
@@ -53,6 +53,7 @@ export function createInbox({ renderCards, esc, onClose }) {
 
   button.addEventListener('click', () => {
     if (!panel.hidden) return close();
+    onOpen();
     panel.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     get('review-close').focus();

@@ -138,3 +138,53 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   .inbox-bar h1 { width: 100%; }
   header { overflow-wrap: anywhere; }
 }
+
+/* Browse days, inferred trips and repeated places without a GPS requirement. */
+#app:has(#history:not([hidden])) > :is(#controls, #main, #timeline) { display: none; }
+#btn-history { color: #14523f; border-color: #95bdae; font-weight: 600; }
+#btn-history[aria-expanded=true], #history [aria-pressed=true] { color: white; background: #14523f; }
+#history { flex: 1; padding: 24px max(16px, calc((100% - 1000px) / 2)); overflow: auto; background: #f6f7f5; color: #192925; overflow-wrap: anywhere; }
+#history-title { outline: none; }
+#history nav, #history-tools, .stop-nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+#history-tools:empty { display: none; }
+#history button, #history select, #history input { font-size: 14px; padding: 8px 14px; border-color: #b0c6be; }
+#history input { border: 1px solid #b0c6be; border-radius: 10px; width: min(100%, 420px); }
+#history button:hover { border-color: #14523f; }
+#history-status { font-size: 14px; color: #52665d; }
+.history-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 295px), 1fr)); gap: 12px; }
+#history .history-tile, #history .evidence-row { border-radius: 14px; text-align: left; display: grid; grid-template-columns: 85px minmax(0, 1fr); gap: 14px; align-items: center; }
+#history .history-tile { padding: 10px; border-color: #e1e6e2; }
+.history-tile img, .evidence-row img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 9px; display: block; }
+#history small { display: block; color: #52665d; margin-top: 3px; }
+#history .origin { color: #14523f; }
+#history-more { margin-top: 20px; }
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; text-align: center; font-size: 14px; }
+.calendar > b { margin-bottom: 8px; color: #52665d; }
+.calendar span, #history .calendar button { padding: 12px 0; border-radius: 10px; }
+.calendar span { color: #667; }
+#history .calendar button { color: #14523f; background: #e2f0e8; min-height: 60px; }
+#history article { max-width: 720px; margin: 14px auto; padding: 18px; background: white; border: 1px solid #e1e6e2; border-radius: 14px; }
+#history .ask-card { margin: 0; padding: 0; border: 0; }
+#history .ask-head { margin-bottom: 12px; }
+#history .src { white-space: normal; }
+#history .card-thumb, #history .evidence-row button { padding: 0; border: 0; border-radius: 9px; cursor: zoom-in; }
+#history .thumbs img { display: block; }
+#history .review { font-size: 14px; }
+#history .review input { min-width: 0; }
+#history .stop-nav { font-size: 13px; margin: 0 0 12px; color: #52665d; }
+#history .stop-nav button { font-size: 13px; padding: 6px 11px; }
+.stop-nav button:first-child { margin-left: auto; }
+#history article section { border-top: 1px solid #eee; margin-top: 20px; line-height: 1.45; font-size: 14px; }
+#history h2 { font-size: 17px; margin: 20px 0 6px; }
+#history h3 { font-size: 14px; margin: 14px 0 8px; color: #14523f; }
+#history article p { margin: 4px 0 8px; white-space: pre-wrap; }
+#history .evidence-row { padding: 10px 0; border-top: 1px solid #eee; border-radius: 0; }
+#history summary { cursor: pointer; }
+@media (max-width: 600px) {
+  #history { padding: 16px 12px; }
+  #history article { padding: 12px; }
+  .calendar { gap: 2px; }
+  .calendar small { font-size: 10px; }
+  .stop-nav button:first-child { margin-left: 0; }
+}
+#app:has(:is(#history, #inbox):not([hidden])) > header :is(.muted, #fps, #tile-status) { display: none; }

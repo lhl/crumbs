@@ -1,0 +1,241 @@
+// Owner-only drill-down. The map contains only geotagged photos, so the
+// visit inspector also builds viewer objects from the evidence response.
+import { apiFetch, setImg } from './api.js';
+
+const get = (id) => document.getElementById(id);
+const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const dateRange = (a, b) => a === b ? a : `${a} – ${b}`;
+const time = (stamp) => stamp?.slice(11, 16) || '';
+
+export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos }) {
+  const panel = get('history');
+  const toggle = get('btn-history');
+  const title = get('history-title');
+  const tools = get('history-tools');
+  const content = get('history-content');
+  const status = get('history-status');
+  const more = get('history-more');
+  const back = get('history-back');
+  const tabs = panel.querySelectorAll('[data-section]');
+  let index, request = 0, stack = [], section = 'places', query = '', month = '';
+
+  function close() {
+    if (panel.hidden) return;
+    request++;
+    panel.hidden = true;
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.focus();
+    onClose();
+  }
+
+  function reset(heading) {
+    more.hidden = true;
+    back.hidden = !stack.length;
+    content.replaceChildren();
+    tools.replaceChildren();
+    for (const tab of tabs) tab.setAttribute('aria-pressed', tab.dataset.section === section);
+    title.textContent = heading;
+    title.focus();
+    panel.scrollTop = 0;
+  }
+
+  async function read(params = {}) {
+    const id = ++request;
+    status.textContent = 'Loading history…';
+    more.disabled = true;
+    try {
+      const r = await apiFetch('/v1/history?' + new URLSearchParams(params));
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.status);
+      if (id === request) return data;
+    } catch (e) {
+      if (id === request) status.textContent = `Could not load history. ${e.message}. Reopen History to refresh.`;
+    } finally {
+      if (id === request) more.disabled = false;
+    }
+  }
+
+  function calendar() {
+    const days = index.days;
+    const months = [...new Set(days.map((d) => d.key.slice(0, 7)))].sort();
+    if (!months.length) {
+      status.textContent = 'No dated visits yet.';
+      return;
+    }
+    if (!months.includes(month)) month = months.at(-1);
+    const pos = months.indexOf(month);
+    const fmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const first = (m) => new Date(m + '-01T00:00:00Z');
+    tools.innerHTML = `<button aria-label="Earlier month" ${pos ? '' : 'disabled'}>‹</button>
+      <select aria-label="Month">${months.map((m) => `<option value="${esc(m)}" ${m === month ? 'selected' : ''}>${esc(fmt.format(first(m)))}</option>`).join('')}</select>
+      <button aria-label="Later month" ${pos === months.length - 1 ? 'disabled' : ''}>›</button>`;
+    function jump(m) { month = m; calendar(); }
+    tools.querySelector('select').onchange = (e) => jump(e.target.value);
+    tools.firstElementChild.onclick = () => jump(months[pos - 1]);
+    tools.lastElementChild.onclick = () => jump(months[pos + 1]);
+    const here = new Map(days.filter((d) => d.key.startsWith(month)).map((d) => [d.key, d]));
+    status.textContent = `${count(here.size, 'day')} with visits · camera local time`;
+    const date = first(month);
+    const cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<b>${d}</b>`);
+    cells.push('<span></span>'.repeat((date.getUTCDay() + 6) % 7));
+    for (let day = 1; date.toISOString().startsWith(month); day++, date.setUTCDate(day)) {
+      const d = here.get(date.toISOString().slice(0, 10));
+      cells.push(d ? `<button data-day="${esc(d.key)}"><b>${day}</b> <small>${count(d.count, 'stop')}</small></button>`
+        : `<span>${day}</span>`);
+    }
+    content.innerHTML = `<div class="calendar">${cells.join('')}</div>`;
+    for (const b of content.querySelectorAll('[data-day]')) b.onclick = () => push('day', b.dataset.day, b.dataset.day);
+  }
+
+  function results(initial = 24) {
+    const isPlace = section === 'places';
+    const items = index[section].filter((item) => [item.title, item.first, item.last].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    status.textContent = isPlace
+      ? `${count(items.length, 'place')} · ${count(index.unknown_places, 'stop')} still unnamed. Suggestions need your review.`
+      : `${count(items.length, 'trip')} · inferred from visits away from home`;
+    content.innerHTML = '<div class="history-grid"></div>';
+    const grid = content.firstElementChild;
+    function add(limit = 24) {
+      for (const item of items.slice(grid.childElementCount, grid.childElementCount + limit)) {
+        const b = document.createElement('button');
+        b.className = 'history-tile';
+        const state = item.confirmed === item.count ? 'confirmed' : item.confirmed ? `${item.confirmed} confirmed` : 'suggested';
+        b.innerHTML = `${item.cover ? '<img alt="">' : ''}<span><b>${esc(item.title)}</b>
+          <small>${esc(dateRange(item.first, item.last))}</small>
+          <small>${count(item.count, 'visit')} · ${count(item.photos, 'photo')}</small>
+          ${isPlace ? `<small class="origin">${esc(item.basis)} · ${state}</small>` : ''}</span>`;
+        b.onclick = () => push(isPlace ? 'place' : 'trip', item.key, item.title);
+        grid.append(b);
+        if (item.cover) setImg(b.querySelector('img'), item.cover, 'thumb');
+      }
+      more.hidden = grid.childElementCount >= items.length;
+    }
+    more.onclick = () => add();
+    add(initial);
+  }
+
+  function browse(restore) {
+    request++;
+    stack = [];
+    reset('History');
+    if (!index) return;
+    if (section === 'days') return calendar();
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.placeholder = `Filter ${section} by name or date`;
+    input.setAttribute('aria-label', input.placeholder);
+    input.value = query;
+    input.oninput = () => { query = input.value; results(); };
+    tools.append(input);
+    results(restore?.tiles);
+    if (restore) panel.scrollTop = restore.top;
+  }
+
+  function inspect(box, stop) {
+    const e = stop.evidence;
+    const ranking = e.ranking.map((p) => `<li><b>${esc(p.name)}</b> · ${esc(p.source)} · ${esc(p.score)} points
+      <div>${p.why.map(esc).join(' · ')}</div></li>`).join('');
+    box.innerHTML = `<h2>Place evidence</h2>
+      <p>Map ranking · ${esc(e.score_status || 'not scored')}${e.notes.length ? ' · ' + e.notes.map(esc).join(', ') : ''}</p>
+      ${ranking ? `<ol>${ranking}</ol>` : ''}
+      ${e.stays.map((s) => `<p>Location history · dwell ${esc(s.time_relation)} · ${Math.round(s.center_distance_m)} m away</p>`).join('')}
+      <h2>Photo evidence</h2>
+      <p>Labels and text are model readings. A menu item alone doesn’t establish what you ordered.</p>`;
+    const starts = new Map(e.moments.map((m) => [m.media[0], m]));
+    for (const [i, p] of e.photos.entries()) {
+      const moment = starts.get(p.id);
+      if (moment) {
+        const h = document.createElement('h3');
+        h.textContent = `${dateRange(moment.start, moment.end)} · ${count(moment.media.length, 'photo')}`;
+        box.append(h);
+      }
+      const row = document.createElement('div');
+      row.className = 'evidence-row';
+      const labels = [...p.names, ...p.dishes].map((x) => `${esc(x.name)} (${esc(x.basis || 'inferred').replaceAll('_', ' ')})`);
+      row.innerHTML = `<button aria-label="Open photo ${i + 1}"><img alt=""></button>
+        <div><b>${esc(time(p.captured_local))} · ${esc(p.category || 'unclassified')}</b>
+        ${labels.length ? `<p>${labels.join(' · ')}</p>` : ''}
+        ${p.text ? `<details><summary>Visible text</summary><p>${esc(p.text)}</p></details>` : ''}
+        <small>${p.classifier ? `Classification · ${esc(p.classifier)} · ${esc(p.triage)}` : ''}</small>
+        <small>${p.reader ? `Extraction · ${esc(p.reader)} · ${esc(p.extraction)}` : ''}</small></div>`;
+      row.querySelector('button').onclick = () => showPhotos(stop, i);
+      box.append(row);
+      setImg(row.querySelector('img'), p.id, 'thumb');
+    }
+  }
+
+  async function timeline(offset = 0) {
+    const { kind, key, heading } = stack.at(-1);
+    if (!offset) reset(heading);
+    const page = await read({ [kind]: key, offset });
+    if (!page) return;
+    status.textContent = `${count(page.total, 'visit')} · camera local time`;
+    for (const s of page.stops) {
+      const row = document.createElement('article');
+      const nav = document.createElement('div');
+      nav.className = 'stop-nav';
+      nav.textContent = `${dateRange(time(s.start), time(s.end))} · ${count(s.photos, 'photo')}`;
+      function link(target, value, name, label = name) {
+        if (kind === target || value == null) return;
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.onclick = () => push(target, value, name);
+        nav.append(b);
+      }
+      link('day', s.date, s.date, 'Day');
+      link('trip', s.trip_id, s.trip || 'Trip', 'Trip');
+      link('place', s.place_key, s.place.name, 'Place');
+      link('visit', s.visit_id, `Visit · ${s.date}`, 'See evidence');
+      const card = document.createElement('div');
+      row.append(nav, card);
+      content.append(row);
+      renderCards(card, [s.card], s);
+      if (s.evidence) {
+        const box = document.createElement('section');
+        row.append(box);
+        inspect(box, s);
+      }
+    }
+    more.hidden = page.next == null;
+    more.onclick = () => timeline(page.next);
+  }
+
+  function push(kind, key, heading) {
+    stack.push({ kind, key, heading, top: panel.scrollTop, tiles: content.querySelectorAll('.history-tile').length });
+    timeline();
+  }
+
+  async function refresh() {
+    if (panel.hidden) return;
+    const data = await read();
+    if (!data) return;
+    index = data;
+    if (stack.at(-1)?.kind === 'place' && !index.places.some((p) => p.key === stack.at(-1).key)) stack.pop();
+    if (stack.length) timeline();
+    else browse();
+  }
+
+  function open(visitId) {
+    onOpen();
+    panel.hidden = false;
+    toggle.setAttribute('aria-expanded', 'true');
+    index = null;
+    stack = visitId == null ? [] : [{ kind: 'visit', key: visitId, heading: 'Visit evidence' }];
+    reset('History');
+    refresh();
+  }
+
+  for (const tab of tabs) tab.onclick = () => {
+    section = tab.dataset.section;
+    query = '';
+    if (index) browse();
+  };
+  back.onclick = () => {
+    const previous = stack.pop();
+    if (stack.length) timeline();
+    else browse(previous);
+  };
+  toggle.onclick = () => panel.hidden ? open() : close();
+  get('history-close').onclick = close;
+  return { open, close, refresh };
+}

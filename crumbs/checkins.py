@@ -144,6 +144,12 @@ def evidence(conn, visit_id):
 
 PAGE_SIZE = 40
 DIRECTORY_STATES = {"linked", "suggested", "ambiguous", "conflict", "unlocated"}
+PHOTO_FILTERS = {
+    "linked": "linked to a photo stop",
+    "unlinked": "no photo stop link",
+    "same-day": "photos on the date but no stop link",
+    "no-photos": "no imported photos on the date",
+}
 
 
 def _directory(conn, venue):
@@ -205,7 +211,7 @@ def _timeline(conn, params, first):
     """
     from .foursquare import coverage
 
-    if any(key not in ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip") or len(values) != 1
+    if any(key not in ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip", "photos") or len(values) != 1
            for key, values in params.items()):
         raise ValueError("Invalid check-in filter")
     trip = _trip_window(conn, params["trip"][0]) if "trip" in params else None
@@ -226,6 +232,12 @@ def _timeline(conn, params, first):
         raise ValueError("Invalid directory filter")
     matches = {r[0] for r in conn.execute(
         "SELECT venue_id FROM current_place_links WHERE provider='foursquare' AND state=?", (state,))} if state else set()
+    photos = params.get("photos", [""])[0]
+    if photos and photos not in PHOTO_FILTERS:
+        raise ValueError("Invalid photo filter")
+    photo_days = {r[0] for r in conn.execute(
+        "SELECT DISTINCT substr(captured_local,1,10) FROM media_items WHERE captured_local IS NOT NULL"
+    )} if photos in ("same-day", "no-photos") else set()
     offset = int(params.get("offset", ["0"])[0])
     if not 0 <= offset < 2**63:
         raise ValueError("Invalid offset")
@@ -245,7 +257,9 @@ def _timeline(conn, params, first):
     for r in conn.execute(
             """SELECT c.id,c.venue_id,c.venue_name,c.category,c.offset_min,c.checked_utc,l.visit_id,
                       datetime(c.checked_utc,printf('%+d minutes',coalesce(c.offset_min,0))) AS displayed
-               FROM checkins c LEFT JOIN visit_checkins l ON l.checkin_id=c.id
+               FROM checkins c LEFT JOIN visit_checkins l ON l.checkin_id=c.id AND NOT EXISTS (
+                  SELECT 1 FROM review_questions q WHERE q.visit_id=l.visit_id
+                  AND json_extract(q.answer,'$.rejected_checkin')=c.id)
                WHERE c.provider='foursquare' ORDER BY """ +
             ("c.checked_utc,c.id" if first else "c.checked_utc DESC,c.id DESC")):
         if r["venue_id"]:
@@ -260,6 +274,14 @@ def _timeline(conn, params, first):
             continue
         if state and r["venue_id"] not in matches:
             continue
+        if photos == "linked" and r["visit_id"] is None:
+            continue
+        if photos in ("unlinked", "same-day") and r["visit_id"] is not None:
+            continue
+        if photos == "same-day" and stamp[:10] not in photo_days:
+            continue
+        if photos == "no-photos" and stamp[:10] in photo_days:
+            continue
         old = earlier.get(r["id"], [])
         if query and not any(query in (field or "").casefold() for field in (r["venue_name"], r["category"], stamp)):
             old = [v for v in old if query in v["name"].casefold()]
@@ -271,15 +293,10 @@ def _timeline(conn, params, first):
 
     results = []
     for r, old in page:
-        visit = r["visit_id"]
-        if visit is not None:
-            link = evidence(conn, visit)
-            if not link or link["id"] != r["id"]:
-                visit = None
         results.append({"id": r["id"], "name": r["venue_name"], "category": r["category"],
                         "time": r["displayed"] or r["checked_utc"],
                         "offset_min": r["offset_min"] if r["displayed"] else None,
-                        "at_venue": venues.get(r["venue_id"]), "visit_id": visit,
+                        "at_venue": venues.get(r["venue_id"]), "visit_id": r["visit_id"],
                         "directory": _directory(conn, r["venue_id"]), "earlier_names": old})
     return {"sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
             **({"trip": {"id": trip[0]["trip_id"], "key": trip[0]["key"], "name": trip[0]["name"] or "Unnamed trip"}}
@@ -340,7 +357,20 @@ def answer(conn, question):
 def lookup(conn, prefix, tail, *, trip_key=None):
     evidence = {"visits": [], "places": [], "media": [], "checkins": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "checkins": []}
+    photo_filter = None
+    for key, pattern in (
+        ("same-day", r"on days with photos but (?:without|no) (?:a )?(?:stop )?links?"),
+        ("unlinked", r"(?:without|with no) (?:a )?(?:linked photos?|photo (?:stop )?links?)"),
+        ("linked", r"with (?:a )?(?:linked photos?|photo (?:stop )?links?)"),
+        ("no-photos", r"(?:on days )?(?:without|with no) (?:any )?photos?"),
+    ):
+        if clause := re.match(r"^\s*" + pattern + r"\b", tail, re.I):
+            photo_filter = key
+            tail = tail[clause.end():]
+            break
     params = history_filters(tail)
+    if photo_filter:
+        params["photos"] = photo_filter
     if trip_key is not None:
         params["trip"] = trip_key
     first = bool(re.search(r"\b(first|earliest|oldest)\b", prefix, re.I))
@@ -360,6 +390,8 @@ def lookup(conn, prefix, tail, *, trip_key=None):
     header = f"{count:,} matching Foursquare check-in" + ("s" if count != 1 else "")
     if params.get("area"):
         header += " · approximate area"
+    if photo_filter:
+        header += " · " + PHOTO_FILTERS[photo_filter]
     if first or last or count > len(items):
         header += " · " + ("earliest" if first else "latest" if last else "newest six")
     lines = []

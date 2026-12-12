@@ -55,6 +55,12 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       <select aria-label="Directory evidence"><option value="">All directory evidence</option>
         ${Object.entries(states).map(([state, label]) => `<option value="${state}">${label}</option>`).join('')}
       </select>
+      <select aria-label="Check-in photos"><option value="">All photo evidence</option>
+        <option value="linked">Linked to a photo stop</option>
+        <option value="unlinked">No photo stop link</option>
+        <option value="same-day">Photos on date, no link</option>
+        <option value="no-photos">No photos on date</option>
+      </select>
       <button>Search</button>
       <button type="button" class="clear-filters">All check-ins</button>
     </form>`;
@@ -68,12 +74,13 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       tools.prepend(trip);
     }
     const [input, area] = form.querySelectorAll('input');
-    const [year, month, evidence] = form.querySelectorAll('select');
+    const [year, month, evidence, photos] = form.querySelectorAll('select');
     input.value = filter.q || '';
     area.value = filter.area || '';
     year.value = filter.year || '';
     month.value = filter.month || '';
     evidence.value = filter.directory || '';
+    photos.value = filter.photos || '';
     form.querySelector('.clear-filters').hidden = !Object.keys(filter).length;
     form.querySelector('.clear-filters').onclick = () => start();
     function apply() {
@@ -84,12 +91,14 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
       if (year.value) next.year = year.value;
       if (month.value) next.month = month.value;
       if (evidence.value) next.directory = evidence.value;
+      if (photos.value) next.photos = photos.value;
       return start(next);
     }
     form.onsubmit = (e) => { e.preventDefault(); apply(); };
     year.onchange = apply;
     month.onchange = apply;
     evidence.onchange = apply;
+    photos.onchange = apply;
     input.onsearch = () => { if (!input.value && filter.q) apply(); };
     area.onsearch = () => { if (!area.value && filter.area) apply(); };
     const full = page.sync?.last_full;
@@ -125,6 +134,12 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc,
         link.onclick = () => push('visit', item.visit_id, `Photo evidence · ${item.time.slice(0, 10)}`);
         row.append(link);
       }
+      const day = item.time.slice(0, 10);
+      const open = document.createElement('button');
+      open.textContent = 'See day';
+      open.title = `Show records on ${day}${item.offset_min == null ? ' (UTC)' : ''}`;
+      open.onclick = () => push('day', day, day);
+      row.append(open);
       list.append(row);
     }
     for (const [label, position] of [['Newer', page.previous], ['Older', page.next]]) {

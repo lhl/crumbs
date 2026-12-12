@@ -153,13 +153,64 @@ class CheckinTimelineTests(TestCase):
         add(self.c, name="Synthetic Bell")
         reconcile.reconcile_all(self.c)
         self.assertEqual(checkins.timeline(self.c, {})["items"][0]["visit_id"], 1)
+        self.assertEqual(checkins.timeline(self.c, {"photos": ["linked"]})["total"], 1)
+        self.assertEqual(checkins.timeline(self.c, {"photos": ["unlinked"]})["total"], 0)
         q = self.c.execute("SELECT id FROM review_questions WHERE kind='checkin'").fetchone()[0]
         review.answer_question(self.c, q, "reject")
         self.assertIsNone(checkins.timeline(self.c, {})["items"][0]["visit_id"])
+        self.assertEqual(checkins.timeline(self.c, {"photos": ["linked"]})["total"], 0)
+        self.assertEqual(checkins.timeline(self.c, {"photos": ["unlinked"]})["total"], 1)
+        self.assertEqual(checkins.timeline(self.c, {"photos": ["same-day"]})["total"], 1)
+
+    def test_photo_dates_include_folder_days_and_utc_fallback_without_creating_links(self):
+        from unittest.mock import patch
+
+        c = self.c
+        add(c, "early", when="2024-12-31 18:00:00")
+        add(c, "later", when="2025-11-24 08:00:00")
+        add(c, "old", when="2024-12-31 12:00:00")
+        with c:
+            c.execute("""UPDATE media_items SET captured_local='2025-01-01',captured_precision='day',
+                         captured_at_source='path-date',captured_offset_min=NULL WHERE id=3""")
+            foursquare._store(c, [foursquare._record({"id": "missing", "createdAt": utc_ms("2025-01-01 23:45:00") // 1000})], 1)
+        self.assertEqual(checkins.timeline(c, {"photos": ["no-photos"]})["total"], 1)
+        self.assertEqual(checkins.timeline(c, {"photos": ["unlinked"]})["total"], 4)
+        params = {"photos": ["same-day"], "month": ["01"], "year": ["2025"]}
+        with patch.object(checkins, "PAGE_SIZE", 1):
+            page = checkins.timeline(c, params)
+            self.assertEqual((page["total"], page["next"]), (2, 1))
+            self.assertIsNone(page["items"][0]["offset_min"])
+            item, = checkins.timeline(c, {**params, "offset": ["1"]})["items"]
+            self.assertEqual(item["time"], "2025-01-01 03:00:00")
+            self.assertEqual(item["at_venue"], 3)
+            self.assertIsNone(item["visit_id"])
+
+    def test_local_photo_questions_and_combined_filters(self):
+        from unittest.mock import Mock
+        from crumbs import agent, reconcile
+
+        add(self.c)
+        add(self.c, "two", when="2025-11-24 09:30:00")
+        add(self.c, "three", when="2012-01-02 12:00:00")
+        reconcile.reconcile_all(self.c)
+        chat = Mock(side_effect=AssertionError("remote question"))
+        for clause, value, ids in (
+            ("with linked photos", "linked", [1]),
+            ("without photo links", "unlinked", [2, 3]),
+            ("on days with photos but no link", "same-day", [2]),
+            ("on days without photos at Synthetic BBQ in January 2012", "no-photos", [3]),
+        ):
+            with self.subTest(clause):
+                out = agent.run_agent(self.c, "Show check-ins " + clause + "?", chat=chat)
+                self.assertEqual(out["checkin_filters"]["photos"], value)
+                self.assertEqual(out["evidence"]["checkins"], ids)
+                self.assertIn(checkins.PHOTO_FILTERS[value], out["answer"])
+        chat.assert_not_called()
 
     def test_validates_filters(self):
         for bad in ({"year": ["20"]}, {"q": ["x" * 201]}, {"offset": ["-2"]}, {"year": ["2019", "2021"]},
-                    {"venue_at": ["0"]}, {"provider": ["other"]}):
+                    {"venue_at": ["0"]}, {"provider": ["other"]}, {"photos": ["unknown"]},
+                    {"photos": ["linked", "unlinked"]}):
             with self.assertRaises(ValueError):
                 checkins.timeline(self.c, bad)
 

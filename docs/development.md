@@ -14,3 +14,9 @@ The script checks the lockfile, worklog and tracked files, runs Ruff on applicat
 The core package includes offline geocoding, time zones and calendar support. The `places` extra adds OSM and Overture import support. The `shisa` extra provides the hosted decision client. Installing it alone makes no remote model requests. The optional `models` extra adds PyTorch, Transformers and Pillow for local DINOv3 embedding. Install a hardware-compatible PyTorch build on the machine doing that work. Use `uv sync --inexact` when keeping extra packages already present in an environment.
 
 After changing dependencies, run `uv lock` and review the lockfile before committing it. Use public registry URLs only. The frontend has its own npm lockfile in `web/`.
+
+## API contract
+
+`crumbs serve` starts FastAPI on Uvicorn with access logging, forwarded headers and the external documentation UI disabled. SQLite queries run on workers. At most four agent requests use the separate model concurrency allowance at once. The web app uses the private owner routes. Only the read routes intended for Muse appear in the generated specification. The packaged [skill](../crumbs/skills/crumbs-skill.md) is served at `/v1/skill`.
+
+After a public route or model change, run `python scripts/export_openapi.py` and review the diff in [openapi.json](muse/openapi.json). The API tests compare the public response with that snapshot, check owner and agent boundaries over HTTP, and exercise regular reads while agent calls are blocked.

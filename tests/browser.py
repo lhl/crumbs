@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright, expect
 
+from asgi_server import live_api
 from crumbs.images import MAGICK
 from crumbs import api, config, db, flighty, label_server
 from test_ask_review import build_store
@@ -75,7 +76,7 @@ def main(root):
     with patch.object(config, "DATA_DIR", root), patch.object(config, "ANALYSIS_DIR", root), \
             patch.dict(os.environ, {"CRUMBS_API_TOKEN": "", "CRUMBS_AGENT_TOKEN": ""}), \
             patch.object(api, "glimmer_status", return_value={"state": "offline"}), \
-            serve(api.make_handler(db.ThreadLocalConnection(store))) as url, \
+            live_api(api.create_app(db.ThreadLocalConnection(store))) as url, \
             serve(partial(Quiet, directory=str(site))) as web, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"), args=["--enable-unsafe-swiftshader"])
         page = browser.new_page()

@@ -1,55 +1,1077 @@
 {
-  "openapi": "3.1.0",
-  "info": {
-    "title": "Crumbs local API",
-    "version": "1",
-    "description": "The owner's private food and travel memory, served from their own machine over their tailnet. Read docs at GET /v1/skill before calling. Check GET /v1/health first; if it fails, tell the owner Crumbs is offline and stop. One request at a time."
-  },
-  "servers": [{"url": "https://{host}:8443", "description": "Behind Tailscale Serve (needed when the agent platform injects credentials only over HTTPS)", "variables": {"host": {"default": "crumbs-host", "description": "The Crumbs machine's tailnet (MagicDNS) name"}}}, {"url": "http://{host}:8770", "description": "Direct", "variables": {"host": {"default": "crumbs-host"}}}],
-  "security": [{"bearer": []}],
   "components": {
-    "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer", "description": "The agent token: read-only, capped at privacy tier 1. Supplied by the platform's credential helper; never shown in chat."}},
     "schemas": {
-      "Card": {
-        "type": "object",
+      "Age": {
         "properties": {
-          "visit_id": {"type": "integer"},
-          "date": {"type": ["string", "null"], "description": "YYYY-MM-DD"},
-          "moment": {"type": "string", "description": "HH:MM–HH:MM, for a moment within a visit"},
-          "place": {"type": "object", "properties": {"name": {"type": ["string", "null"]}, "source": {"type": ["string", "null"]}, "status": {"type": ["string", "null"]}}},
-          "text_names": {"type": "array", "items": {"type": "string"}, "description": "Words read in the photos (unverified)"},
-          "dishes": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "basis": {"type": "string", "description": "seen | read_on_menu | receipt"}}}},
-          "media": {"type": "array", "items": {"type": "integer"}, "description": "Photo ids; GET /v1/media/{id}/preview"}
-        }
+          "age_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age S"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          }
+        },
+        "required": [
+          "as_of",
+          "age_s"
+        ],
+        "title": "Age",
+        "type": "object"
+      },
+      "AgentActivity": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latency_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency S"
+          },
+          "lookups": {
+            "title": "Lookups",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "used",
+          "lookups"
+        ],
+        "title": "AgentActivity",
+        "type": "object"
+      },
+      "Answer": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": {
+            "description": "Strip [p123] and [v45] citations when relaying the answer",
+            "title": "Answer",
+            "type": "string"
+          },
+          "current_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Age"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            },
+            "maxItems": 10,
+            "title": "Results",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "answered",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "answer",
+          "results"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
+      "Card": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "dishes": {
+            "items": {
+              "$ref": "#/components/schemas/Dish"
+            },
+            "title": "Dishes",
+            "type": "array"
+          },
+          "media": {
+            "description": "Photo IDs for /v1/media/{id}/preview",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moment"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Place"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text_names": {
+            "description": "Unverified text read in photos",
+            "items": {
+              "type": "string"
+            },
+            "title": "Text Names",
+            "type": "array"
+          },
+          "visit_id": {
+            "title": "Visit Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visit_id"
+        ],
+        "title": "Card",
+        "type": "object"
+      },
+      "Count": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "Count",
+        "type": "object"
+      },
+      "DirectoryEntry": {
+        "properties": {
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "lat",
+          "lon",
+          "name"
+        ],
+        "title": "DirectoryEntry",
+        "type": "object"
+      },
+      "Dish": {
+        "properties": {
+          "basis": {
+            "description": "How the dish is evidenced, such as seen, menu or receipt",
+            "title": "Basis",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "basis"
+        ],
+        "title": "Dish",
+        "type": "object"
+      },
+      "Liveness": {
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Liveness",
+        "type": "object"
+      },
+      "Media": {
+        "properties": {
+          "captured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "evidence_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Types",
+            "type": "array"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "media_id": {
+            "title": "Media Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "media_id",
+          "captured_at",
+          "lat",
+          "lon",
+          "category",
+          "evidence_types"
+        ],
+        "title": "Media",
+        "type": "object"
+      },
+      "Nearby": {
+        "properties": {
+          "current_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Age"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/DirectoryEntry"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places",
+          "current_location"
+        ],
+        "title": "Nearby",
+        "type": "object"
+      },
+      "Place": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "Place",
+        "type": "object"
+      },
+      "Places": {
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/DirectoryEntry"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "places"
+        ],
+        "title": "Places",
+        "type": "object"
+      },
+      "SearchResults": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "SearchResults",
+        "type": "object"
+      },
+      "Unavailable": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "Unavailable",
+        "type": "object"
+      },
+      "Visit": {
+        "properties": {
+          "center_lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Center Lat"
+          },
+          "center_lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Center Lon"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "ended_at",
+          "center_lat",
+          "center_lon",
+          "photo_count"
+        ],
+        "title": "Visit",
+        "type": "object"
+      },
+      "VisitDetails": {
+        "properties": {
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "place_candidates": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Place Candidates",
+            "type": "array"
+          },
+          "stay_matches": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Stay Matches",
+            "type": "array"
+          },
+          "visit": {
+            "$ref": "#/components/schemas/Visit"
+          }
+        },
+        "required": [
+          "visit",
+          "photos",
+          "place_candidates",
+          "stay_matches"
+        ],
+        "title": "VisitDetails",
+        "type": "object"
+      },
+      "Visits": {
+        "properties": {
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/Visit"
+            },
+            "title": "Visits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "visits"
+        ],
+        "title": "Visits",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "description": "Read-only agent token, capped at privacy tier 1. Never show in chat.",
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
+  "info": {
+    "description": "Private travel and food history. Read GET /v1/skill and check GET /v1/health first. If offline, tell the owner and stop. Make one request at a time.",
+    "title": "Crumbs local API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
   "paths": {
-    "/v1/health": {"get": {"summary": "Liveness only for the agent", "security": [], "responses": {"200": {"description": "Crumbs is running"}}}},
-    "/v1/skill": {"get": {"summary": "How to use Crumbs and relay its answers (markdown)", "security": [], "responses": {"200": {"description": "text/markdown"}}}},
     "/v1/ask": {
       "get": {
-        "summary": "Ask a question about the owner's history",
-        "description": "With agent=1 the owner's local Muse Glimmer agent plans lookups and answers in 30-90 s; use a timeout of at least 120 s. Without it, a fast parser answers simple questions in under a second.",
+        "description": "With agent=1 use the configured model, which may be remote. Allow at least\n120 s for lookups. Use near=current for the last posted location.\nThe default parser answers from stored data.",
+        "operationId": "ask_v1_ask_get",
         "parameters": [
-          {"name": "q", "in": "query", "required": true, "schema": {"type": "string"}},
-          {"name": "agent", "in": "query", "schema": {"type": "string", "enum": ["1"]}},
-          {"name": "near", "in": "query", "schema": {"type": "string", "enum": ["current"]}, "description": "Use the owner's last posted location; the response carries current_location {as_of (UTC), age_s}"}
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "default": "0",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "title": "Agent",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "near",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "current",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Near"
+            }
+          }
         ],
-        "responses": {"200": {"description": "Answer with evidence", "content": {"application/json": {"schema": {"type": "object", "properties": {
-          "status": {"type": "string", "enum": ["answered", "unknown"]},
-          "answer": {"type": "string", "description": "Cites evidence as [p123]/[v45]; strip these when relaying"},
-          "results": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/Card"}},
-          "agent": {"type": "object", "properties": {"used": {"type": "boolean"}, "latency_s": {"type": "number"}, "lookups": {"type": "integer"}, "error": {"type": ["string", "null"]}}},
-          "current_location": {"type": "object", "properties": {"as_of": {"type": ["string", "null"]}, "age_s": {"type": ["integer", "null"]}}}
-        }}}}}}
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid request parameters"
+          }
+        },
+        "summary": "Ask about the owner's history"
       }
     },
-    "/v1/media/{id}/preview": {"get": {"summary": "Stripped JPEG preview of one photo (no EXIF/GPS); fetch only when the owner asks to see it", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}, {"name": "size", "in": "query", "schema": {"type": "string", "enum": ["thumb", "small", "large"], "default": "small"}, "description": "thumb 256 px, small 640 px, large 1024 px"}], "responses": {"200": {"description": "image/jpeg"}}}},
-    "/v1/search": {"get": {"summary": "Photos whose read text matches", "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}, {"name": "category", "in": "query", "schema": {"type": "string", "enum": ["food", "sightseeing", "trip", "personal", "unknown"]}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "maximum": 100}}], "responses": {"200": {"description": "{\"results\": [...]}"}}}},
-    "/v1/visits": {"get": {"summary": "Visits in a date range", "parameters": [{"name": "from", "in": "query", "schema": {"type": "string"}}, {"name": "to", "in": "query", "schema": {"type": "string"}}], "responses": {"200": {"description": "{\"visits\": [...]}"}}}},
-    "/v1/visit/{id}": {"get": {"summary": "One visit with photos and candidate places", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}], "responses": {"200": {"description": "{\"visit\": {...}, \"photos\": [...]}"}}}},
-    "/v1/places": {"get": {"summary": "Registry places by name", "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}], "responses": {"200": {"description": "{\"places\": [...]}"}}}},
-    "/v1/nearby": {"get": {"summary": "Registry places near the owner's current location", "parameters": [{"name": "near", "in": "query", "schema": {"type": "string", "enum": ["current"]}}, {"name": "radius_m", "in": "query", "schema": {"type": "integer"}}], "responses": {"200": {"description": "{\"places\": [...], \"current_location\": {...}}"}}}}
-  }
+    "/v1/health": {
+      "get": {
+        "operationId": "health_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Liveness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [],
+        "summary": "Liveness only for the agent"
+      }
+    },
+    "/v1/media/{id}/preview": {
+      "get": {
+        "operationId": "preview_v1_media__id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "exclusiveMaximum": 9223372036854775808,
+              "exclusiveMinimum": 0,
+              "title": "Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": "small",
+              "enum": [
+                "thumb",
+                "small",
+                "large"
+              ],
+              "title": "Size",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid request parameters"
+          }
+        },
+        "summary": "Stripped preview, only when the owner asks to see the photo"
+      }
+    },
+    "/v1/nearby": {
+      "get": {
+        "operationId": "nearby_v1_nearby_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "near",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "current",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Near"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_m",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Radius M",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Nearby"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Count"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Unavailable"
+                    }
+                  ],
+                  "title": "Response 200 Nearby V1 Nearby Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid request parameters"
+          }
+        },
+        "summary": "Registry places near the owner's current location"
+      }
+    },
+    "/v1/places": {
+      "get": {
+        "operationId": "places_v1_places_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Places"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Count"
+                    }
+                  ],
+                  "title": "Response 200 Places V1 Places Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid request parameters"
+          }
+        },
+        "summary": "Registry places by name"
+      }
+    },
+    "/v1/search": {
+      "get": {
+        "operationId": "search_v1_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SearchResults"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Count"
+                    }
+                  ],
+                  "title": "Response 200 Search V1 Search Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid request parameters"
+          }
+        },
+        "summary": "Photos whose read text matches"
+      }
+    },
+    "/v1/skill": {
+      "get": {
+        "operationId": "skill_v1_skill_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [],
+        "summary": "How to use Crumbs and relay its answers"
+      }
+    },
+    "/v1/visit/{id}": {
+      "get": {
+        "operationId": "visit_v1_visit__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "exclusiveMaximum": 9223372036854775808,
+              "exclusiveMinimum": 0,
+              "title": "Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VisitDetails"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Unavailable"
+                    }
+                  ],
+                  "title": "Response 200 Visit V1 Visit  Id  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid request parameters"
+          }
+        },
+        "summary": "One visit with photos and candidate places"
+      }
+    },
+    "/v1/visits": {
+      "get": {
+        "operationId": "visits_v1_visits_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Visits"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Count"
+                    }
+                  ],
+                  "title": "Response 200 Visits V1 Visits Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid request parameters"
+          }
+        },
+        "summary": "Visits in a date range"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "Private HTTPS proxy",
+      "url": "https://{host}:8443",
+      "variables": {
+        "host": {
+          "default": "crumbs-host"
+        }
+      }
+    },
+    {
+      "description": "Direct private connection",
+      "url": "http://{host}:8770",
+      "variables": {
+        "host": {
+          "default": "crumbs-host"
+        }
+      }
+    }
+  ]
 }

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from asgi_server import LiveServer
 from crumbs import api, db, label_server, netguard, status
 
 
@@ -20,7 +21,12 @@ def _conn(path):
 
 
 class _Server:
-    def __init__(self, handler, server_cls=api.ThreadingHTTPServer):
+    def __init__(self, handler, server_cls=None):
+        self.api = None
+        if server_cls is None:
+            self.api = LiveServer(handler)
+            self.port = self.api.server_port
+            return
         self.server = server_cls(("127.0.0.1", 0), handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -37,6 +43,8 @@ class _Server:
         return r, data
 
     def close(self):
+        if self.api:
+            return self.api.close()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
@@ -51,7 +59,7 @@ class TokenlessApiGuardTests(unittest.TestCase):
                         patch.object(api, "glimmer_status", return_value=offline)]
         for p in self.patches:
             p.start()
-        self.srv = _Server(api.make_handler(self.conn))
+        self.srv = _Server(api.create_app(self.conn))
 
     def tearDown(self):
         self.srv.close()

@@ -44,8 +44,9 @@ sudo tailscale serve --bg --https=8443 http://<tailnet IP of this machine>:8770
 The base URL is then `https://<MagicDNS name>:8443`. Pick a free Serve port (443, 8443, or 10000);
 `tailscale serve status` shows routes already in use.
 
-A non-loopback bind refuses to start without `CRUMBS_API_TOKEN`. The Glimmer server
-must also be reachable from this machine (`GLIMMER_URL`, default `http://127.0.0.1:18080`).
+A non-loopback bind refuses to start without `CRUMBS_API_TOKEN`. Use distinct owner and agent tokens.
+Agent Ask uses the [configured general model](../model-endpoints.md), with an optional vision tool.
+The default Glimmer endpoint is `http://127.0.0.1:18080`. Basic search uses the local database.
 
 ## 4. Configure the Muse agent
 
@@ -53,7 +54,7 @@ must also be reachable from this machine (`GLIMMER_URL`, default `http://127.0.0
 - Enter `CRUMBS_AGENT_TOKEN` through the agent platform's secure credential form, registered to
   that one host as a Bearer header. On Muse a helper sends a placeholder that is swapped for the
   real token only on requests to that host, so the token never appears in commands or chat.
-- Give it [crumbs-skill.md](crumbs-skill.md) as a persisted skill (Muse repackages the
+- Give it [crumbs-skill.md](../../crumbs/skills/crumbs-skill.md) as a persisted skill (Muse repackages the
   "how to call" parts as helper commands).
 - Set its HTTP timeout to at least 120 s: agent answers take 30 to 90 s.
 
@@ -61,12 +62,15 @@ must also be reachable from this machine (`GLIMMER_URL`, default `http://127.0.0
 
 From the Muse side, through its helper:
 
-1. `GET /v1/health` with no auth: expect `{"status": "ok", ...}`.
+1. An unauthenticated `GET /v1/health` returns `{"status": "ok"}` on a protected server.
 2. One harmless authenticated call, e.g. `GET /v1/places?q=cafe`: this proves the credential
    swap works through the tunnel.
 3. Chat tests: a known question ("where did I have soup dumplings in Taipei?"), an unknown one
    ("have I been to Paris?"), and an offline case (stop the server: the agent must say Crumbs is
    offline, not guess).
+
+The [read-only contract](openapi.json) is available without a token at `GET /v1/openapi.json`.
+The server generates it from the registered read routes. No owner write actions or owner-only reports appear there.
 
 ## What crosses the line
 

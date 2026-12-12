@@ -1,0 +1,181 @@
+"""Typed write bodies and the limited contract for read-only clients."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Position(BaseModel):
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0)
+
+
+class Review(BaseModel):
+    answer: Literal["confirm", "reject", "name", "skip"]
+    name: str | None = None
+
+
+class Label(BaseModel):
+    model_config = ConfigDict(strict=True)
+    revision: int = Field(ge=0)
+    category: str
+    evidence: list[str] = Field(default_factory=list, max_length=64)
+    dishes: list[str] = Field(default_factory=list, max_length=64)
+    place: str = ""
+    sample: bool = False
+
+
+class Place(BaseModel):
+    name: str | None = None
+    source: str | None = None
+    status: str | None = None
+
+
+class Dish(BaseModel):
+    name: str
+    basis: str = Field(description="How the dish is evidenced, such as seen, menu or receipt")
+
+
+class Card(BaseModel):
+    visit_id: int
+    date: str | None = None
+    moment: str | None = None
+    place: Place | None = None
+    text_names: list[str] = Field(default_factory=list, description="Unverified text read in photos")
+    dishes: list[Dish] = Field(default_factory=list)
+    media: list[int] = Field(default_factory=list, description="Photo IDs for /v1/media/{id}/preview")
+
+
+class AgentActivity(BaseModel):
+    used: bool
+    latency_s: float | None = None
+    lookups: int
+    error: str | None = None
+
+
+class Age(BaseModel):
+    as_of: str | None
+    age_s: int | None
+
+
+MAX_RESULTS = 10
+
+
+class Answer(BaseModel):
+    status: Literal["answered", "unknown"]
+    answer: str = Field(description="Strip [p123] and [v45] citations when relaying the answer")
+    results: list[Card] = Field(max_length=MAX_RESULTS)
+    agent: AgentActivity | None = None
+    current_location: Age | None = None
+
+
+def agent_output(out: dict):
+    """Limit cards and remove owner review controls and internal tool traces."""
+    out = dict(out)
+    out["results"] = [
+        {key: value for key, value in card.items() if key != "review"} for card in out.get("results", [])[:MAX_RESULTS]
+    ]
+    if isinstance(out.get("agent"), dict):
+        activity = out["agent"]
+        out["agent"] = {k: activity.get(k) for k in ("used", "latency_s", "error")} | {
+            "lookups": sum(1 for t in activity.get("trace", []) if t.get("step") == "tool")
+        }
+    return out
+
+
+def public_schema(app):
+    """Generate once using only the included routes. No request or DB inputs."""
+    spec = app.openapi()
+    spec["servers"] = [
+        {
+            "url": "https://{host}:8443",
+            "description": "Private HTTPS proxy",
+            "variables": {"host": {"default": "crumbs-host"}},
+        },
+        {
+            "url": "http://{host}:8770",
+            "description": "Direct private connection",
+            "variables": {"host": {"default": "crumbs-host"}},
+        },
+    ]
+    spec["security"] = [{"bearer": []}]
+    spec["components"]["securitySchemes"] = {
+        "bearer": {
+            "type": "http",
+            "scheme": "bearer",
+            "description": "Read-only agent token, capped at privacy tier 1. Never show in chat.",
+        }
+    }
+    for path, routes in spec["paths"].items():
+        operation = routes["get"]
+        if path in ("/v1/health", "/v1/skill"):
+            operation["security"] = []
+        if operation["responses"].pop("422", None):
+            operation["responses"]["400"] = {"description": "Invalid request parameters"}
+    for name in ("HTTPValidationError", "ValidationError"):
+        spec["components"]["schemas"].pop(name, None)
+    return spec
+
+
+class Liveness(BaseModel):
+    status: Literal["ok"]
+
+
+class Count(BaseModel):
+    count: int
+
+
+class Unavailable(BaseModel):
+    error: str
+
+
+class Media(BaseModel):
+    media_id: int
+    captured_at: str | None
+    lat: float | None
+    lon: float | None
+    category: str | None
+    evidence_types: list[str]
+
+
+class SearchResults(BaseModel):
+    results: list[Media]
+
+
+class Visit(BaseModel):
+    id: int
+    started_at: str | None
+    ended_at: str | None
+    center_lat: float | None
+    center_lon: float | None
+    photo_count: int
+
+
+class Visits(BaseModel):
+    visits: list[Visit]
+
+
+class VisitDetails(BaseModel):
+    visit: Visit
+    photos: list[Media]
+    place_candidates: list[dict]
+    stay_matches: list[dict]
+
+
+class DirectoryEntry(BaseModel):
+    id: int
+    lat: float
+    lon: float
+    name: str
+    kind: str | None = None
+    distance_m: float | None = None
+
+
+class Places(BaseModel):
+    places: list[DirectoryEntry]
+
+
+class Nearby(Places):
+    current_location: Age | None

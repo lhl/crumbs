@@ -1,0 +1,101 @@
+"""Exercise the real ASGI boundary on synthetic stores."""
+
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+import json
+import os
+from pathlib import Path
+import tempfile
+from threading import Barrier, Event
+from unittest import TestCase
+from unittest.mock import patch
+
+from asgi_server import LiveServer
+from crumbs import api, db
+from test_ask_review import build_store
+
+
+class BoundaryTests(TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = root / "api.db"
+        conn = db.connect(path)
+        db.init_schema(conn)
+        build_store(conn)
+        conn.close()
+        with patch.dict(os.environ, CRUMBS_API_TOKEN="owner", CRUMBS_AGENT_TOKEN="agent"):
+            app = api.create_app(db.ThreadLocalConnection(path))
+        self.live = LiveServer(app)
+        self.addCleanup(self.live.close)
+
+    def request(self, path, token="owner", data=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.live.server_port, timeout=4)
+        try:
+            headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            conn.request("GET" if data is None else "POST", path, body=data, headers=headers)
+            r = conn.getresponse()
+            self.assertEqual(r.getheader("Cache-Control"), "no-store")
+            return r.status, json.loads(r.read())
+        finally:
+            conn.close()
+
+    def test_owner_writes_checked_before_parsing_and_limit_applies_to_chunks(self):
+        oversized = [b'{"value":"', b"omit" * 16384, b'"}']
+        for data in (oversized, b"".join(oversized)):
+            self.assertEqual(self.request("/v1/current", data=data)[0], 413)
+        for token, status in (("bad", 401), ("agent", 403), ("owner", 400)):
+            for body in (b'{"lat":"omit"}', b"omit", b'[{"value":"omit"}]'):
+                code, error = self.request("/v1/current", token=token, data=body)
+                self.assertEqual(code, status)
+                self.assertNotIn("omit", json.dumps(error))
+        self.assertEqual(self.request("/v1/current", data=b'{"lat":1,"lon":2}')[0], 200)
+
+    def test_generated_agent_contract_matches_the_snapshot(self):
+        code, spec = self.request("/v1/openapi.json", "none")
+        self.assertEqual(code, 200)
+        path = Path(__file__).resolve().parents[1] / "docs/muse/openapi.json"
+        self.assertEqual(spec, json.loads(path.read_text()), "run python scripts/export_openapi.py")
+        self.assertEqual(
+            set(spec["paths"]),
+            {
+                "/v1/" + key
+                for key in (
+                    "search",
+                    "visits",
+                    "visit/{id}",
+                    "ask",
+                    "nearby",
+                    "places",
+                    "media/{id}/preview",
+                    "health",
+                    "skill",
+                )
+            },
+        )
+        self.assertTrue(all(set(p) == {"get"} for p in spec["paths"].values()))
+        self.assertNotIn("HTTPValidationError", spec["components"]["schemas"])
+        self.assertNotIn("Label", spec["components"]["schemas"])
+        for path in ("/docs", "/openapi.json", "/redoc"):
+            self.assertEqual(self.request(path)[0], 404)
+        code, answer = self.request("/v1/ask?q=grilled+fish", "agent")
+        self.assertEqual(code, 200)
+        api.contract.Answer.model_validate(answer)
+
+    def test_agent_concurrency_does_not_block_regular_reads(self):
+        gate, release = Barrier(5, timeout=4), Event()
+
+        def slow(*args, **kwargs):
+            gate.wait()
+            self.assertTrue(release.wait(5))
+            return {"status": "unknown", "answer": "No matches", "results": []}
+
+        with patch("crumbs.agent.run_agent", side_effect=slow), ThreadPoolExecutor(4) as workers:
+            pending = [workers.submit(self.request, "/v1/ask?q=test&agent=1") for _ in range(4)]
+            try:
+                gate.wait()
+                code, reply = self.request("/v1/visits")
+                self.assertEqual((code, len(reply["visits"])), (200, 3))
+                self.assertTrue(all(not f.done() for f in pending))
+            finally:
+                release.set()
+            self.assertTrue(all(f.result()[0] == 200 for f in pending))

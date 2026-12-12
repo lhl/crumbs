@@ -16,6 +16,10 @@ dependencies = [
     "geonamescache>=3,<4",
     "icalendar>=7,<8",
     "airportsdata>=20260905",
+    "fastapi>=0.119,<1",
+    "anyio>=4,<5",
+    "pydantic>=2,<3",
+    "uvicorn>=0.34,<1",
 ]
 
 [project.optional-dependencies]

@@ -2,17 +2,16 @@
 import json
 import os
 from pathlib import Path
-import queue
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 import urllib.error
 import urllib.request
 from unittest.mock import patch
 
 from crumbs import api
+from asgi_server import LiveServer
 from synth import finish_photos
 
 
@@ -21,34 +20,21 @@ class ApiTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.server = None
-        self.thread = None
 
     def tearDown(self):
         if self.server:
-            self.server.shutdown()
-            self.server.server_close()
-            self.thread.join(timeout=5)
+            self.server.close()
         self.temp.cleanup()
 
     def start_server(self, host="127.0.0.1"):
-        ready = queue.Queue()
-        real_server = api.ThreadingHTTPServer
+        def run(app, **settings):
+            self.server = LiveServer(app, **settings)
 
-        def make_server(address, handler):
-            server = real_server(address, handler)
-            ready.put(server)
-            return server
-
-        def run():
-            with patch.dict(os.environ, {"CRUMBS_API_TOKEN": "synthetic-test-token"}), \
-                    patch.object(api.config, "DB_PATH", self.root / "synthetic.db"), \
-                    patch.object(api, "ThreadingHTTPServer", side_effect=make_server):
-                api.serve(host=host, port=0)
-
-        self.thread = threading.Thread(target=run, daemon=True)
-        self.thread.start()
-        self.server = ready.get(timeout=5)
-        return f"http://127.0.0.1:{self.server.server_port}"
+        with patch.dict(os.environ, {"CRUMBS_API_TOKEN": "synthetic-test-token"}), \
+                patch.object(api.config, "DB_PATH", self.root / "synthetic.db"), \
+                patch.object(api.uvicorn, "run", side_effect=run):
+            api.serve(host=host, port=0)
+        return self.server.url
 
     def test_non_loopback_requires_nonblank_token_before_connect(self):
         for host in ("0.0.0.0", "", "192.0.2.1", "demo-host"):
@@ -63,11 +49,13 @@ class ApiTests(unittest.TestCase):
     def test_loopback_defaults_remain_available(self):
         for host in ("127.0.0.1", "localhost"):
             with self.subTest(host=host), patch.dict(os.environ, {"CRUMBS_API_TOKEN": ""}), \
-                    patch.object(api.db, "connect"), patch.object(api, "ThreadingHTTPServer") as server:
+                    patch.object(api.db, "connect"), patch.object(api.uvicorn, "run") as server:
                 api.serve(host=host, port=0)
                 server.assert_called_once()
-                self.assertEqual(server.call_args.args[0], (host, 0))
-                server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+                settings = server.call_args.kwargs
+                self.assertEqual((settings["host"], settings["port"]), (host, 0))
+                self.assertFalse(settings["access_log"])
+                self.assertFalse(settings["proxy_headers"])
 
     def test_bearer_auth_cannot_be_disabled_by_later_environment_change(self):
         base = self.start_server()
@@ -191,10 +179,8 @@ class ApiTests(unittest.TestCase):
         conn.commit()
         env = {"CRUMBS_API_TOKEN": "synthetic-owner", "CRUMBS_AGENT_TOKEN": "synthetic-agent"}
         with patch.dict(os.environ, env):
-            server = api.ThreadingHTTPServer(("127.0.0.1", 0), api.make_handler(conn))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        base = f"http://127.0.0.1:{server.server_port}"
+            server = LiveServer(api.create_app(conn))
+        base = server.url
 
         def get(path, tok):
             req = urllib.request.Request(base + path, headers={"Authorization": f"Bearer {tok}"})
@@ -239,9 +225,7 @@ class ApiTests(unittest.TestCase):
                         urllib.request.urlopen(req, timeout=3)
                     self.assertEqual(err.exception.code, 403)
         finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=5)
+            server.close()
             conn.close()
 
     def test_agent_docs_are_served_without_auth(self):
@@ -259,10 +243,8 @@ class ApiTests(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         db.init_schema(conn)
         with patch.dict(os.environ, {"CRUMBS_API_TOKEN": ""}):
-            server = api.ThreadingHTTPServer(("127.0.0.1", 0), api.make_handler(conn))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        base = f"http://127.0.0.1:{server.server_port}"
+            server = LiveServer(api.create_app(conn))
+        base = server.url
         try:
             for origin, code in (("http://synthetic-site.invalid", 403), ("http://127.0.0.1:5173", 400)):
                 req = urllib.request.Request(base + "/v1/review/1", method="POST", data=b'{"answer": "confirm"}',
@@ -272,9 +254,7 @@ class ApiTests(unittest.TestCase):
                         urllib.request.urlopen(req, timeout=3)
                     self.assertEqual(err.exception.code, code)
         finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=5)
+            server.close()
             conn.close()
 
     def test_cli_rejects_unauthenticated_lan_bind(self):
@@ -306,7 +286,7 @@ class PrivacyTierTests(unittest.TestCase):
                       "VALUES ('2025-01-01 20:00:00','2025-01-01 21:00:00',35.011634,135.768134,'fixture')")
             c.execute("INSERT INTO visits(center_lat,center_lon,created_by) VALUES (35,135,'fixture')")
         with patch.dict(os.environ, CRUMBS_API_TOKEN="owner", CRUMBS_AGENT_TOKEN="agent"):
-            self.srv = _Server(api.make_handler(c))
+            self.srv = _Server(api.create_app(c))
         self.addCleanup(self.srv.close)
 
     def get(self, path, token="agent", status=200):
@@ -362,7 +342,7 @@ class PrivacyTierTests(unittest.TestCase):
         for path in ("search?tier=", "visits?tier=0&tier=1", "search?limit=-1", "ask?lat=1",
                      "nearby?lat=nan&lon=12", "anchor?radius_m=0", "anchor?lat=private"):
             self.assertEqual(self.get("/v1/" + path, status=400), {"error": "invalid request parameters"})
-        with patch.object(api, "search_name", side_effect=RuntimeError("private")):
+        with patch.object(api.queries, "search_name", side_effect=RuntimeError("private")):
             self.assertEqual(self.get("/v1/places", status=500), {"error": "request failed"})
         with patch("sys.stderr") as log:
             self.srv.request("GET", "/v1/private", {"Authorization": "private"})

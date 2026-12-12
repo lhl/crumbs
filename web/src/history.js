@@ -261,7 +261,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
       ${e.stays.map((s) => `<p>Location history · dwell ${esc(s.time_relation)} · ${Math.round(s.center_distance_m)} m away</p>`).join('')}
       <h2>Photo evidence</h2>
       <p>Labels and text are model readings. A menu item alone doesn’t establish what you ordered.</p>`;
-    if (e.other_checkins?.length) {
+    if (e.other_checkins?.length && !stop.card.review) {
       box.querySelector('h2:last-of-type').before(nearbyCheckins(e.other_checkins));
     }
     if (e.earlier_checkins?.venues) {

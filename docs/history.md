@@ -23,6 +23,8 @@ Groups span at most 60 seconds with a known clock offset. All pairs must have DI
 
 On any stop, choose **See evidence** to find the review form. If there is no question, choose **Review this stop** to add one, even for a strong suggestion or an unnamed stop. The question stays available in **Review places** until answered or skipped. Confirm, reject, choose another listing, type a name or skip. Your answer takes precedence in the title. The map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
+For a stop with [ambiguous check-ins](foursquare.md#explain-unlinked-photo-overlaps), compare the observation times and distances. **Confirm this check-in** links the selected version to these photos and uses its place name. This decision adds no directory ranking label.
+
 ## Calibrate place rankings
 
 Open **Review places** and choose **Place candidates** in **Show** to focus on directory questions. The other filters cover check-in links, signs, unnamed food stops and stops changed by regrouping. Filtering keeps the priority order within the current queue. The totals and recent answers cover all questions. If a group runs out, choose **All questions** to continue. The progress line counts only current eligible judgments.

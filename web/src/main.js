@@ -472,7 +472,9 @@ function renderCards(container, cards, stop) {
     form.addEventListener('submit', (event) => { event.preventDefault(); answerReview(form, 'name'); });
     form.querySelectorAll('[type=button]').forEach((b) => b.addEventListener('click', () => answerReview(form, b.dataset.answer)));
   });
-  if (stop?.place_review?.candidates) nearbyChoices(container, stop.place_review.candidates, esc, answerReview);
+  if (stop?.place_review?.candidates) {
+    nearbyChoices(container, stop.place_review.candidates, esc, answerReview, stop.evidence?.other_checkins);
+  }
 }
 
 function evidencePhoto(id, visitId, tripId, row) {
@@ -521,7 +523,7 @@ const archive = createHistory({
 async function answerReview(box, answer, choice, message = box.querySelector(':scope > [role=status]')) {
   if (box.dataset.saving) return;
   const body = { answer };
-  if (answer === 'select') body.choice = choice;
+  if (answer === 'select' || answer === 'link') body.choice = choice;
   if (body.answer === 'name') {
     body.name = box.querySelector('input').value.trim();
     if (!body.name) return;

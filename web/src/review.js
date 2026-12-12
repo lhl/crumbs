@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { nearbyCheckins } from './checkin-evidence.js';
 
 function listing(p, choose, esc, directory = false) {
   const row = document.createElement('div');
@@ -100,10 +101,13 @@ function directorySearch(form, choose, esc) {
   box.addEventListener('toggle', () => { if (box.open) find(); });
 }
 
-export function nearbyChoices(focus, candidates, esc, answerReview) {
+export function nearbyChoices(focus, candidates, esc, answerReview, checkins) {
   const form = focus.querySelector('form.review');
   if (!form) return;
   const choose = (choice, message) => answerReview(form, 'select', choice, message);
+  if (checkins?.length) {
+    form.append(nearbyCheckins(checkins, (choice, message) => answerReview(form, 'link', choice, message)));
+  }
   if (candidates.length) {
     const list = document.createElement('section');
     list.className = 'candidate-list';
@@ -230,7 +234,7 @@ export function createInbox({ renderCards, answerReview, esc, onOpen, onClose })
         return;
       }
       renderCards(focus, [question.visit]);
-      nearbyChoices(focus, question.candidates, esc, answerReview);
+      nearbyChoices(focus, question.candidates, esc, answerReview, question.other_checkins);
     } catch (e) {
       if (current === request) status.textContent = `Could not load the inbox. ${e.message}. Check the API and refresh.`;
     }

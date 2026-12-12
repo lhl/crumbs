@@ -58,17 +58,28 @@ export function possibleStops(parent, overlap, push) {
   parent.append(box);
 }
 
-export function nearbyCheckins(items) {
+export function nearbyCheckins(items, link) {
   const box = document.createElement('div');
   box.className = 'checkin-overlap';
-  text(box, 'b', 'Other check-ins near this stop');
-  text(box, 'p', 'A nearby check-in can refer to a different place. These records have no link to this stop.');
+  const canLink = link && items.some(item => item.choice);
+  text(box, 'b', canLink ? 'Which check-in matches these photos?' : 'Other check-ins near this stop');
+  text(box, 'p', canLink ?
+    'Confirm one to link it to this stop and use its place name. If you’re unsure, leave it unlinked.' :
+    'A nearby check-in can refer to a different place. These records have no link to this stop.');
   for (const item of items) {
     const row = text(box, 'div', '');
     text(row, 'strong', [item.name, item.category].filter(Boolean).join(' · '));
     text(row, 'small', localTime(item, true));
     text(row, 'small', relation(item));
     text(row, 'small', [reasons[item.reason], item.stops > 1 ? `${item.stops} possible stops` : ''].filter(Boolean).join(' · '));
+    if (link && item.choice) {
+      const button = text(row, 'button', 'Confirm this check-in');
+      button.type = 'button';
+      button.setAttribute('aria-label', `Confirm this check-in · ${item.name} · ${localTime(item, true)}`);
+      const message = text(row, 'span', '');
+      message.setAttribute('role', 'status');
+      button.onclick = () => link(item.choice, message);
+    }
   }
   return box;
 }

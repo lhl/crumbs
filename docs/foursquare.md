@@ -197,6 +197,8 @@ Grouping is computed before applying filters so a hidden intervening stop still 
 
 In **History → Check-ins** select **Near a stop, no link** under **All photo evidence**. On a phone open **More filters** first. From **Check-in stops**, expand **How stops are counted** and choose **Inspect photo overlaps**. This returns to individual check-ins and replaces any photo date filter. Choose **Inspect photo stop** for the full evidence.
 
+To resolve an ambiguity, choose **Review this stop** if the question isn't open yet. Under **Which check-in matches these photos?**, compare the name, source time and distance for each option. **Confirm this check-in** links one record and uses its place name. The other check-ins remain in History. Use **Review again → Reopen question** to change your answer. Leave the link open if the evidence is inconclusive.
+
 The `overlap_reasons` in `crumbs checkin-stops` and the API count each check-in set aside under `near_photo_stop` once. The window includes 30 minutes before the stop, the entire stop and 30 minutes afterward, within 150 m of the photo center.
 
 | Reason | Meaning |

@@ -67,6 +67,37 @@ def photo_overlaps(browser, root, web, errors):
         photos.select_option("overlap")
         expect(view).to_have_value("")
         expect(rows).to_have_count(1)
+        rows.get_by_text("Inspect photo stop").click()
+        choices = detail.get_by_role("button", name="Confirm this check-in")
+        expect(choices).to_have_count(2)
+        for width in (320, 390, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.locator("#history").evaluate("el => el.scrollWidth <= el.clientWidth")
+        page.route("**/v1/review/10", lambda r: r.fulfill(status=400, json={"error": "refresh review"}), times=1)
+        choices.last.click()
+        expect(detail).to_contain_text("Could not save. refresh review")
+        expect(choices.first).to_be_enabled()
+        with page.expect_request("**/v1/review/10") as req:
+            choices.last.click()
+        assert req.value.post_data_json["answer"] == "link"
+        assert set(req.value.post_data_json) == {"answer", "choice"}
+        expect(page.locator("#history article .ask-card")).to_contain_text("Confirmed check-in · Fictional Mall")
+        expect(detail).to_contain_text("A different link is already confirmed")
+        expect(choices).to_have_count(0)
+        page.locator("#history-close").click()
+        page.locator("#btn-review").click()
+        recent = page.locator("#inbox-history")
+        expect(recent).to_contain_text("confirmed check-in · Fictional Mall")
+        recent.get_by_text("Review again").click()
+        recent.get_by_text("Reopen question").click()
+        next_choices = page.locator("#inbox-focus .checkin-overlap")
+        choose_tea = next_choices.get_by_role("button", name="Confirm this check-in · <Tea>")
+        expect(choose_tea).to_be_visible()
+        page.set_viewport_size({"width": 320, "height": 844})
+        assert page.locator("#inbox").evaluate("el => el.scrollWidth <= el.clientWidth")
+        choose_tea.click()
+        expect(recent).to_contain_text("confirmed check-in · <Tea>")
+        expect(recent.locator("tea")).to_have_count(0)
         page.close()
 
 

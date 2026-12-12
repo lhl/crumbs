@@ -36,7 +36,7 @@ function directory(row, entries) {
   }
 }
 
-export function checkinBrowser({ tools, content, panel, status, read, push, esc }) {
+export function checkinBrowser({ tools, content, panel, status, read, push, esc, openTrip }) {
   let filter = {}, offset = 0;
 
   async function load(restore) {
@@ -59,6 +59,14 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
       <button type="button" class="clear-filters">All check-ins</button>
     </form>`;
     const form = tools.querySelector('form');
+    if (page.trip) {
+      const trip = document.createElement('div');
+      trip.className = 'checkin-trip';
+      trip.innerHTML = `<b>During ${esc(page.trip.name)}</b> <button type="button">Back to trip</button>
+        <div>Between the first and last recorded stops. A time match can include unrelated venues.</div>`;
+      trip.querySelector('button').onclick = () => openTrip(page.trip);
+      tools.prepend(trip);
+    }
     const [input, area] = form.querySelectorAll('input');
     const [year, month, evidence] = form.querySelectorAll('select');
     input.value = filter.q || '';
@@ -70,6 +78,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
     form.querySelector('.clear-filters').onclick = () => start();
     function apply() {
       const next = filter.venue_at ? { venue_at: filter.venue_at } : {};
+      if (filter.trip) next.trip = filter.trip;
       if (input.value.trim()) next.q = input.value.trim();
       if (area.value.trim()) next.area = area.value.trim();
       if (year.value) next.year = year.value;
@@ -105,6 +114,7 @@ export function checkinBrowser({ tools, content, panel, status, read, push, esc 
       if (item.at_venue > 1 && !filter.venue_at) {
         const repeats = document.createElement('button');
         repeats.textContent = `${item.at_venue.toLocaleString()} here`;
+        if (filter.trip) repeats.textContent += ' · all dates';
         repeats.onclick = () => start({ venue_at: item.id });
         row.append(repeats);
       }

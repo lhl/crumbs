@@ -144,7 +144,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     add(initial);
   }
 
-  const showCheckins = checkinBrowser({ tools, content, panel, status, read, push, esc });
+  const showCheckins = checkinBrowser({ tools, content, panel, status, read, push, esc, openTrip });
   const showHomes = homeReview();
   const boundaryButton = boundaryReview();
   const showSearch = photoBrowser({ tools, content, panel, status, read, push, esc, showPhotos });
@@ -374,6 +374,12 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     if (page.trip_name) {
       editTitle(page.trip_name);
       tools.append(boundaryButton(page.trip_name.key, page.boundary_source));
+      if (page.checkins_in_window) {
+        const button = document.createElement('button');
+        button.textContent = `${count(page.checkins_in_window, 'check-in')} during trip`;
+        button.onclick = () => openCheckins({ trip: page.trip_name.key });
+        tools.append(button);
+      }
     }
     status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' ? 'source dates' : 'camera local time'}`;
     if (page.events) drawEvents(content, page.events, { esc, showPhotos, showPhoto });

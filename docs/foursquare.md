@@ -120,9 +120,18 @@ For a direct history lookup, ask an explicit check-in question as the owner. Sea
 crumbs ask "When was my first Foursquare check-in?"
 crumbs ask "How many times did I check in at Synthetic Grill?"
 crumbs ask "Show my check-ins in Kyoto in November 2025"
+crumbs ask "Foursquare check-ins on my last trip"
 ```
 
 Use a venue or category after “at”, a city, region or country after “in”, and an optional year or month and year. Text matching includes partial names, so a count can span multiple branches. The answer shows up to six recent observations or the earliest or latest match when requested. The web app can open the matching History page. Dates use the recorded offset when present, with UTC explicitly marked otherwise. Area filters use the venue coordinates and [approximate offline boundaries](history.md#ask-about-an-area).
+
+### Browse check-ins during a trip
+
+Open **History → Trips**, select a trip and choose the check-in count when available. The list uses the UTC interval from the first recorded stop's start through the last recorded stop's end, including both endpoints at second precision. It includes check-ins with no photo link or known location. A time match can be unrelated to the trip. The displayed local dates can differ from a stop's date.
+
+Ask also supports [trip selection](history.md#ask-about-trips), for example “My check-ins at café during my trip to Kyoto”. The category must contain the search text. Searching or paging keeps the trip filter. **All check-ins** and the repeat count for a venue switch to the full timeline.
+
+The owner API accepts `GET /v1/checkins?trip=KEY` using `trip_key` from the trip's History page. A changed photo set or missing UTC interval prevents the lookup. Reopen the trip to refresh the key.
 
 ### Look up a photo stop by its linked venue
 

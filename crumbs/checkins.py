@@ -182,6 +182,20 @@ def timeline(conn, params, *, first=False):
         conn.execute("RELEASE checkin_read")
 
 
+def _trip_window(conn, key):
+    from .trip_names import titles
+
+    if not re.fullmatch("[0-9a-f]{64}", key):
+        raise ValueError("Invalid trip key")
+    title = next((t for t in titles(conn).values() if t["key"] == key), None)
+    if not title:
+        raise LookupError("This trip changed. Reopen Trips to choose its current stops.")
+    start, end = conn.execute("SELECT started_utc,ended_utc FROM trips WHERE id=?", (title["trip_id"],)).fetchone()
+    if not start or not end or end < start:
+        raise LookupError("This trip has no usable UTC interval for check-ins.")
+    return title, start, end
+
+
 def _timeline(conn, params, first):
     """Bounded owner-only pages, including observations outside the photo timeline.
 
@@ -191,9 +205,10 @@ def _timeline(conn, params, first):
     """
     from .foursquare import coverage
 
-    if any(key not in ("offset", "year", "q", "venue_at", "area", "month", "directory") or len(values) != 1
+    if any(key not in ("offset", "year", "q", "venue_at", "area", "month", "directory", "trip") or len(values) != 1
            for key, values in params.items()):
         raise ValueError("Invalid check-in filter")
+    trip = _trip_window(conn, params["trip"][0]) if "trip" in params else None
     query = params.get("q", [""])[0].strip().casefold()
     year = params.get("year", [""])[0]
     if len(query) > 200 or (year and (not year.isascii() or not year.isdigit() or len(year) != 4)):
@@ -237,6 +252,8 @@ def _timeline(conn, params, first):
             venues[r["venue_id"]] += 1
         stamp = r["displayed"] or r["checked_utc"]
         years.add(stamp[:4])
+        if trip and not trip[1] <= r["checked_utc"] <= trip[2]:
+            continue
         if (venue and r["venue_id"] != venue) or (year and stamp[:4] != year) or (month and stamp[5:7] != month):
             continue
         if area and r["id"] not in allowed:
@@ -265,6 +282,8 @@ def _timeline(conn, params, first):
                         "at_venue": venues.get(r["venue_id"]), "visit_id": visit,
                         "directory": _directory(conn, r["venue_id"]), "earlier_names": old})
     return {"sync": coverage(conn), "years": sorted(years, reverse=True), "total": total, "items": results,
+            **({"trip": {"id": trip[0]["trip_id"], "key": trip[0]["key"], "name": trip[0]["name"] or "Unnamed trip"}}
+               if trip else {}),
             "next": offset + PAGE_SIZE if offset + PAGE_SIZE < total else None,
             "previous": max(0, offset - PAGE_SIZE) if offset else None}
 
@@ -315,21 +334,27 @@ def answer(conn, question):
     match = INTENT.search(question)
     if not match:
         return None
+    return lookup(conn, question[:match.start()], question[match.end():])
+
+
+def lookup(conn, prefix, tail, *, trip_key=None):
     evidence = {"visits": [], "places": [], "media": [], "checkins": []}
     out = {"status": "unknown", "evidence": evidence, "results": [], "checkins": []}
-    params = history_filters(question[match.end():])
-    prefix = question[:match.start()]
+    params = history_filters(tail)
+    if trip_key is not None:
+        params["trip"] = trip_key
     first = bool(re.search(r"\b(first|earliest|oldest)\b", prefix, re.I))
     last = bool(re.search(r"\b(last|latest|most recent)\b", prefix, re.I))
     try:
         page = timeline(conn, {k: [v] for k, v in params.items()}, first=first)
-    except areas.AmbiguousArea as err:
+    except (areas.AmbiguousArea, LookupError) as err:
         return {**out, "answer": str(err)}
     except ValueError:
         return {**out, "answer": "Try a shorter venue or area name and an optional year."}
     count = page["total"]
     if not count:
-        return {**out, "answer": "No matching Foursquare check-ins in the imported history."}
+        scope = "during the recorded trip interval" if trip_key else "in the imported history"
+        return {**out, "answer": f"No matching Foursquare check-ins {scope}."}
     items = page["items"][:1 if first or last else 6]
     evidence["checkins"] = [item["id"] for item in items]
     header = f"{count:,} matching Foursquare check-in" + ("s" if count != 1 else "")

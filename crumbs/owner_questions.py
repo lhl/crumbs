@@ -30,13 +30,14 @@ def answer(conn, question):
     if not which:
         return None
     kind, match = which
-    if kind == "checkin":
-        result = checkins.answer(conn, question)
-        return (result, "Local Foursquare lookup") if result else None
     prefix, tail = question[:match.start()], question[match.end():]
     if kind == "trip":
         return trip_questions.answer(conn, prefix, tail), "Local trip history"
-    lookup, reason = (_flights, "Local flight records") if kind == "flight" else (_stays, "Local overnight lookup")
+    lookup, reason, label = {
+        "flight": (_flights, "Local flight records", "Flight overlap in time"),
+        "stay": (_stays, "Local overnight lookup", "Nights linked to trip"),
+        "checkin": (checkins.lookup, "Local Foursquare lookup", "Check-ins during trip"),
+    }[kind]
     if not trip_questions.INTENT.search(question):
         return lookup(conn, prefix, tail), reason
     # A regroup between finding the trip and reading its records could reuse its ID.
@@ -59,9 +60,9 @@ def answer(conn, question):
             selected["answer"] = "Several trips match. Choose one by number, such as “on trip #5”.\n" + selected["answer"]
             return selected, reason
         trip, = selected["trips"]
-        result = lookup(conn, prefix, tail, trip_id=trip["id"])
+        options = {"trip_key": trip["key"]} if kind == "checkin" else {"trip_id": trip["id"]}
+        result = lookup(conn, prefix, tail, **options)
         result["evidence"]["trips"] = [trip["id"]]
-        label = "Flight overlap in time" if kind == "flight" else "Nights linked to trip"
         result["answer"] = f"{label} #{trip['id']} · {trip['name']} · " + result["answer"]
         return result, reason
     finally:

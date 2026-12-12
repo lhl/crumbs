@@ -305,6 +305,7 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 .stay-photo img { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; }
 .checkin-search, .checkin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .checkin-search { width: 100%; }
+.checkin-trip { width: 100%; line-height: 1.6; overflow-wrap: anywhere; }
 #history .checkin-search input { flex: 1 1 215px; min-width: 0; }
 .ask-checkin, .ask-night { margin: 8px 0; overflow-wrap: anywhere; }
 #ask-answer .plan, .ask-trip { margin-top: 8px; padding: 9px; border: 1px solid #ddd; border-radius: 8px; overflow-wrap: anywhere; }

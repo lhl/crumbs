@@ -215,6 +215,10 @@ def read(conn, params):
             trip = conn.execute("SELECT * FROM trips WHERE id=?", (stops[0]["trip_id"],)).fetchone()
             out["trip_name"] = titles.get(trip["id"])
             out["boundary_source"] = trip["boundary_source"]
+            if trip["started_utc"] and trip["ended_utc"] and trip["started_utc"] <= trip["ended_utc"]:
+                out["checkins_in_window"] = conn.execute(
+                    "SELECT count(*) FROM checkins WHERE provider='foursquare' AND checked_utc BETWEEN ? AND ?",
+                    (trip["started_utc"], trip["ended_utc"])).fetchone()[0]
             plans = itinerary.events(conn)
             out["plans"] = [event for event in plans if itinerary.overlaps(event, trip)]
             out["flight_connections"] = flight_links.connections(conn, trip["id"], plans)

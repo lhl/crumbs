@@ -3,8 +3,8 @@ import json
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from crumbs import agent, ask, history, itinerary, lodging, segments, trip_names
-from test_checkins import fixture
+from crumbs import agent, ask, checkins, history, itinerary, lodging, segments, trip_names
+from test_checkins import add, fixture
 from test_history import add_trip
 from test_itinerary import calendar, event
 from test_lodging import add_night
@@ -105,3 +105,35 @@ class TripQuestions(TestCase):
         self.assertEqual([e["flight_number"] for e in flights["flights"]], ["ZZ012"])
         self.assertIn("overlap in time", flights["answer"])
         self.assertFalse(ask.ask(self.c, "Flights on my latest trip")["flights"])
+
+    def test_checkin_interval_includes_both_ends_and_unlinked_stops(self):
+        for n, stamp in enumerate(("2025-11-24 02:59:59", "2025-11-24 03:00:00",
+                                   "2025-11-25 04:00:00", "2025-11-25 04:00:01")):
+            add(self.c, key=f"test{n}", name=f"Shop {n}", venue="same", when=stamp, lat=10)
+        with self.c:
+            self.c.execute("UPDATE checkin_observations SET offset_min=-300 WHERE venue_id='same'")
+        page = history.read(self.c, {"trip": ["5"]})
+        self.assertEqual(page["checkins_in_window"], 3)  # includes the simulated lodging check-in
+        response = agent.run_agent(self.c, "Check-ins at Shop during my latest trip?",
+                                   chat=Mock(side_effect=AssertionError("must be local")))
+        self.assertEqual([r["name"] for r in response["checkins"]], ["Shop 2", "Shop 1"])
+        self.assertIsNone(response["checkins"][0]["visit_id"])
+        self.assertEqual(response["checkins"][1]["time"][:10], "2025-11-23")
+        self.assertEqual(response["evidence"]["trips"], [5])
+        params = {k: [v] for k, v in response["checkin_filters"].items()}
+        self.assertEqual(params["trip"], [page["trip_key"]])
+        with patch.object(checkins, "PAGE_SIZE", 1):
+            first = checkins.timeline(self.c, params)
+            self.assertEqual(first["total"], 2)
+            self.assertEqual(first["items"][0]["at_venue"], 4)
+            second = checkins.timeline(self.c, {**params, "offset": [str(first["next"])]})
+            self.assertEqual(second["items"][0]["name"], "Shop 1")
+        with self.assertRaises(ValueError):
+            checkins.timeline(self.c, {"trip": ["5"]})
+        self.c.execute("UPDATE trips SET ended_utc=NULL")
+        result = ask.ask(self.c, "Check-ins on trip #5")
+        self.assertIn("no usable UTC", result["answer"])
+        self.assertFalse(result["checkins"])
+        self.c.execute("DELETE FROM trip_visits WHERE visit_id=2")
+        with self.assertRaisesRegex(LookupError, "trip changed"):
+            checkins.timeline(self.c, params)

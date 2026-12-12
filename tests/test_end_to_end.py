@@ -175,8 +175,10 @@ class EndToEndTests(unittest.TestCase):
         card = answer["results"][0]
         self.assertEqual((card["visit_id"], card["place"]["name"]), (lunch_visit, "Synth Eel"))
         self.assertIn("grilled eel rice bowl", [d["name"] for d in card["dishes"]])
-        self.assertEqual({r["stage"] for r in c.execute("SELECT stage FROM runs WHERE status = 'ok'")},
-                         {"tz", "group", "stays", "candidates", "reconcile"})
+        completed = c.execute("SELECT stage,stats_json FROM runs WHERE status = 'ok' ORDER BY id").fetchall()
+        self.assertEqual([r["stage"] for r in completed],
+                         ["tz", "group", "stays", "candidates", "correlate", "reconcile"])
+        self.assertEqual(json.loads(dict(completed)["correlate"]), corr)
 
 
 if __name__ == "__main__":

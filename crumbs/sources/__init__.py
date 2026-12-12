@@ -62,8 +62,9 @@ class Source:
 
 
 SOURCES = (
-    Source("photos", "Photos", "Original files, deduplicated by content", "media_items", ("photos",), (
+    Source("photos", "Photos", "Original files, deduplicated by content", "media_items", ("photos", "photo-locations"), (
         Reader("import-photos", "import a photo tree", readers.photos, _photos),
+        Reader("relink-photos", "find moved originals by content without adding new photos", readers.relink),
     )),
     Source("sam", "SAM 3.1", "Usable inferred regions, one per photo and prompt", "current_regions", ("sam",), (
         Reader("import-sam", "read a saved SAM 3.1 results.jsonl and masks directory", readers.sam),

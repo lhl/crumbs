@@ -584,6 +584,17 @@ def m30_source_events(conn):
           FROM flights WHERE cancelled IS NOT 1""")
 
 
+def m31_original_locations(conn):
+    """Additional paths found by content, with the first import left intact."""
+    conn.execute("""CREATE TABLE media_locations (
+        media_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+        source_path TEXT NOT NULL,
+        import_id INTEGER NOT NULL REFERENCES source_imports(id),
+        linked_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'observed',
+        PRIMARY KEY(media_id, source_path))""")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -614,6 +625,7 @@ MIGRATIONS = [
     (28, "owner lodging judgments per inferred night", m28_lodging_reviews),
     (29, "approximate trip areas from stops and local nights", m29_trip_segments),
     (30, "current source events by recorded date", m30_source_events),
+    (31, "verified alternate paths for photo originals", m31_original_locations),
 ]
 
 

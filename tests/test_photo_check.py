@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from crumbs import cli, config, db, images, importer, photo_check
+from crumbs import cli, config, db, images, importer, originals, photo_check
 
 
 class PhotoCheckTests(TestCase):
@@ -63,6 +63,49 @@ class PhotoCheckTests(TestCase):
         self.assertEqual(photo_check.verify(self.c)["analysis"], {"missing": 1})
         self.image.resize((1025, 1)).save(self.path)
         self.assertEqual(photo_check.verify(self.c)["analysis"], {"oversized": 1})
+
+    def test_relocated_original_replay_and_replaced_primary(self):
+        folder = self.root / "moved"
+        folder.mkdir()
+        moved = self.original.rename(folder / "new-name.JPEG")
+        self.original.write_bytes(b"some other image")
+        (folder / "unrelated.jpg").write_bytes(b"other")
+        (folder / "alias.jpg").symlink_to(moved)
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cli.main(["relink-photos", str(folder)]), 0)
+        self.assertIn("'linked': 1", out.getvalue())
+        self.assertNotIn("new-name", out.getvalue())
+        c = self.c
+        self.assertEqual(originals.relink(c, folder), {"scanned": 2, "matched": 1, "linked": 0, "skipped_symlinks": 1})
+        self.assertEqual([tuple(r) for r in c.execute("SELECT source_path,import_id FROM media_items")],
+                         [(self.original.name, 1)])
+        self.assertEqual(c.execute("SELECT count(*) FROM source_imports").fetchone()[0], 2)
+        self.assertEqual(c.execute("SELECT count(*) FROM media_locations").fetchone()[0], 1)
+        self.assertEqual(photo_check.verify(c)["originals"], {"matched": 1})
+
+        def reader(files, _tags):
+            self.assertEqual(files, [moved])
+            return {str(moved): {"DateTimeOriginal": "2025:02:02 11:10:09", "OffsetTimeOriginal": "+03:00"}}
+
+        with redirect_stdout(out):
+            self.assertEqual(importer.backfill_time(c, reader=reader)["dated"], {"exif": 1})
+        self.assertEqual(c.execute("SELECT captured_local FROM media_items").fetchone()[0], "2025-02-02 11:10:09")
+        moved.write_bytes(b"replaced too")
+        with redirect_stdout(out):
+            report = importer.backfill_time(c, reader=lambda *_: self.fail("Do not use incorrect source bytes"))
+        self.assertEqual(report["unverified_original"], 1)
+        self.assertEqual(photo_check.verify(c)["originals"], {"mismatch": 1})
+
+    def test_import_discovers_duplicates_without_touching_captured_facts(self):
+        folder = self.root / "moved"
+        folder.mkdir()
+        moved = self.original.rename(folder / "other.jpg")
+        with patch.object(importer, "read_exif", return_value={str(moved): {"GPSLatitude": 2, "GPSLongitude": 3}}):
+            self.assertEqual(importer.import_photos(self.c, folder, "second scan")["linked"], 1)
+            self.assertEqual(importer.import_photos(self.c, folder, "repeat")["linked"], 0)
+        self.assertIsNone(self.c.execute("SELECT gps_lat FROM media_items").fetchone()[0])
+        self.assertEqual(originals.locations(self.c)[1], [moved])
 
     @skipUnless(shutil.which(importer.MAGICK), "needs ImageMagick")
     def test_preview_cache_replaces_metadata_and_refuses_symlinks(self):

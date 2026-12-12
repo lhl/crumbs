@@ -7,26 +7,16 @@ HEIC and every other source format go through ImageMagick, which the dev and
 processing boxes both have; EXIF comes from exiftool in batch.
 """
 
-import hashlib
 import math
 import subprocess
 import tempfile
 from pathlib import Path
 
 from .images import MAGICK
-from . import config
+from . import config, originals
 from .capture import capture_fields
 from .exif import TIME_TAGS, read_exif
-
-IMAGE_EXTS = {".heic", ".jpg", ".jpeg", ".png"}
-
-
-def content_hash(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+from .originals import IMAGE_EXTS, content_hash
 
 
 def _complete_jpeg(path: Path) -> bool:
@@ -91,7 +81,7 @@ def import_photos(conn, root: Path, scope: str) -> dict:
         import_id = conn.execute(
             "INSERT INTO source_imports (kind, scope, source_ref) VALUES ('photos', ?, ?)", (scope, str(root))
         ).lastrowid
-    stats = {"scanned": len(files), "inserted": 0, "duplicate": 0, "analysis_failed": 0}
+    stats = {"scanned": len(files), "inserted": 0, "duplicate": 0, "analysis_failed": 0, "linked": 0}
     # Neither hashing nor ImageMagick needs a database lock. Commit bounded
     # chunks so an interrupted scan can reuse already completed observations.
     for i in range(0, len(files), 64):
@@ -110,6 +100,8 @@ def import_photos(conn, root: Path, scope: str) -> dict:
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(content_hash) DO NOTHING""", rows
             ).rowcount
+            if inserted < len(rows):
+                stats["linked"] += originals.remember(conn, ((r[0], r[1]) for r in rows), import_id)
         stats["inserted"] += inserted
         stats["duplicate"] += len(rows) - inserted
     return stats
@@ -122,19 +114,25 @@ def backfill_time(conn, batch: int = 2000, reader=read_exif) -> dict:
     empty fields are filled; recorded values are never replaced. Originals
     that are no longer reachable are counted and skipped."""
     rows = conn.execute(
-        "SELECT id, source_path, rel_path, captured_local, captured_offset_min, gps_utc, captured_at_source "
+        "SELECT id, content_hash, source_path, rel_path, captured_local, captured_offset_min, gps_utc, captured_at_source "
         "FROM media_items WHERE captured_offset_min IS NULL OR gps_utc IS NULL OR captured_local IS NULL "
         "ORDER BY id").fetchall()
-    stats = {"checked": 0, "missing_original": 0, "offset_filled": 0, "gps_utc_filled": 0, "dated": {}}
+    stats = {"checked": 0, "missing_original": 0, "unverified_original": 0,
+             "offset_filled": 0, "gps_utc_filled": 0, "dated": {}}
+    extras = originals.locations(conn)
     for i in range(0, len(rows), batch):
         chunk = rows[i:i + batch]
-        present = [Path(r["source_path"]) for r in chunk if Path(r["source_path"]).exists()]
+        verified = {r["id"]: originals.verified(r["source_path"], r["content_hash"], extras.get(r["id"], ()))
+                    for r in chunk}
+        present = [path for path, _ in verified.values() if path is not None]
         exif = reader(present, TIME_TAGS) if present else {}
         for r in chunk:
             stats["checked"] += 1
-            if not Path(r["source_path"]).exists():
-                stats["missing_original"] += 1
-            t = capture_fields(r["rel_path"], exif.get(r["source_path"], {}))
+            path, status = verified[r["id"]]
+            if path is None:
+                stats["missing_original" if status == "missing" else "unverified_original"] += 1
+            # File and folder dates refer to the first import even if it has moved.
+            t = capture_fields(r["rel_path"], exif.get(str(path), {}) if path is not None else {})
             if r["captured_local"] is None and t["captured_local"] is not None:
                 conn.execute(
                     "UPDATE media_items SET captured_local=?, captured_precision=?, captured_at_source=? WHERE id=?",

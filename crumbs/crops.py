@@ -1,11 +1,10 @@
 """Owner-only, on-demand crops from immutable region and photo identities."""
 from hashlib import sha256
 import math
-from pathlib import Path
 import re
 import subprocess
 
-from . import config
+from . import config, originals
 from .images import MAGICK
 
 
@@ -61,11 +60,9 @@ def crop(conn, media_id, region_id, *, center=False):
            WHERE r.media_id=? AND r.id=?""", (media_id, region_id)).fetchone()
     if row is None or not re.fullmatch("[a-zA-Z0-9_-]{1,128}", row["content_hash"]):
         return None
-    original = Path(row["source_path"])
     preview = config.ANALYSIS_DIR / (row["content_hash"] + ".jpg")
-    paths = [(original, "original")]
-    if not original.is_absolute():
-        paths.append((config.REPO_ROOT / original, "original"))
+    extras = originals.locations(conn, media_id)
+    paths = [(p, "original") for p in originals.candidates(row["source_path"], extras[media_id])]
     paths.append((preview, "analysis"))
     for path, origin in paths:
         coder = {".jpg": "jpeg", ".jpeg": "jpeg", ".heic": "heic", ".png": "png"}.get(path.suffix.lower())

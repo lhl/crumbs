@@ -8,6 +8,12 @@ def photos(conn, args):
     return import_photos(conn, root, args.scope or f"photos from {root.name}")
 
 
+def relink(conn, args):
+    from ..originals import relink as scan
+
+    return scan(conn, args.path)
+
+
 def sam(conn, args):
     from .. import regions
 

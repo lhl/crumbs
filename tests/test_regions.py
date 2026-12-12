@@ -128,8 +128,16 @@ class RegionTests(TestCase):
             self.assertFalse(im.getexif())
             self.assertLess(im.getpixel((290, 220))[1], 10)
             self.assertGreater(im.getpixel((1, 1))[1], 240)
+        from crumbs.originals import relink
+
+        new_dir = self.root / "renamed"
+        new_dir.mkdir()
+        moved = original.rename(new_dir / "moved.jpeg")
         original.write_bytes(preview.read_bytes())
         self.assertEqual(crops.crop(self.c, 1, 1)[1], "analysis")
+        self.assertEqual(relink(self.c, new_dir)["linked"], 1)
+        self.assertEqual(crops.crop(self.c, 1, 1)[1], "original")
+        moved.write_bytes(b"replaced")
         preview.unlink()
         self.assertIsNone(crops.crop(self.c, 1, 1))
 

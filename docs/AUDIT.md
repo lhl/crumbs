@@ -93,7 +93,7 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `d9ede51`, `2dff701`, `336efd0`, `5ed413c`, `256fff5`, `d3a9a29` | Explain competing check-ins, inspect each photo overlap and keep owner choices through sync and regrouping. Parts of FEAT-REC-01/03. |
 | `820313a`, `04af048` | Restrict read-only Ask fields and stop distances to the selected privacy tier. |
 | `7bc58f0`, `14f383e`, `531958c`, `60eb9cf`, `9e49b33`, `98fc517` | Local multilingual retrieval over dish names and captions with precomputed recurring queries. Separate evaluation of fixed visual searches. Parts of FEAT-MDL-05. |
-| `269cb1b`, `1145f8c` | Browse repeated visible dish names by local date with links to the supporting photos. Part of FEAT-AGT-04. |
+| `269cb1b`, `1145f8c`, `8ac88eb`, `c327f39` | Browse repeated visible dish names by local date. Ask about a trip or period and open the supporting photos. Part of FEAT-AGT-04. |
 
 ### Current priorities
 
@@ -122,9 +122,10 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 
 #### 4. Review and expand inputs
 
-- [ ] Check representative Flighty, lodging and Timeline exports and keep a separate copy of the analysis images.
+- [x] Keep a separate copy of the analysis images.
+- [ ] Check representative Flighty, lodging and Timeline exports.
 - Status supports [file previews](pipeline.md#preview-a-structured-file), [batch inspection](pipeline.md#inspect-import-batches) and [local reconstruction](pipeline.md#rebuild-from-status). Both Status and the CLI [preview dependencies](pipeline.md#remove-an-import) before withdrawing a batch and can [back up the database](pipeline.md#back-up-the-archive).
-- The latest temporary database snapshot matched all 75 table counts. A separate recovery test also verified the copy after restoring it to a new directory. The analysis images were backed up on a synthetic fixture only.
+- A snapshot on a second local drive matched the contents of all 76 database tables. A [recovery test](pipeline.md#restore-to-a-new-directory) verified all 53,652 analysis images and 962 stop associations. The snapshot is private and unencrypted. It includes 53,557 older copies with metadata. Original photos and source exports need separate protection.
 - The [fixture](development.md#build-a-synthetic-archive) covers the main import sequence. [Booking email](msgvault.md) was exercised separately with generated mail. No personal mail is configured.
 - The main archive now includes 40 [TripIt records](itineraries.md) on 19 dates. These predate the current photo trips. [Airport comparisons](itineraries.md#check-ins-near-flight-times) yielded 58 nearby check-in matches across 22 planned departures and ten arrivals. Four of five [scheduled stays](itineraries.md#check-ins-near-a-planned-stay) had nearby lodging check-ins, with no exact normalized name match. Proximity cannot verify boarding or a particular stay.
 - The general iCalendar checks used an isolated store. Flighty, lodging-provider and Google Timeline coverage still need selected exports.

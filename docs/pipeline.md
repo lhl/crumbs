@@ -144,13 +144,16 @@ The command uses SQLite [VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#va
 
 Use `crumbs restore-backup SNAPSHOT_DIRECTORY NEW_DIRECTORY`. Crumbs checks the working copy against the manifest on the destination volume, including any analysis images, before creating the new directory. It refuses an existing destination, even an empty folder. It leaves the active store and the snapshot alone.
 
-For example, set `SNAPSHOT` to your private snapshot directory and choose an unused location under `data/`. Keep the same model profile for the status check and any subsequent work.
+For a recovery test, set `SNAPSHOT` to your private snapshot directory. Choose an unused working directory on a volume with space for another copy of the database and any included images. Keep the same model profile for the checks and any subsequent work.
 
 ```sh
 crumbs restore-backup "$SNAPSHOT" data/recovered
 env -u CRUMBS_DB CRUMBS_DATA_DIR=data/recovered crumbs status
+env -u CRUMBS_DB CRUMBS_DATA_DIR=data/recovered crumbs storage
 env -u CRUMBS_DB CRUMBS_DATA_DIR=data/recovered crumbs serve
 ```
+
+Compare the restored counts to the archive at backup time. For a snapshot with images, `analysis_referenced` should match the snapshot's `photos` and `analysis_unavailable` should be zero. Check a few photos and known records in History before relying on the recovered copy.
 
 Use `crumbs-shisa` in place of `crumbs` for a Shisa archive. The explicit data directory selects the restored copy. An existing `CRUMBS_DB` would override the database selection. Opening the working copy may migrate its schema. To use both copies at once, choose a different API port.
 

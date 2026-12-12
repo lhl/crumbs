@@ -117,7 +117,6 @@ def main(argv=None) -> int:
     p_ask.add_argument("--lat", type=float, default=None)
     p_ask.add_argument("--lon", type=float, default=None)
     p_ask.add_argument("--agent", action="store_true", help="let the configured general model plan lookups")
-    sub.add_parser("demo", help="build the local demo manifest + sufficiency verdict (DEM-01)")
     sub.add_parser("correlate", help="cross-correlate photo visits with location stays")
 
     args = ap.parse_args(argv)
@@ -522,12 +521,6 @@ def main(argv=None) -> int:
                           f"{step.get('error') or step.get('found')}")
             print("[agent:", {k: a.get(k) for k in ("used", "latency_s", "grounding", "error") if a.get(k) is not None}, "]")
         print("[evidence:", result["evidence"], "| status:", result["status"] + "]")
-    elif args.cmd == "demo":
-        from .demo import build_demo_manifest
-
-        out = build_demo_manifest(conn)
-        print("verdict:", out["verdict"])
-        print("manifest written to data/demo/manifest.json (local only)")
     elif args.cmd == "correlate":
         from .locations import correlate
 

@@ -1,6 +1,8 @@
 # Crumbs — Demo Script (working draft)
 
-Three minutes, Must-scope only, every beat backed by a working feature. Concrete record IDs live in the local demo manifest (`crumbs demo` → `data/demo/manifest.json`, ignored — it names the owner's real visits). This file stays generic so it can live in the public repo.
+This historical draft covers three minutes of working features from the hackathon. Keep the record IDs in a private rehearsal manifest.
+
+From a checkout, run `python -m demo.manifest` using the project environment. It replaces the old `crumbs demo` command. It opens the existing database read-only and writes `demo/manifest.json` inside `CRUMBS_DATA_DIR` (by default `data/crumbs/demo/manifest.json`). The command prints an aggregate verdict. Keep the manifest private even when rehearsing on a [synthetic archive](../docs/development.md#build-a-synthetic-archive). Rehearsal does not clear material for publication.
 
 ## Beats
 
@@ -115,8 +117,8 @@ Three rules the measurements produced:
 
 Known limits, stated for the presentation: non-food categories have no independent ground truth yet (the efficient fix is adjudicating only photos where systems disagree); Glimmer's evidence-type list is its weak output (recall 0.138 against owner evidence labels), which is why SAM masks and DE evidence questions carry that axis; and the DE-2.1 numbers come from a general-purpose decision model used as a comparator — a Glimmer-DE trained on Crumbs labels is the planned replacement, not a shipped feature.
 
-## Sufficiency verdict (from `crumbs demo`, current store)
+## Sufficiency verdict for the original sample
 
-- The **sample previously carried an end-to-end pipeline demo**. Rebuild `crumbs demo` after full-corpus extraction and reconciliation and inspect the resulting local manifest; do not carry forward sample record IDs or claim a text-backed strong candidate until the current store supports it.
+- The **sample previously carried an end-to-end pipeline demo**. Rerun `python -m demo.manifest` after extraction and reconciliation. Inspect the resulting local manifest and verify any claim about a strong candidate with sign text in the current store.
 - **Not public-video ready**: accuracy numbers exist only for the food slice (the other categories' labels mostly confirm the model default), trips over-merge at sample sparsity (feature visits, not trip narratives), and any public footage needs the owner's consented subset or the synthetic set.
 - A fresher iPhone/iCloud sync is **not required** for the demo; it would mainly buy a cleaner multi-day trip storyline.

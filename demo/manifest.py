@@ -1,16 +1,12 @@
-"""Demo manifest builder (DEM-01 draft): selects the concrete records that
-carry each demo beat from the current store and writes them to a LOCAL
-manifest (data/demo/manifest.json, ignored — it names the owner's real
-visits). The committed demo script (demo/DEMO.md) refers to beats
-generically; this manifest is what the presenter actually clicks through.
-
-Also emits a sufficiency report: can this corpus carry the demo, or does
-it need a fresher sync first?
-"""
-
+"""Build a private rehearsal manifest from an existing archive."""
+import argparse
+from contextlib import closing
 import json
+from pathlib import Path
+import sqlite3
+from tempfile import NamedTemporaryFile
 
-from . import config
+from crumbs import config, db
 
 
 def build_demo_manifest(conn) -> dict:
@@ -52,13 +48,12 @@ def build_demo_manifest(conn) -> dict:
     gaps = []
     unlabeled = beats["unlabeled_for_scoring"]
     if unlabeled:
-        gaps.append(f"{unlabeled} photos still have no user category label; accuracy numbers cover the labeled subset only.")
+        noun = "photo still has" if unlabeled == 1 else "photos still have"
+        gaps.append(f"{unlabeled} {noun} no user category label. Accuracy covers the labeled subset only.")
     if not beats["signage_strong"]:
-        gaps.append("No text-backed candidate-strong visit resolution yet; inspect extraction coverage, cached places, and reconciliation before choosing that demo beat.")
-    gaps.append(
-        f"Trips may over-merge ({beats['globe_hero']['trips']} trips over {beats['globe_hero']['visits']} visits): "
-        "demo should feature specific visits, not whole-trip narratives.")
-    gaps.append("Public video may only show a consented subset (owner decision) or the synthetic set; this manifest names real visits and stays local.")
+        gaps.append("No strong candidate backed by sign text. Check extractions, cached places and reconciliation.")
+    gaps.append("Check inferred trip boundaries before presenting individual visits.")
+    gaps.append("Keep this file private. Only use synthetic or consented, reviewed material in public footage.")
     verdict = {
         "sample_photos": beats["globe_hero"]["gps_photos"],
         "japan_visits": japan_visits,
@@ -66,8 +61,45 @@ def build_demo_manifest(conn) -> dict:
         "public_video_ready": False,
         "gaps": gaps,
     }
-    out = {"beats": beats, "verdict": verdict}
-    dest = config.DATA_DIR.parent / "demo"
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "manifest.json").write_text(json.dumps(out, indent=2, ensure_ascii=False))
-    return out
+    return {"beats": beats, "verdict": verdict}
+
+
+def save_manifest(out: dict) -> None:
+    directory = config.DATA_DIR / "demo"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_mode & 0o077:
+        raise ValueError("Use an owner-only demo directory inside the selected archive.")
+    with NamedTemporaryFile("w", dir=directory, encoding="utf-8", delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            json.dump(out, handle, indent=2, ensure_ascii=False)
+            handle.close()
+            temp.replace(directory / "manifest.json")
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    try:
+        uri = config.DB_PATH.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            db.select_models(conn)
+            conn.execute("BEGIN")
+            out = build_demo_manifest(conn)
+    except sqlite3.Error:
+        parser.error("Cannot read the archive. Check the selected store and run crumbs init-db first.")
+    except ValueError:
+        parser.error("Check the active model profile and its required environment settings.")
+    try:
+        save_manifest(out)
+    except (OSError, ValueError):
+        parser.error("Cannot save the private manifest. Check the store and demo directory permissions.")
+    print(json.dumps(out["verdict"], indent=2))
+    print("Private manifest saved under CRUMBS_DATA_DIR/demo/manifest.json")
+
+
+if __name__ == "__main__":
+    main()

@@ -28,7 +28,7 @@ trap 'python -c "import os, shutil; shutil.rmtree(os.environ[\"CRUMBS_DATA_DIR\"
 python scripts/worklog.py check
 python scripts/check_staged_safety.py --all
 git diff --check
-ruff check crumbs scripts tests
+ruff check crumbs scripts tests demo/manifest.py
 pyright
 python -m pytest -q
 npm --prefix web test

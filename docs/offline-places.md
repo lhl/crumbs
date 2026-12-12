@@ -34,6 +34,28 @@ Regional files may cover only part of a grid cell. By default the importer leave
 
 Each declared cell records all distinct input batches in the import command, including files with no matching places. Supply the complete file set when reapplying a manifest. Replaying only one file with the manifest would attribute the full coverage claim to that file.
 
+## Prepare a local Overture extract
+
+When an Overture Places release is too large to keep, Crumbs can select points from one or more local files before importing. Run photo grouping first. Choose a separate, initially empty directory for each release.
+
+```sh
+crumbs slice-places data/places/selected data/places/download/part-*.parquet
+crumbs import-places data/places/selected/part-*.parquet
+crumbs run --no-inference
+```
+
+The first command reads the exact WKB point in each row. A rounded bounding box can put a point on the wrong side of a grid line. The selection includes cells intersecting a 510 m search box around each located photo and stop. Check-ins and suggested venues have no effect. The output retains the IDs, geometry, names, category, taxonomy and provider credits used by the importer. Keep the release and attribution information with the files.
+
+To work one file at a time, repeat `slice-places` with the same destination and another local file. Output names include the input SHA-256 hash. The command checks for a changed cell selection and refuses to replace different output. It writes only to the private output folder and leaves the place registry unchanged.
+
+`crumbs-cells.csv` records the requested area, including empty cells. It can reveal personal travel history. It does **not** establish that the input files covered every cell. Only after checking that the whole release or another complete source for those cells was processed, run the following to mark them covered.
+
+```sh
+crumbs import-places data/places/selected/part-*.parquet \
+  --covered-cells data/places/selected/crumbs-cells.csv
+crumbs places-fetch --dry-run
+```
+
 ## Measure directory coverage at photo stops
 
 Run `crumbs evaluate-directory` after an offline rebuild. It compares the [check-in references](foursquare.md#compare-place-guesses) with local listings within 150 m of each photo stop. The check-in supplies the comparison name and coordinates only after the lookup. The report contains counts and leaves place rankings unchanged.

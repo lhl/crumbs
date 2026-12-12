@@ -11,6 +11,8 @@ class SafetyTests(TestCase):
         for path in ("legacy.creds", "nested/private.ICS", "calendar.ical", "archive.db", "x.sqlite3-shm",
                      "x.sqlite-wal", "x.db-journal", "data/.env.example", "非公開.ics", "raw.DNG",
                      "message.eml", "mail.MBOX", "nested/crumbs-snapshot.json",
+                     "region.osm", "area.osm.pbf", "region.PARQUET", "any/crumbs-cells.csv",
+                     "local/.crumbs-slice-123/tmp.file",
                      "other/crumbs-20250101T012345Z-test/analysis/test.jpg",
                      ".crumbs-restore-test/analysis/test.jpg", "recovered/analysis/" + "a"*64 + ".jpg"):
             self.assertTrue(guard.path_violation(path))
@@ -20,7 +22,7 @@ class SafetyTests(TestCase):
     def test_renamed_inputs_and_unquoted_assignments(self):
         for raw in (b"Date,Airline,Flight,From,To," + b"Gate Departure (Scheduled)\n",
                     '\ufeff"From","To","Flight Flighty ID"'.encode(),
-                    b"SQLite format 3\0", b"BEGIN:" + b"VCALENDAR\r\n", b"SHISA_API_KEY=" + b"x" * 20,
+                    b"SQLite format 3\0", b"PAR1\x00PAR1", b"BEGIN:" + b"VCALENDAR\r\n", b"SHISA_API_KEY=" + b"x" * 20,
                     b"export FOURSQUARE_ACCESS_TOKEN=" + b"y" * 20):
             with patch.object(guard, "index_blob", return_value=raw):
                 errors = guard.check(["other.txt"], True)

@@ -70,10 +70,31 @@ def osm_rows(path):
                alternate_names(tags), sector, {"dataset": "OpenStreetMap contributors", "license": "ODbL-1.0"})
 
 
+def point_coordinates(point: bytes) -> tuple[float, float]:
+    """OGC WKB Point, EPSG:4326 longitude then latitude. Ignore rounded boxes."""
+    if not point or len(point) != 21 or point[0] not in (0, 1):
+        raise ValueError("expected a 2D WKB point")
+    feature, lon, lat = struct.unpack_from("<Idd" if point[0] else ">Idd", point, 1)
+    if feature != 1:
+        raise ValueError("expected WKB geometry type Point")
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("invalid WKB coordinates")
+    return lat, lon
+
+
+def local_parquet(path):
+    """DuckDB expands wildcard paths even when passed as a bound parameter."""
+    path = Path(path).expanduser().resolve(strict=True)
+    if not path.is_file() or path.suffix != ".parquet" or any(c in str(path) for c in "*?["):
+        raise ValueError("expected a local .parquet file without wildcards")
+    return path
+
+
 def overture_rows(path):
     """Stream point features from a local Places GeoParquet shard."""
     import duckdb
 
+    path = local_parquet(path)
     with duckdb.connect(config={"threads": 2, "memory_limit": "768MB",
                                 "enable_geoparquet_conversion": False, "autoinstall_known_extensions": False}) as db:
         try:
@@ -86,20 +107,14 @@ def overture_rows(path):
                             WHEN taxonomy."primary" IN ? THEN 'attraction'
                             WHEN taxonomy."primary" IN ? THEN 'shop' END AS crumbs_sector,
                        to_json(sources)
-                FROM read_parquet(?)
+                FROM read_parquet(?, hive_partitioning=false)
                 WHERE names."primary" IS NOT NULL AND id IS NOT NULL AND crumbs_sector IS NOT NULL
             """, [OVERTURE_TRANSPORT, OVERTURE_ATTRACTIONS, OVERTURE_SHOPS, str(path)])
         except duckdb.Error as e:
             raise ValueError("Expected Overture Places Parquet with basic_category and taxonomy") from e
         while rows := result.fetchmany(2048):
             for uid, name, kind, category, point, names, sector, sources in rows:
-                # OGC WKB Point, EPSG:4326 longitude then latitude. Bounding
-                # boxes are rounded outwards and cannot substitute for geometry.
-                if not point or len(point) != 21 or point[0] not in (0, 1):
-                    raise ValueError("expected a 2D WKB point")
-                feature, lon, lat = struct.unpack_from("<Idd" if point[0] else ">Idd", point, 1)
-                if feature != 1:
-                    raise ValueError("expected WKB geometry type Point")
+                lat, lon = point_coordinates(point)
                 alts = sorted({n for n in names or [] if n and n != name})
                 yield (f"overture:{uid}", name, kind or category, None, lat, lon, alts, sector,
                        {"category": category, "sources": json.loads(sources or "[]")})

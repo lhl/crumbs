@@ -50,7 +50,9 @@ LEGACY_ALGOS = ("places-v1(overpass)",)
 # -- grid cells ---------------------------------------------------------------
 
 def cell_of(lat: float, lon: float) -> tuple[int, int]:
-    return grid_cell(lat, lon, CELL_DEG)
+    """Canonical cell for a point, including both ends of the date line."""
+    i, j = grid_cell(lat, lon, CELL_DEG)
+    return min(i, 8999), (j + 18000) % 36000 - 18000
 
 
 def cell_key(cell: tuple[int, int]) -> str:
@@ -66,7 +68,9 @@ def cell_bbox(cell: tuple[int, int]) -> tuple[float, float, float, float]:
 def cells_around(lat: float, lon: float, radius_m: float) -> set[tuple[int, int]]:
     """Every cell that intersects the bounding box of a circle."""
     dlat, dlon = angular_radius(lat, radius_m)
-    (i0, j0), (i1, j1) = cell_of(lat - dlat, lon - dlon), cell_of(lat + dlat, lon + dlon)
+    # Keep the raw interval until enumeration, even when it crosses the seam.
+    i0, j0 = grid_cell(lat - dlat, lon - dlon, CELL_DEG)
+    i1, j1 = grid_cell(lat + dlat, lon + dlon, CELL_DEG)
     return {(i, (j + 18000) % 36000 - 18000) for i in range(max(-9000, i0), min(8999, i1) + 1)
             for j in range(j0, j1 + 1)}
 

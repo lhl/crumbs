@@ -48,6 +48,10 @@ FORBIDDEN_SUFFIXES = (
     ".kmz",
     ".ics",
     ".ical",
+    # Offline extracts and selected regions can identify visited areas.
+    ".parquet",
+    ".osm",
+    ".pbf",
     # raw camera files and email exports
     ".dng",
     ".eml",
@@ -137,6 +141,8 @@ def index_blob(path: str) -> bytes:
 def path_violation(path: str) -> str | None:
     lower = path.lower()
     name = Path(lower).name
+    if name == "crumbs-cells.csv" or re.search(r"(?:^|/)\.crumbs-slice-[^/]+/", lower):
+        return "private place selection"
     if name == "crumbs-snapshot.json" or re.search(r"(?:^|/)(?:crumbs-\d{8}t\d{6}z-|\.crumbs-restore-)[^/]+/", lower):
         return "private archive snapshot"
     if re.search(r"(?:^|/)analysis/[0-9a-f]{64}\.jpg$", lower):
@@ -156,6 +162,8 @@ def binary_violation(blob: bytes) -> str | None:
     """Catch raw metadata even when an input has been renamed."""
     if blob.startswith(b"SQLite format 3\x00"):
         return "SQLite database"
+    if blob.startswith(b"PAR1") and blob.endswith(b"PAR1"):
+        return "Parquet extract"
     if ((blob.startswith(b"\xff\xd8") and any(tag in blob for tag in (b"Exif\0\0", b"http://ns.adobe.com/xap/")))
             or (blob.startswith(b"\x89PNG\r\n\x1a\n") and b"eXIf" in blob)
             or (blob[:4] == b"RIFF" and blob[8:12] == b"WEBP" and b"EXIF" in blob)):

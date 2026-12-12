@@ -27,6 +27,23 @@ def register(add):
     creds.add_argument("path", type=Path)
     compare = add("compare-foursquare", compare_foursquare, "compare a Swarm download with local check-ins by ID")
     compare.add_argument("path", type=Path, help="personal ZIP, extracted folder or checkins1.json")
+    region = add("slice-places", slice_places, "filter local Overture Places files around photos and stops")
+    region.add_argument("directory", type=Path, help="private output directory for one release")
+    region.add_argument("paths", type=Path, nargs="+", help="local Places .parquet files")
+
+
+def slice_places(conn, args):
+    from .. import place_slice
+
+    try:
+        import duckdb
+    except ImportError:
+        raise ValueError("Install offline place readers with pip install -e '.[places]'") from None
+    try:
+        stats = place_slice.slice_places(conn, args.directory, args.paths)
+    except duckdb.Error:
+        raise ValueError("Could not slice Overture Places files. Check format and free space.") from None
+    print(json.dumps(stats, indent=2))
 
 
 def inventory(conn, args):

@@ -36,6 +36,11 @@ id_ed25519*
 *.kmz
 *.ics
 *.ical
+*.parquet
+*.osm
+*.pbf
+crumbs-cells.csv
+.crumbs-slice-*/
 *.[Dd][Nn][Gg]
 *.[Ee][Mm][Ll]
 *.[Mm][Bb][Oo][Xx]

@@ -115,7 +115,35 @@ def extract_one(image_path, *, target=None) -> dict:
         return {"parsed": parsed, "content": content, "timings": resp.get("timings", {})}
 
 
-def extract_all(conn, workers: int = 4, *, pending=None, run=None) -> dict:
+def verify(conn, *, reread=False) -> dict:
+    """Check the active readings, including older photos outside today's routing."""
+    checked = 0
+    invalid = []
+    for row in conn.execute("""
+        SELECT m.id, m.content_hash, e.id AS reading, e.model, e.data_json
+        FROM current_extraction e JOIN media_items m ON m.id=e.media_id ORDER BY m.id
+    """):
+        checked += 1
+        try:
+            validate_extraction(json.loads(row["data_json"]))
+        except (ValueError, TypeError, RecursionError):
+            invalid.append(row)
+    report: dict = {"checked": checked, "invalid_before": len(invalid), "remaining": len(invalid)}
+    if reread and invalid:
+        model = model_endpoints.endpoint("vision").storage_model
+        if any(row["model"] != model for row in invalid):
+            raise ValueError("Active readings differ from the writer. Check CRUMBS_PRODUCTION_MODEL before rereading.")
+        try:
+            stats = model_batch.record(conn, "reread-extractions", model, extract_all, workers=1, pending=invalid,
+                                       expected={r["id"]: r for r in invalid})
+        except model_batch.Incomplete as exc:
+            stats = exc.stats
+        report["reread"] = stats
+        report["remaining"] -= stats["extracted"]
+    return report
+
+
+def extract_all(conn, workers: int = 4, *, pending=None, run=None, expected=None) -> dict:
     if workers < 1:
         raise ValueError("workers must be at least 1")
     servers = model_endpoints.batch_targets("vision")
@@ -125,6 +153,15 @@ def extract_all(conn, workers: int = 4, *, pending=None, run=None) -> dict:
 
     def save(media_id, result):
         with conn:
+            if expected is not None:
+                # A later, valid reading must win even if it arrived during inference.
+                before = expected[media_id]
+                conn.execute("BEGIN IMMEDIATE")
+                if not conn.execute("""
+                    SELECT 1 FROM current_extraction e JOIN media_items m ON m.id=e.media_id
+                    WHERE m.id=? AND m.content_hash=? AND e.id=? AND e.data_json=?
+                """, (media_id, before["content_hash"], before["reading"], before["data_json"])).fetchone():
+                    raise ValueError("The photo or reading changed. Run verify-extractions again.")
             conn.execute(
                 "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text) "
                 "VALUES (?, ?, ?, ?, ?)",

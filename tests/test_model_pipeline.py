@@ -116,6 +116,61 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual([r["max_tokens"] for r in requests], [1100, 4096])
         self.assertEqual(requests[1]["temperature"], 0.2)
 
+    def test_verify_repairs_only_invalid_active_extractions_and_keeps_originals(self):
+        c = self.conn
+        old = {**EVIDENCE, "place_name_candidates": [{"name": "Example", "basis": "unrecognized"}]}
+        # The first photo no longer routes to extraction. A newer valid read,
+        # a comparison and another model's read must all stay out of the batch.
+        c.execute("UPDATE classifications SET labels_json='{}' WHERE media_id=1")
+        for mid, model, role, data in (
+            (1, classify.MODEL, "production", old), (2, classify.MODEL, "production", {}),
+            (2, classify.MODEL, "production", EVIDENCE), (3, classify.MODEL, "comparator", old),
+            (4, "different", "production", old),
+        ):
+            c.execute("INSERT INTO extractions(media_id,model,checkpoint,role,data_json) VALUES(?,?,'old',?,?)",
+                      (mid, model, role, json.dumps(data)))
+        c.commit()
+        before = c.execute("SELECT * FROM extractions ORDER BY id").fetchall()
+        with patch.object(extract, "extract_one", return_value={"parsed": EVIDENCE, "content": "test"}) as reader:
+            self.assertEqual(extract.verify(c), {"checked": 2, "invalid_before": 1, "remaining": 1})
+            reader.assert_not_called()
+            with patch.dict(os.environ, {"CRUMBS_VISION_BASE_URL": "http://127.0.0.1", "CRUMBS_VISION_MODEL": "different"}), \
+                    self.assertRaisesRegex(ValueError, "differ from the writer"):
+                extract.verify(c, reread=True)
+            reader.assert_not_called()
+            result = extract.verify(c, reread=True)
+            self.assertEqual(result["remaining"], 0)
+            self.assertEqual(result["reread"]["extracted"], 1)
+            self.assertEqual(extract.verify(c, reread=True), {"checked": 2, "invalid_before": 0, "remaining": 0})
+            self.assertEqual(reader.call_count, 1)
+            self.assertEqual(reader.call_args.args[0].name, "hash1.jpg")
+        after = c.execute("SELECT * FROM extractions ORDER BY id").fetchall()
+        self.assertEqual(after[:-1], before)
+        self.assertEqual(json.loads(after[-1]["data_json"]), EVIDENCE)
+
+    def test_invalid_read_recheck_outage_and_newer_result(self):
+        c = self.conn
+        c.execute("INSERT INTO extractions(media_id,model,checkpoint,data_json) VALUES(1,?,'old','invalid JSON')",
+                  (classify.MODEL,))
+        c.commit()
+        with patch.object(extract, "extract_one", side_effect=TimeoutError("omit")):
+            result = extract.verify(c, reread=True)
+            self.assertEqual(result["remaining"], 1)
+            self.assertEqual(result["reread"]["failed"], 1)
+            self.assertNotIn("omit", json.dumps(result))
+        self.assertEqual(c.execute("SELECT count(*) FROM extractions").fetchone()[0], 1)
+
+        def newer(*args, **kwargs):
+            with contextlib.closing(db.connect(self.path)) as other, other:
+                other.execute("INSERT INTO extractions(media_id,model,checkpoint,data_json) VALUES(1,?,'new',?)",
+                              (classify.MODEL, json.dumps(EVIDENCE)))
+            return {"parsed": EVIDENCE, "content": "late"}
+
+        with patch.object(extract, "extract_one", side_effect=newer), self.assertRaisesRegex(ValueError, "changed"):
+            extract.verify(c, reread=True)
+        self.assertEqual(c.execute("SELECT checkpoint FROM current_extraction").fetchone()[0], "new")
+        self.assertEqual(c.execute("SELECT count(*) FROM extractions").fetchone()[0], 2)
+
     def test_repeated_invalid_output_remains_a_failure(self):
         raw = json.dumps({"choices": [{"message": {"content": '{"visible_text": "unfinished'},
                                       "finish_reason": "length"}]}).encode()

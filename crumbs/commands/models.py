@@ -19,6 +19,8 @@ def register(add):
                          help="send only photos with a yes or no answer to this cue instead of category labels")
     ext = add("extract", extract, "read eligible photos missing this checkpoint. Check standalone_pending in crumbs status first")
     ext.add_argument("--workers", type=int, default=4)
+    verify = add("verify-extractions", verify_extractions, "check active photo readings against the current schema offline")
+    verify.add_argument("--reread", action="store_true", help="send only invalid readings' photos to the vision model")
     desc = add("describe", describe, "caption selected photos and infer subject cues using the vision endpoint")
     desc.add_argument("photos", metavar="ID", nargs="+", help="one or more photo IDs or 'all' for the entire store")
     desc.add_argument("--workers", type=int, default=2)
@@ -71,6 +73,14 @@ def extract(conn, args):
     from ..extract import extract_all
 
     return _batch(conn, args, "vision", extract_all)
+
+
+def verify_extractions(conn, args):
+    from ..extract import verify
+
+    report = verify(conn, reread=args.reread)
+    print(json.dumps(report, indent=2))
+    return int(report["remaining"] > 0)
 
 
 def describe(conn, args):

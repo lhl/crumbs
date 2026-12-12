@@ -17,6 +17,7 @@ const stages = {
 const batchNames = {
   classify: 'Photo classification', 'classify-labeled': 'Labeled photo comparison',
   extract: 'Photo reading', describe: 'Photo descriptions', 'read-documents': 'Document reading',
+  'reread-extractions': 'Rechecking photo readings',
 };
 
 function runNotice({ stage, status, progress }) {
@@ -27,7 +28,7 @@ function runNotice({ stage, status, progress }) {
     ` · ${amount(saved)} of ${amount(total)} saved · ${amount(failed)} failed`,
     element('br', ''), `Last update ${updated_at} UTC. `);
   if (status === 'running') line.append('Refresh to check progress.');
-  else line.append('Check ', element('code', 'crumbs runs'), ' before retrying.');
+  else line.append('Check crumbs runs before retrying.');
   return line;
 }
 

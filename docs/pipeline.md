@@ -209,6 +209,14 @@ In the owner app, open **Status** and review the list under **Processing**. **Re
 
 `POST /v1/rebuild` takes `{"scope":"derived"}` and waits for the result. `GET /v1/rebuild` reports the active stage and completed stages for this server process. Both are owner-only. A rebuild and a web sync cannot run at the same time in one server. A competing request returns 409. Avoid changing the store from the terminal during a rebuild. If a stage fails, check `crumbs runs` and retry when other writes finish. Earlier completed stages can be reused.
 
+## Check stored photo readings
+
+`crumbs verify-extractions` checks active readings against the current extraction schema, offline. This can catch older results saved before validation was added, including photos which no longer qualify for a new read. It skips historical versions and comparison models. The report counts checked photos and invalid records. Exit code 1 means issues remain. Passing this check says nothing about transcription accuracy.
+
+After checking the count and [vision endpoint](model-endpoints.md), `crumbs verify-extractions --reread` sends just the photos with invalid active readings to that model, one at a time. A hosted endpoint receives image pixels. The writer must match the selected vision model. Each successful response appends a validated reading and preserves the old record. Failures leave the earlier reading active. If a different process changes the reading, the replacement stops. Check again before retrying.
+
+After any replacements, run `crumbs run --no-inference` to refresh place suggestions. If using the [optional text index](model-endpoints.md#index-dish-readings-and-captions), run `crumbs index-text` too.
+
 ## Verify the photo archive
 
 Run `crumbs verify-photos` for an offline, read-only inventory. It decodes every analysis JPEG and cached preview for the archive, checks their size limits and hashes reachable originals against the SHA-256 recorded at import. It prints counts only. Reading all the available originals can take time.

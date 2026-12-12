@@ -261,14 +261,17 @@ Run `crumbs verify-photos` for an offline, read-only inventory. It decodes every
 
 ### Reconnect moved originals
 
-When an archive moves, give Crumbs the directory containing the original files. Filenames can change.
+When an archive moves, give Crumbs one directory to scan. To check specific files in mixed folders, pass those paths together instead. Filenames can change.
 
 ```sh
 crumbs relink-photos ~/Pictures/moved-library
+crumbs relink-photos ~/Pictures/renamed.heic ~/Downloads/copy.jpg
 crumbs verify-photos
 ```
 
-The scan hashes supported files and remembers additional paths for exact matches. It skips individual symlinks and leaves unrelated photos out of the store. `matched` counts recognized files and `linked` counts newly remembered paths. Replaying a directory adds no duplicate links. A regular photo import can also remember paths to duplicate files, and will import new photos.
+Crumbs hashes supported files and remembers additional paths for exact matches. A directory scan skips individual symlinks. An explicit selection checks only the listed files, collapses repeated paths and rejects mixed directories, missing files, unsupported types and symlinks. Unrelated photos stay out of the store.
+
+`matched` counts recognized files, `matched_photos` counts distinct photos they match and `linked` counts newly remembered paths. Two files can match the same photo. A replay adds no duplicate links. You can [withdraw a relocation batch](#remove-an-import) without deleting the files. A regular photo import can also remember paths to duplicate files, and will import new photos.
 
 The first import path and capture facts stay intact. Verification, [region crops](regions.md) and `crumbs backfill-time` can use matching copies at their new locations. Backfill checks the digest before reading EXIF and uses the original relative path for filename or folder dates. To update grouping after a successful time backfill, run `crumbs run --no-inference`.
 

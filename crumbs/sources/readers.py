@@ -12,7 +12,7 @@ def photos(conn, args):
 def relink(conn, args):
     from ..originals import relink as scan
 
-    return scan(conn, args.path)
+    return scan(conn, *args.paths)
 
 
 def videos(conn, args):

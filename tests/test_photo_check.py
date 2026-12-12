@@ -64,6 +64,43 @@ class PhotoCheckTests(TestCase):
         self.image.resize((1025, 1)).save(self.path)
         self.assertEqual(photo_check.verify(self.c)["analysis"], {"oversized": 1})
 
+    def test_relink_selected_files_counts_distinct_photos_and_ignores_neighbors(self):
+        other = self.root / "other"
+        other.mkdir()
+        first = self.original.rename(self.root / "omit-first.jpg")
+        second = other / "omit-second.JPEG"
+        second.write_bytes(first.read_bytes())
+        (other / "also-matches.jpg").write_bytes(first.read_bytes())
+        unrelated = other / "unrelated.jpg"
+        unrelated.write_bytes(b"other image")
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cli.main(["relink-photos", str(first), str(second), str(first), str(unrelated)]), 0)
+        self.assertEqual(json.loads(out.getvalue()), {"scanned": 3, "matched": 2, "matched_photos": 1,
+                                                      "linked": 2, "skipped_symlinks": 0})
+        self.assertEqual(set(originals.locations(self.c)[1]), {first, second})
+        self.assertEqual(originals.relink(self.c, second)["linked"], 0)
+        self.assertEqual(self.c.execute("SELECT count(*) FROM source_imports").fetchone()[0], 2)
+        self.assertEqual([tuple(r) for r in self.c.execute("SELECT source_path,import_id FROM media_items")],
+                         [(self.original.name, 1)])
+        first.unlink()
+        self.assertEqual(photo_check.verify(self.c)["originals"], {"matched": 1})
+
+    def test_relink_rejects_mixed_or_invalid_selections_before_hashing(self):
+        target = self.root / "moved.jpg"
+        target.write_bytes(self.original.read_bytes())
+        link = self.root / "alias.jpg"
+        link.symlink_to(target)
+        unsupported = self.root / "omit.txt"
+        unsupported.write_bytes(target.read_bytes())
+        with patch.object(originals, "content_hash") as digest:
+            for invalid in (self.root, self.root / "missing.jpg", link, unsupported):
+                with self.subTest(invalid=invalid.name), self.assertRaisesRegex(ValueError, "Select one"):
+                    originals.relink(self.c, target, invalid)
+            digest.assert_not_called()
+        self.assertEqual(self.c.execute("SELECT count(*) FROM source_imports").fetchone()[0], 1)
+        self.assertEqual(originals.locations(self.c), {})
+
     def test_relocated_original_replay_and_replaced_primary(self):
         folder = self.root / "moved"
         folder.mkdir()
@@ -74,10 +111,12 @@ class PhotoCheckTests(TestCase):
         out = StringIO()
         with redirect_stdout(out):
             self.assertEqual(cli.main(["relink-photos", str(folder)]), 0)
-        self.assertEqual(json.loads(out.getvalue()), {"scanned": 2, "matched": 1, "linked": 1, "skipped_symlinks": 1})
+        self.assertEqual(json.loads(out.getvalue()), {"scanned": 2, "matched": 1, "matched_photos": 1,
+                                                     "linked": 1, "skipped_symlinks": 1})
         self.assertNotIn("new-name", out.getvalue())
         c = self.c
-        self.assertEqual(originals.relink(c, folder), {"scanned": 2, "matched": 1, "linked": 0, "skipped_symlinks": 1})
+        self.assertEqual(originals.relink(c, folder), {"scanned": 2, "matched": 1, "matched_photos": 1,
+                                                       "linked": 0, "skipped_symlinks": 1})
         self.assertEqual([tuple(r) for r in c.execute("SELECT source_path,import_id FROM media_items")],
                          [(self.original.name, 1)])
         self.assertEqual(c.execute("SELECT count(*) FROM source_imports").fetchone()[0], 2)

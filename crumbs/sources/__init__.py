@@ -22,6 +22,11 @@ def _photos(parser):
     parser.add_argument("--scope", default="")
 
 
+def _relink(parser):
+    parser.add_argument("paths", type=Path, nargs="+", metavar="PATH",
+                        help="one directory to scan or individual photo files")
+
+
 def _checkins(parser):
     _file(parser)
     parser.add_argument("--historical", action="store_true", help="backfill older observations without replacing current ones")
@@ -70,7 +75,7 @@ class Source:
 SOURCES = (
     Source("photos", "Photos", "Original files, deduplicated by content", "media_items", ("photos", "photo-locations"), (
         Reader("import-photos", "import a photo tree", readers.photos, _photos),
-        Reader("relink-photos", "find moved originals by content without adding new photos", readers.relink),
+        Reader("relink-photos", "find moved originals by content without adding new photos", readers.relink, _relink),
     )),
     Source("videos", "Videos", "Local clips with saved keyframes", "videos", ("videos",), (
         Reader("import-videos", "read local MOV or MP4 files and save a few private keyframes", readers.videos),

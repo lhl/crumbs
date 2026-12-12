@@ -81,15 +81,18 @@ def remember(conn, pairs, import_id=None, root=None):
     return linked
 
 
-def relink(conn, root: Path):
-    """Scan a moved library without importing other images or changing any metadata."""
-    root = root.expanduser().absolute()
-    if not root.is_dir():
-        raise ValueError("Expected a directory of photos")
+def relink(conn, root: Path, *more: Path):
+    """Check one directory or specific files without adding photos or changing metadata."""
+    selected = list(dict.fromkeys(p.expanduser().absolute() for p in (root, *more)))
+    directory = len(selected) == 1 and selected[0].is_dir()
+    if not directory and any(p.suffix.lower() not in IMAGE_EXTS or p.is_symlink() or not p.is_file()
+                             for p in selected):
+        raise ValueError("Select one photo directory or individual supported photo files without symlinks")
+    paths = selected[0].rglob("*") if directory else selected
     known = {r[0] for r in conn.execute("SELECT content_hash FROM media_items")}
-    stats = {"scanned": 0, "matched": 0, "linked": 0, "skipped_symlinks": 0}
+    stats = {"scanned": 0, "matched": 0, "matched_photos": 0, "linked": 0, "skipped_symlinks": 0}
     matches = []
-    for path in root.rglob("*"):
+    for path in paths:
         if path.suffix.lower() not in IMAGE_EXTS:
             continue
         if path.is_symlink():
@@ -102,8 +105,9 @@ def relink(conn, root: Path):
         if digest in known:
             matches.append((digest, path))
     stats["matched"] = len(matches)
+    stats["matched_photos"] = len({digest for digest, _ in matches})
     if matches:
         with conn:
             conn.execute("BEGIN IMMEDIATE")
-            stats["linked"] = remember(conn, matches, root=root)
+            stats["linked"] = remember(conn, matches, root=selected[0] if directory else "selected files")
     return stats

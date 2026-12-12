@@ -3,6 +3,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import partial
 import json
 import re
+import sys
 import time
 
 from . import config, model_endpoints, runs
@@ -93,19 +94,19 @@ def process(rows, workers, readers, save, verb, *, run=None):
                         available.discard(i)
                     counts[i]["failed"] += 1
                     failed += 1
-                    print(f"media {mid} failed on server {i + 1}: {reason}", flush=True)
+                    print(f"media {mid} failed on server {i + 1}: {reason}", file=sys.stderr, flush=True)
                 else:
                     save(mid, result)
                     done += 1
                     if done % 20 == 0 or time.monotonic() - last_print >= 20:
-                        print(f"{verb} {done}/{len(rows)}", flush=True)
+                        print(f"{verb} {done}/{len(rows)}", file=sys.stderr, flush=True)
                         last_print = time.monotonic()
                 finished = not pending and (not available or index == len(rows))
                 if run is not None and (finished or time.monotonic() - last_update >= 1):
                     _publish(run, len(rows), done, failed)
                     last_update = time.monotonic()
     if not available:
-        print("Model servers unavailable. Rerun to resume.", flush=True)
+        print("Model servers unavailable. Rerun to resume.", file=sys.stderr, flush=True)
     stats: dict = {verb: done, "failed": failed, "unattempted": len(rows) - done - failed}
     if len(readers) > 1:
         stats["servers"] = [item | {"unavailable": i not in available} for i, item in enumerate(counts)]

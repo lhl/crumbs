@@ -1,4 +1,6 @@
 """Real loopback replicas, fake responses and isolated generated photos."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,6 +18,24 @@ from test_model_pipeline import EVIDENCE, TRIAGE
 
 
 class BatchTests(TestCase):
+    def test_slow_progress_and_failures_keep_stdout_for_results(self):
+        rows = [{"id": n, "content_hash": str(n)} for n in (1, 2)]
+        out, err = StringIO(), StringIO()
+
+        def read(path):
+            if path.stem == "2":
+                raise URLError("omit")
+            return {"ok": True}
+
+        with redirect_stdout(out), redirect_stderr(err), patch.object(model_batch, "time") as clock:
+            clock.monotonic.side_effect = [0, 22, 22]
+            report = model_batch.process(rows, 1, [read], lambda *_: None, "read")
+            print(json.dumps(report))
+        self.assertEqual(json.loads(out.getvalue()), {"read": 1, "failed": 1, "unattempted": 0})
+        self.assertIn("read 1/2", err.getvalue())
+        self.assertIn("servers unavailable", err.getvalue())
+        self.assertNotIn("omit", err.getvalue())
+
     def test_outage_does_not_resubmit_uncertain_results(self):
         rows = [{"id": i, "content_hash": str(i)} for i in range(6)]
         saved, attempted = [], []

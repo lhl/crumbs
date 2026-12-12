@@ -212,7 +212,9 @@ The `overlap_reasons` in `crumbs checkin-stops` and the API count each check-in 
 
 Use `GET /v1/checkins?photos=overlap` for the owner timeline. Each result has an `overlap` with the reason, total possible photo stops and up to ten stops in order of time gap, distance and local stop ID. Each stop shows the camera times, photo count, direction and gap from the check-in, distance, competing venue count and whether the owner rejected that pair. Search and date filters hide observations from the list but keep their effect on ambiguity.
 
-The owner detail `GET /v1/history?visit={id}` includes `evidence.other_checkins` with the observations near that stop outside its current link. Check-in times use the source offset or UTC when the offset is missing. The API presents these overlaps as evidence only. It does not use them to name the stop or change evaluation results.
+The owner detail `GET /v1/history?visit={id}` includes `evidence.other_checkins` with the observations near that stop outside its current link. Check-in times use the source offset or UTC when the offset is missing. Proximity alone leaves these associations unresolved.
+
+During an open place review, History and `GET /v1/review/inbox` can offer a `choice` on each eligible entry in `other_checkins`. To confirm an ambiguous observation for this photo stop, send `{"answer":"link","choice":"<offered value>"}` to `POST /v1/review/{question_id}`. This records the check-in's name, reviewed version and photo set. A check-in already linked elsewhere stays unavailable. If the evidence changes, refresh the review before answering. A check-in decision stays separate from directory ranking and calibration.
 
 ### Keep a check-in decision after syncing
 

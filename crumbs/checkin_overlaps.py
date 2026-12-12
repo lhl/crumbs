@@ -6,8 +6,10 @@ venues. Never turn proximity, a short time gap or a repeat into a link.
 
 from collections import defaultdict
 from datetime import timedelta
+import hmac
+import json
 
-from . import checkins
+from . import checkins, corrections
 from .timeutil import utc_naive
 
 
@@ -69,7 +71,7 @@ class Overlaps:
         return {"reason": self.reason(cid), "total": len(rows), "stops": stops}
 
 
-def for_visit(conn, vid):
+def for_visit(conn, vid, *, question_id=None):
     """Other check-ins near this stop, including declined associations."""
     overlaps = Overlaps(conn, around_visit=vid)
     items = []
@@ -93,4 +95,47 @@ def for_visit(conn, vid):
         items.append({"id": cid, "name": row["venue_name"], "category": row["category"],
                       "time": stamp, "offset_min": offset, **_edge(row),
                       "stops": len(overlaps.by_id[cid]), "reason": reason})
-    return sorted(items, key=lambda item: (item["gap_s"], item["distance_m"], item["id"]))
+    items.sort(key=lambda item: (item["gap_s"], item["distance_m"], item["id"]))
+    if items and question_id and not linked:
+        _choices(conn, vid, question_id, overlaps, items)
+    return items
+
+
+def _choices(conn, vid, question_id, overlaps, items):
+    """Sign the observations and competing options shown for this question.
+
+    The caller reads an open question or has just claimed it for a write.
+    A single automatic link uses the usual yes/no review.
+    """
+    q = conn.execute("""SELECT id,visit_id,kind,subject,place_id,media_id FROM review_questions
+                        WHERE id=? AND visit_id=? AND kind!='checkin'""", (question_id, vid)).fetchone()
+    photos = corrections.visit_media_ids(conn, vid)
+    if not q or not photos:
+        return
+    visit = conn.execute("""SELECT started_utc,ended_utc,started_at,ended_at,center_lat,center_lon
+                            FROM visits WHERE id=?""", (vid,)).fetchone()
+    secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+    # Observation IDs are immutable. Bind the alternative stop IDs too,
+    # even when a regroup leaves the same number of possible stops.
+    competing = [sorted(v for v, _ in overlaps.by_id[r["id"]]) for r in items]
+    payload = json.dumps([list(q), list(visit), photos, items, competing], separators=(",", ":"))
+    base = hmac.new(secret, b"review-checkin:" + payload.encode(), "sha256")
+    assigned = {r[0] for r in conn.execute(
+        "SELECT checkin_id FROM current_visit_checkins WHERE checkin_id IN (SELECT value FROM json_each(?))",
+        (json.dumps([item["id"] for item in items]),))}
+    for item in items:
+        if item["reason"] not in ("venues", "stops", "both", "competing"):
+            continue
+        if item["id"] in assigned:
+            continue
+        signature = base.copy()
+        signature.update(str(item["id"]).encode())
+        item["choice"] = signature.hexdigest()
+
+
+def selected(conn, vid, question_id, choice):
+    """Recheck the full set after the caller acquires the answer write lock."""
+    if not isinstance(choice, str) or len(choice) != 64 or not choice.isascii():
+        return None
+    return next((item for item in for_visit(conn, vid, question_id=question_id)
+                 if hmac.compare_digest(item.get("choice", ""), choice)), None)

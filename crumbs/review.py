@@ -16,10 +16,10 @@ and answered questions alone. Each question accepts one answer. A fresh question
 import hmac
 import json
 
-from . import calibrate, checkins, corrections, directory_review, reconcile
+from . import calibrate, checkin_overlaps, checkins, corrections, directory_review, reconcile
 from .ask import _latest_extractions, visit_card
 
-ANSWERS = ("confirm", "reject", "name", "skip", "select")
+ANSWERS = ("confirm", "reject", "name", "skip", "select", "link")
 
 
 def _candidates(conn, visit_id, question_id, top):
@@ -61,10 +61,10 @@ def open_questions(conn, limit=20, *, kind=None):
 def answer_question(conn, question_id: int, answer: str, name: str | None = None, *, choice=None) -> dict:
     if answer not in ANSWERS:
         raise ValueError(f"answer must be one of {', '.join(ANSWERS)}")
-    if (answer == "select") != (choice is not None):
+    if (answer in ("select", "link")) != (choice is not None):
         raise ValueError("select one offered candidate or omit the choice")
-    if answer == "select" and name is not None:
-        raise ValueError("select a listing or type a name")
+    if choice is not None and name is not None:
+        raise ValueError("choose an option or type a name")
     # Claim the exact question under the write lock. A concurrent answer,
     # regroup, or reconciliation must win or lose the entire transaction.
     with conn:
@@ -91,13 +91,20 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
             record["rejected_" + q["kind"]] = q["checkin_id"] or True
             answer = "skip"
 
-        if q["kind"] == "place" and answer in ("confirm", "reject", "select"):
+        if q["kind"] == "place" and answer in ("confirm", "reject", "select", "link"):
             current = reconcile.current_candidate(conn, q["visit_id"])
             if not current or current[0] != top or (q["subject"] and current[1] != q["subject"]):
                 raise ValueError("candidate changed, refresh review")
             # Older questions can lack a subject. Keep the label the owner
             # judged even if a later import renames this directory entry.
             record["subject"] = current["name"]
+        if answer == "link":
+            item = checkin_overlaps.selected(conn, q["visit_id"], question_id, choice)
+            if not item:
+                raise ValueError("check-in options changed, refresh review")
+            answer, name = "name", item["name"]
+            record.update(confirmed_checkin=True, checkin_id=item["id"], distance_m=item["distance_m"],
+                          gap_s=item["gap_s"], overlap_reason=item["reason"])
         if answer == "select":
             options = _candidates(conn, q["visit_id"], question_id, top)
             selected = next((p for p in options if p.get("choice") == choice), None)
@@ -223,6 +230,8 @@ def inbox(conn, *, kind=None):
                 _candidates(conn, vid, question["question_id"], card["review"]["place_id"])
                 if card["review"] else []
             )
+            question["other_checkins"] = checkin_overlaps.for_visit(
+                conn, vid, question_id=question["question_id"] if card["review"] else None)
         history = []
         for r in conn.execute(
                 """SELECT c.*, p.name

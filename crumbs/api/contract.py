@@ -14,7 +14,7 @@ class Position(BaseModel):
 
 class Review(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    answer: Literal["confirm", "reject", "name", "skip", "select"]
+    answer: Literal["confirm", "reject", "name", "skip", "select", "link"]
     name: str | None = None
     choice: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 

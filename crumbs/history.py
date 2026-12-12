@@ -231,7 +231,8 @@ def read(conn, params):
                 stop["boundary_source"] = visit["boundary_source"]
                 stop["evidence"] = _inspect(conn, vid, ex)
                 stop["evidence"]["earlier_checkins"] = venue_history.clues(conn, visit)
-                stop["evidence"]["other_checkins"] = checkin_overlaps.for_visit(conn, vid)
+                stop["evidence"]["other_checkins"] = checkin_overlaps.for_visit(
+                    conn, vid, question_id=card["review"]["question_id"] if card["review"] else None)
                 stop["place_review"] = review.stop_controls(conn, vid)
         out = {**context, "total": len(stops), "offset": offset, "stops": page,
                "next": offset + PAGE_SIZE if offset + PAGE_SIZE < len(stops) else None}

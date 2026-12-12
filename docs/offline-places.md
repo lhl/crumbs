@@ -34,6 +34,23 @@ Regional files may cover only part of a grid cell. By default the importer leave
 
 Each declared cell records all distinct input batches in the import command, including files with no matching places. Supply the complete file set when reapplying a manifest. Replaying only one file with the manifest would attribute the full coverage claim to that file.
 
+## Measure directory coverage at photo stops
+
+Run `crumbs evaluate-directory` after an offline rebuild. It compares the [check-in references](foursquare.md#compare-place-guesses) with local listings within 150 m of each photo stop. The check-in supplies the comparison name and coordinates only after the lookup. The report contains counts and leaves place rankings unchanged.
+
+Each group uses every eligible reference as its denominator. `food_photo` requires at least one photo classified as food. `no_food_photo` includes unclassified stops. These groups describe the photos. Even a food photo can be taken in a shop or hotel.
+
+| Count | Meaning |
+| --- | --- |
+| `existing_strict` | A current GPS or sign candidate has an exact normalized primary or alternate name match within 100 m of the reference venue. |
+| `available`, `several` | At least one, or at least two, listings under the sector filter. |
+| `nearest`, `first_page` | A strict match is first, or among the closest ten, ordered by stop distance then listing ID. |
+| `strict`, `multiple_strict` | At least one, or at least two, strict matches in the search. |
+| `additional` | A strict match in this search at a stop that lacked one among its current candidates. |
+| `shared_id`, `strict_with_shared_id` | Any result shares the reference venue ID in whole-feature attribution. The second count also requires a strict match somewhere in that result set. |
+
+Of 962 local reference stops, 170 had a strict match in the existing candidates. An all-sector lookup found 276, including 106 additional matches. The nearest listing agreed at 110 stops. There were 65 sets with a shared ID, including 33 with a strict match. Of the 400 stops without a food classification, 57 had a strict non-food match and 38 agreed with the nearest non-food listing. Provider overlap, density, outdated listings and ambiguous check-ins limit what these comparisons establish.
+
 ## Withdraw a file
 
 Find the batch with `crumbs imports places` and preview it with `crumbs remove-import ID`. See [removing an import](pipeline.md#remove-an-import) for the confirmation step.

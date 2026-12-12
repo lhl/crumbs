@@ -83,6 +83,8 @@ Overture can use Foursquare as a source. The `provider_overlap` breakdown report
 
 In the local archive, 34 of 562 food references had a candidate with a shared ID. Top-1 agreement was 10/34 there and 82/528 elsewhere. Candidate recall was 18/34 and 150/528 respectively. The samples differ in directory coverage, so this split cannot isolate the effect of attribution.
 
+Use [`crumbs evaluate-directory`](offline-places.md#measure-directory-coverage-at-photo-stops) to measure retrieval across food, lodging, shops, attractions and transport, including listings outside the current ranking.
+
 ### Compare name variants
 
 `crumbs evaluate-names` uses the same set of reference check-ins and the same 100 m limit for candidate venues. It compares each check-in name with primary and alternate place names, and separately with place names read in that stop's photos. Install the ICU command-line tool `uconv` for Japanese and Chinese script conversions. The comparison runs locally and prints only counts.

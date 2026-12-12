@@ -73,6 +73,8 @@ With the agent token, `results` is capped at 10 and the tool trace is left out.
 - Relay the answer in your own words, and remove the `[p…]`/`[v…]` citation markers.
 - **Keep Crumbs' certainty words.** "probably", "photo text reads X", "a closer look reads X",
   "you confirmed", and "unnamed" mean different things. Do not upgrade a guess to a fact.
+- When a card includes `uncertain_reading: true`, mention the uncertainty if you use its photo text or dishes.
+  Check for independent support. An owner confirmation of a place still stands.
 - `status: "unknown"` means the history has no record of it. Say so. It does not mean the
   owner never went there.
 - Do not add facts about a place from general knowledge (opening hours, reviews,

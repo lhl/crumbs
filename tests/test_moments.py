@@ -7,6 +7,23 @@ from test_group import Store
 
 
 class MomentTests(TestCase):
+    def test_unrelated_text_and_hidden_dishes_do_not_taint_the_whole_stop(self):
+        self.s.photo("2025-06-02 12:00:00")
+        self.s.photo("2025-06-02 12:03:00")
+        group.group_all(self.c)
+        ex = {1: {"visible_text": "Menu", "dish_candidates": [{"name": str(i), "basis": "read_on_menu"} for i in range(7)]},
+              2: {"cannot_determine": True, "visible_text": "Unclear", "dish_candidates": [{"name": "Tea", "basis": "seen"}]}}
+        self.assertNotIn("uncertain_reading", ask.visit_card(self.c, 1, ex))
+        self.assertTrue(ask.visit_card(self.c, 1, ex, matched_media=[2])["uncertain_reading"])
+        self.assertTrue(ask.visit_card(self.c, 1, ex, match=["tea"])["uncertain_reading"])
+        moment, = moments.visit_moments(self.c, 1, ex)
+        self.assertTrue(moments.moment_line(moment)["uncertain_reading"])
+        ex[2]["visible_text"] = ""
+        moment, = moments.visit_moments(self.c, 1, ex)
+        self.assertNotIn("uncertain_reading", moments.moment_line(moment))
+        self.assertNotIn("uncertain_reading", moments.moment_card(self.c, ex, 1))
+        self.assertTrue(moments.moment_card(self.c, ex, 2)["uncertain_reading"])
+
     def setUp(self):
         self.s = Store()
         self.c = self.s.c

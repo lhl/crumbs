@@ -182,6 +182,12 @@
             "title": "Text Names",
             "type": "array"
           },
+          "uncertain_reading": {
+            "default": false,
+            "description": "A matching or displayed photo reading was marked uncertain",
+            "title": "Uncertain Reading",
+            "type": "boolean"
+          },
           "visit_id": {
             "title": "Visit Id",
             "type": "integer"

@@ -55,6 +55,10 @@ class HistoryTests(TestCase):
         self.assertEqual(review.inbox(c)["question"]["candidates"][0]["reading_flags"], flags)
         self.assertEqual(c.total_changes, before)
         with c:
+            c.execute("UPDATE visit_resolutions SET reasons_json=json_set(reasons_json,'$.ranked[0].why[0]',"
+                      "'signage-text name match (+50)') WHERE visit_id=1")
+        self.assertEqual(history.ask.visit_place(c, 1)["source"], "uncertain sign text + GPS")
+        with c:
             c.execute("UPDATE visit_media SET visit_id=1 WHERE media_id=2")
             c.execute("UPDATE media_items SET gps_lat=35.0116,gps_lon=135.7681 WHERE id=2")
             c.execute("UPDATE extractions SET data_json=json_set(data_json,'$.place_name_candidates[0].name',"
@@ -66,6 +70,7 @@ class HistoryTests(TestCase):
         evidence = history.read(c, {"visit": ["1"]})["stops"][0]["evidence"]
         self.assertNotIn("uncertain_reading", evidence["photos"][0])
         self.assertEqual(evidence["ranking"][0]["reading_flags"], {"flagged": 1, "matched": 2})
+        self.assertEqual(history.ask.visit_place(c, 1)["source"], "sign text + GPS")
         with c:
             signage.match_photos(c)
             signage.project_onto_visits(c)

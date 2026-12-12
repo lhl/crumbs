@@ -137,6 +137,7 @@ class Card(BaseModel):
     moment: str | None = None
     place: Place | None = None
     text_names: list[str] = Field(default_factory=list, description="Unverified text read in photos")
+    uncertain_reading: bool = Field(default=False, description="A matching or displayed photo reading was marked uncertain")
     dishes: list[Dish] = Field(default_factory=list)
     media: list[int] = Field(default_factory=list, description="Photo IDs for /v1/media/{id}/preview")
 

@@ -88,6 +88,7 @@ def directory_options(browser, root, web, errors):
         kind.select_option("place")
         expect(page.locator("#inbox .review")).to_have_attribute("data-q", "10")
         expect(page.locator("#inbox .candidate .reading-warning")).to_contain_text("matching photo uncertain")
+        expect(page.locator("#inbox .ask-card > .reading-warning")).to_contain_text("photo reading here is uncertain")
         inbox.locator("summary").click()
         expect(inbox.locator(".candidate")).to_have_count(10)
         inbox.get_by_label("Listing category").select_option("shop")

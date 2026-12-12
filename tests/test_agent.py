@@ -33,6 +33,31 @@ class FakeGlimmer:
 
 
 class AgentTests(unittest.TestCase):
+    def test_uncertain_readings_reach_tools_and_read_only_results_without_raw_data(self):
+        from crumbs import ask
+        from crumbs.api.contract import agent_output
+
+        with self.conn:
+            self.conn.execute("UPDATE extractions SET data_json=json_set(data_json,'$.cannot_determine',json('true'),"
+                              "'$.visible_text',?) WHERE media_id=2", ("MATCHA HOUSE\nHidden second line",))
+        tools = Tools(self.conn)
+        for item in (tools.find_photos(text="MATCHA HOUSE")["photos"][0],
+                     tools.day_timeline(date="2025-11-25")["moments"][0],
+                     tools.search_dishes(terms="parfait")["visits"][0],
+                     tools.visits_at_place(name="Synthetic Tea")["visits"][0], tools.visit_details(2)):
+            self.assertIs(item["uncertain_reading"], True)
+        self.assertNotIn("uncertain_reading", tools.visit_details(1))
+        fake = FakeGlimmer({"tool_calls": [call("find_photos", text="MATCHA HOUSE")]},
+                           {"content": "The reading is uncertain [p2]."})
+        result = run_agent(self.conn, "Where was the tea?", owner=False, chat=fake)
+        direct = ask.ask(self.conn, "Where did I have parfait?")
+        self.assertIn("uncertain", direct["answer"])
+        for out in (result, direct):
+            public = agent_output(out)
+            self.assertIs(public["results"][0]["uncertain_reading"], True)
+            self.assertNotIn("cannot_determine", json.dumps(public))
+            self.assertNotIn("Hidden second line", json.dumps(public))
+
     def test_read_only_python_caller_cannot_use_private_history_or_send_it_to_the_model(self):
         fake = FakeGlimmer()
         with patch("crumbs.agent.owner_questions.answer") as lookup:

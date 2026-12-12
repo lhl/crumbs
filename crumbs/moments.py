@@ -13,8 +13,8 @@ import json
 import re
 from typing import NamedTuple
 
-from .ask import _in_scope, dish_basis
-from . import meals, runs
+from .ask import _in_scope, dish_basis, first_line, reading_notice
+from . import extract, meals, runs
 
 MOMENT_GAP_MIN = 20
 ALGO = f"moments-v1({MOMENT_GAP_MIN}min,local-day,offset)"
@@ -122,7 +122,7 @@ def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
             for n in names:
                 if n not in cur["names"]:
                     cur["names"].append(n)
-            line = text.splitlines()[0].strip()[:40] if text else ""
+            line = first_line(text)
             if line and line not in cur["texts"] and not any(norm(line) == norm(n) for n in cur["names"]):
                 cur["texts"].append(line)
             for d in dishes:
@@ -144,7 +144,14 @@ def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
             if key and key not in seen:
                 seen.add(key)
                 m["text_photos"].append(mid)
+        m.update(reading_notice(m["media"], ex, m["names"][:3], _timeline_dishes(m), texts=m["texts"][:2]))
     return moments
+
+
+def _timeline_dishes(m):
+    """Limit names, keeping all evidence types for the first three dishes."""
+    names = list(dict.fromkeys(d["name"].casefold() for d in m["dishes"]))[:3]
+    return [d for d in m["dishes"] if d["name"].casefold() in names]
 
 
 def moment_line(m: dict) -> dict:
@@ -155,15 +162,15 @@ def moment_line(m: dict) -> dict:
         out["photo_text_names"] = m["names"][:3]
     if m["texts"]:
         out["photo_text"] = m["texts"][:2]
+    if m.get("uncertain_reading"):
+        out["uncertain_reading"] = True
     if hint := m.get("meal_hint"):
         out["possible_meal"] = {"kind": hint["kind"], "basis": hint["basis"]}
     if m["dishes"]:
-        # Limit names, not evidence types. A menu item may also be visible.
         readings = {}
-        for dish in m["dishes"]:
+        for dish in _timeline_dishes(m):
             key = dish["name"].casefold()
-            if key in readings or len(readings) < 3:
-                readings.setdefault(key, (dish["name"][:50], []))[1].append(dish["basis"])
+            readings.setdefault(key, (dish["name"][:50], []))[1].append(dish["basis"])
         out["dishes"] = [f"{name} ({', '.join(bases)})" for name, bases in readings.values()]
     if m["text_photos"]:
         out["text_photo_ids"] = m["text_photos"][:3]
@@ -202,6 +209,7 @@ def find_photos(conn, ex: dict, query: str, area=None, window=None, limit=8) -> 
         seen_visits.add(vid)
         when = ts.get(mid) or ""
         out.append({"photo_id": mid, "visit_id": vid, "date": when[:10] or None, "time": when[11:16] or None,
+                    **({"uncertain_reading": True} if extract.uncertain_reading(ex[mid]) else {}),
                     "photo_text": (names[:2] or [text.splitlines()[0][:60] if text else ""])})
         if len(out) >= limit:
             break
@@ -223,12 +231,14 @@ def moment_card(conn, ex: dict, photo_id: int):
     for m in visit_moments(conn, row[0], ex):
         if photo_id in m["media"]:
             food_first = list(dict.fromkeys([photo_id] + [d["media_id"] for d in m["dishes"]] + m["food"]))
+            lines = (m["names"] + m["texts"])[:2]
+            dishes = [{"name": d["name"], "basis": d["basis"]} for d in m["dishes"][:6]]
             return {
                 "visit_id": m["visit_id"], "date": m["date"], "moment": f"{m['start']}–{m['end']}",
                 "photo_id": photo_id,
                 "place": {"name": None, "place_id": None, "source": None, "status": None, "rejected": None},
-                "text_names": (m["names"] + m["texts"])[:2],
-                "dishes": [{"name": d["name"], "basis": d["basis"]} for d in m["dishes"][:6]],
+                "text_names": lines, "dishes": dishes,
+                **reading_notice(m["media"], ex, lines, dishes, matched=[photo_id], texts=lines),
                 "media": food_first[:4], "food_photos": len(m["food"]), "match": None, "review": None,
             }
     return None

@@ -56,6 +56,7 @@ Rules:
 "confirmed" means the user confirmed it. If place is null, the place is unnamed.
 - photo_text_names are words read in the photos (signs, cups, packaging), not a verified place: say "photo text reads X".
 - Never infer a restaurant from what the food looks like.
+- When uncertain_reading is true, flag the uncertainty and seek supporting evidence before relying on photo text or dishes.
 - Keep dishes seen in a photo separate from names on menus and receipts. A menu alone shows availability.
   A receipt can support a purchase. None of these proves who ate a dish.
 - A possible_meal is a tentative clue from local time or visible food and drink, never a confirmed event.
@@ -83,7 +84,7 @@ def tool_specs(has_location: bool, owner: bool = False):
          {"city": city, "month": month}, ["city"]),
         ("visits_at_place", "Find visits to a named restaurant/cafe/shop and what was eaten there.",
          {"name": {"type": "string"}}, ["name"]),
-        ("visit_details", "All recorded dishes and names for one visit.",
+        ("visit_details", "Up to six dish readings and two photo names for one visit.",
          {"visit_id": {"type": "integer"}}, ["visit_id"]),
         ("find_photos", "Find photos whose read text (signs, tickets, menus, place names) matches a name. "
          "Use for the anchor of an anchored question (a landmark, hotel, event).",
@@ -128,6 +129,7 @@ def _compact(card):
     p = card["place"]
     return {"visit_id": card["visit_id"], "date": card["date"],
             **({"moment": card["moment"]} if card.get("moment") else {}),
+            **({"uncertain_reading": True} if card.get("uncertain_reading") else {}),
             "place": p["name"], "place_status": "confirmed" if p["status"] == "confirmed" else
             ("candidate" if p["name"] else None), "place_source": p["source"],
             "photo_text_names": card["text_names"][:2],
@@ -222,14 +224,15 @@ class Tools:
         needle = name.lower()
         media_visit = dict(self.conn.execute("SELECT media_id, visit_id FROM visit_media").fetchall())
         settled = {r[0] for r in self.conn.execute("SELECT visit_id FROM visit_resolutions WHERE created_by='user'")}
-        vids = []
+        matches = {}
         for mid, data in self.ex.items():
             names = " ".join((p.get("name") or "") for p in data.get("place_name_candidates", []) or []).lower()
-            if needle in names and mid in media_visit and media_visit[mid] not in settled and media_visit[mid] not in vids:
-                vids.append(media_visit[mid])
-        if not vids:
+            if needle in names and mid in media_visit and media_visit[mid] not in settled:
+                matches.setdefault(media_visit[mid], []).append(mid)
+        if not matches:
             return {"visits": [], "total_found": 0, "note": f"no visit or photo text matches '{name}'"}
-        out = self._keep([visit_card(self.conn, v, self.ex) for v in vids[:MAX_CARDS]]) | {"total_found": len(vids)}
+        cards = [visit_card(self.conn, v, self.ex, matched_media=matches[v]) for v in list(matches)[:MAX_CARDS]]
+        out = self._keep(cards) | {"total_found": len(matches)}
         out["note"] = "matched by text read in the user's photos (unverified)"
         return out
 

@@ -455,6 +455,7 @@ function cardHtml(c) {
     ${thumbs ? `<div class="thumbs">${thumbs}</div>` : ''}
     ${clues ? `<div class="muted visual-clues">Model clues · ${clues}</div>` : ''}
     ${dishes ? `<div class="dishes">${dishes}</div>` : ''}
+    ${c.uncertain_reading ? '<div class="reading-warning">A photo reading here is uncertain. Check names and dishes against the images.</div>' : ''}
     ${rejected}${review}
   </div>`;
 }

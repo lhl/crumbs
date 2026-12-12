@@ -33,7 +33,7 @@ from datetime import date
 import json
 import re
 
-from . import areas, checkins, names, owner_questions
+from . import areas, checkins, extract, names, owner_questions, signage
 from .geo import haversine_m, visits_within
 
 MONTHS = {m: i + 1 for i, m in enumerate(
@@ -187,6 +187,24 @@ def _visit_text_names(media, ex):
     return names
 
 
+def first_line(text):
+    return text.strip().splitlines()[0].strip()[:40] if isinstance(text, str) and text.strip() else ""
+
+
+def reading_notice(media, ex, names, dishes, *, matched=(), texts=()):
+    """Limit the warning to readings behind a match or a displayed clue."""
+    flagged = [mid for mid in media if extract.uncertain_reading(ex.get(mid) or {})]
+    if not flagged:
+        return {}
+    if (set(flagged).intersection(matched) or {n.strip() for n in names}.intersection(_visit_text_names(flagged, ex))
+            or (texts and any(first_line(ex[mid].get("visible_text")) in texts for mid in flagged))):
+        return {"uncertain_reading": True}
+    shown = {(d["name"].casefold(), d["basis"]) for d in dishes}
+    if any((d["name"].casefold(), d["basis"]) in shown for d in _visit_dishes(flagged, ex)):
+        return {"uncertain_reading": True}
+    return {}
+
+
 def _place_name(conn, place_id):
     r = conn.execute("SELECT name FROM places WHERE id = ?", (place_id,)).fetchone()
     return r[0] if r else None
@@ -229,6 +247,10 @@ def visit_place(conn, visit_id):
         ranked = (json.loads(algo["reasons_json"] or "{}") or {}).get("ranked", [])
         why = " ".join(ranked[0]["why"]) if ranked else ""
         source = "sign text + GPS" if "signage" in why else "nearby (GPS)"
+        if "signage" in why:
+            flags = signage.reading_flags(conn, visit_id).get(algo["top_place_id"])
+            if flags and flags["flagged"] == flags["matched"]:
+                source = "uncertain sign text + GPS"
         return {"name": _place_name(conn, algo["top_place_id"]), "place_id": algo["top_place_id"],
                 "source": source, "status": algo["status"], "rejected": rejected_name}
     return {"name": None, "place_id": None, "source": None, "status": "unknown",
@@ -244,18 +266,21 @@ def visit_card(conn, visit_id, ex=None, matched_media=(), match=None):
         dishes.sort(key=lambda d: -sum(t in d["name"].lower() for t in match))
     v = conn.execute("SELECT * FROM visits WHERE id = ?", (visit_id,)).fetchone()
     food = _food_media(conn, visit_id)
-    ordered = list(dict.fromkeys(list(matched_media) +
+    matched_media = list(matched_media)
+    ordered = list(dict.fromkeys(matched_media +
                                  [m for m in media if m in food or m in ex]))
     q = conn.execute("SELECT id, question, kind, subject, place_id, media_id FROM review_questions WHERE visit_id = ? AND status = 'open' "
                      "ORDER BY id LIMIT 1", (visit_id,)).fetchone()
     place = visit_place(conn, visit_id)
+    text_names = _visit_text_names(media, ex)[:3]
     return {
         "visit_id": visit_id,
         "date": (v["started_at"] or "")[:10] or None,
         "place": place,
         "checkin": checkins.evidence(conn, visit_id),
-        "text_names": _visit_text_names(media, ex)[:3],
+        "text_names": text_names,
         "dishes": dishes[:6],
+        **reading_notice(media, ex, text_names, dishes[:6], matched=matched_media),
         "media": ordered[:4],
         "food_photos": len(food),
         "match": match,
@@ -277,6 +302,7 @@ def _card_line(c):
     clues = " · ".join(f"{k.replace('_', ' ')} · {v}" for k, v in c.get("visual_clues", {}).items())
     period = f" · {c['moment']}" if c.get("moment") else ""
     return (f"- {c['date'] or 'undated'}{period} · {place}" + (f" — {dishes}" if dishes else "")
+            + (" · Check uncertain photo readings" if c.get("uncertain_reading") else "")
             + (f" — Model clues · {clues}" if clues else ""))
 
 

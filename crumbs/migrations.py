@@ -826,6 +826,29 @@ def m46_photo_documents(conn):
     _track_revisions(conn, "photo_documents")
 
 
+def m47_trip_boundaries(conn):
+    """Rebuild the inferred sequence and retain owner decisions independently."""
+    _add_column(conn, "trips", "boundary_source", "TEXT NOT NULL DEFAULT 'inferred'")
+    _script(conn, """
+    CREATE TABLE trip_basis (
+        visit_id INTEGER PRIMARY KEY REFERENCES visits(id) ON DELETE CASCADE,
+        position INTEGER UNIQUE NOT NULL, group_key TEXT NOT NULL, boundary_key TEXT UNIQUE
+    );
+    CREATE TABLE trip_edits (
+        id INTEGER PRIMARY KEY, boundary_key TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK(decision IN ('split','join','clear')),
+        before_day TEXT NOT NULL, after_day TEXT NOT NULL,
+        media_ids_json TEXT NOT NULL CHECK(json_valid(media_ids_json)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        provenance TEXT NOT NULL DEFAULT 'user'
+    );
+    CREATE INDEX trip_edit_history ON trip_edits(boundary_key,id);
+    CREATE VIEW current_trip_edits AS SELECT e.* FROM trip_edits e WHERE id=(
+        SELECT max(id) FROM trip_edits i WHERE i.boundary_key=e.boundary_key)
+    """)
+    _track_revisions(conn, "trip_basis", "trip_edits")
+
+
 MIGRATIONS = [
     (2, "runs table", m2_runs),
     (3, "media capture time columns", m3_media_time),
@@ -872,6 +895,7 @@ MIGRATIONS = [
     (44, "owner titles for trips with matching photos", m44_trip_names),
     (45, "owner decisions on private home periods", m45_home_reviews),
     (46, "versioned document readings for selected photos", m46_photo_documents),
+    (47, "photo-anchored trip boundaries", m47_trip_boundaries),
 ]
 
 

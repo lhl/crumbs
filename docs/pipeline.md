@@ -25,6 +25,8 @@ A directory scan rereads metadata and hashes files. There is no persistent direc
 
 In `crumbs run`, the `group` stage builds photo stops. The `trips` stage then uses the stored stops, photo times and location observations to reconstruct home periods and trips. Changes confined to trip grouping refresh trips and legs without replacing stop IDs, place candidates or review questions. The standalone `crumbs group` command still rebuilds stops and trips together in one transaction.
 
+Each rebuild first infers groups, then applies owner splits and joins between consecutive stops with a positive UTC gap. Decisions depend on the original ordered photo sets, stop boundaries and clocks of the inferred trips involved. A change to that evidence detaches the decision. A later exact match can reactivate it. Joins extend the trip interval, so more nights or plans can overlap. Intervening stops outside the two trips stay outside. An active or detached edit protects its photos from batch removal until cleared.
+
 The `moments` stage stores ordered membership within each stop. The [moment boundaries](history.md) depend only on photo times, offsets and visit membership. History and Ask use the same grouping rule on demand if the snapshot is missing or stale. They read the selected model’s evidence at query time. Rebuilding moments never changes a place or a correction.
 
 The `segments` stage uses grouped stops, trips, home periods and overnight GPS dwells to build [trip legs](history.md#trip-legs). Owner stay answers update the confirmation counts when you read a trip. They do not change the movement observations.

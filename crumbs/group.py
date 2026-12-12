@@ -27,14 +27,14 @@ grouped and are reported, not silently dropped.
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
-from . import corrections, home, runs
+from . import corrections, home, runs, trip_boundaries
 from .geo import haversine_m, locate
 
 STOP_GAP_MIN = 60
 STOP_RADIUS_M = 300
 MAX_GAP_DAYS = 2
 STOPS_ALGO = f"group-v3(stop={STOP_GAP_MIN}min/{STOP_RADIUS_M}m)"
-TRIPS_ALGO = f"group-trips-v1(daily-away>{home.AWAY_KM:g}km,gap={MAX_GAP_DAYS})+{home.ALGO}"
+TRIPS_ALGO = f"group-trips-v2(daily-away>{home.AWAY_KM:g}km,gap={MAX_GAP_DAYS},owner-boundaries)+{home.ALGO}"
 STOP_PARAMS = {"stop_gap_min": STOP_GAP_MIN, "stop_radius_m": STOP_RADIUS_M}
 TRIP_PARAMS = {"away_km": home.AWAY_KM, "max_gap_days": MAX_GAP_DAYS}
 PREFIX = "group-"
@@ -68,6 +68,7 @@ def build_trips(conn):
 
 def _clear_trips(conn):
     own, p = runs.owned(PREFIX)
+    conn.execute("DELETE FROM trip_basis")
     conn.execute(f"DELETE FROM trip_visits WHERE trip_id IN (SELECT id FROM trips WHERE {own})", p)
     conn.execute(f"DELETE FROM trips WHERE {own}", p)
 
@@ -197,13 +198,11 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
     by_day: dict[str, list] = defaultdict(list)
     for v in visits:
         by_day[v["local_date"]].append(v)
-    trips = 0
+    inferred = []
     for days in runs_:
         first, last = days[0], days[-1]
         span = [(date.fromisoformat(first) + timedelta(days=i)).isoformat()
                 for i in range((date.fromisoformat(last) - date.fromisoformat(first)).days + 1)]
-        h = homes.at(first)
-        assert h is not None
         cand = [v for d in span for v in by_day.get(d, [])]
         # A move can put a different home on the last day. Keep the starting
         # period as context, but use each stop's own baseline for the boundaries.
@@ -213,19 +212,28 @@ def _trips(conn, visits, obs, homes: home.HomeIndex) -> dict:
         t0, t1 = min(v["start_utc"] for v in away), max(v["end_utc"] for v in away)
         members = [v for v in cand if (v["local_date"] not in (first, last)) or (t0 <= v["start_utc"] <= t1)]
         members.sort(key=lambda v: v["start_utc"])
+        inferred.append(trip_boundaries.Span(members, first, last))
+
+    trips = trip_boundaries.project(conn, inferred)
+    for trip in trips:
+        members = trip.members
+        away = [v for v in members if v["id"] in away_visits]
+        days_count = (date.fromisoformat(trip.last) - date.fromisoformat(trip.first)).days + 1
+        distance = max((km for day, km in far.items() if trip.first <= day <= trip.last), default=0)
+        h = homes.at(trip.first)
+        assert h is not None
         cur = conn.execute(
-            "INSERT INTO trips (name, started_at, ended_at, started_utc, ended_utc, days, away_km, home_period_id, created_by) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            """INSERT INTO trips (name, started_at, ended_at, started_utc, ended_utc, days, away_km,
+                                 home_period_id, created_by, boundary_source) VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (trip_name(away), members[0]["started_at"], members[-1]["ended_at"],
-             members[0]["start_utc"], members[-1]["end_utc"], len(span),
-             round(max(far[d] for d in days), 1), h.get("id"), TRIPS_ALGO))
+             members[0]["start_utc"], members[-1]["end_utc"], days_count,
+             round(distance, 1), h.get("id"), TRIPS_ALGO, "owner" if trip.edited else "inferred"))
         conn.executemany("INSERT INTO trip_visits (trip_id, visit_id) VALUES (?, ?)",
                          [(cur.lastrowid, v["id"]) for v in members])
-        trips += 1
     in_trip = conn.execute(
         "SELECT COUNT(*) FROM trip_visits tv JOIN trips t ON t.id = tv.trip_id WHERE t.created_by = ?", (TRIPS_ALGO,)
     ).fetchone()[0]
-    return {"trips": trips, "away_days": len(away_days), "visits_in_trips": in_trip,
+    return {"trips": len(trips), "away_days": len(away_days), "visits_in_trips": in_trip,
             "visits_at_home": len(visits) - in_trip}
 
 

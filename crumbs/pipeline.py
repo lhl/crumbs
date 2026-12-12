@@ -33,8 +33,8 @@ def stages():
         Stage("group", group.STOPS_ALGO, ("media_items", "tz_estimates"),
               ("visits", "visit_media"), group.build_stops),
         Stage("trips", group.TRIPS_ALGO,
-              ("media_items", "tz_estimates", "location_records", "visits", "visit_media", "home_exclusions"),
-              ("home_periods", "trips", "trip_visits"), group.build_trips),
+              ("media_items", "tz_estimates", "location_records", "visits", "visit_media", "home_exclusions", "trip_edits"),
+              ("home_periods", "trips", "trip_visits", "trip_basis"), group.build_trips),
         Stage("moments", moments.ALGO, ("media_items", "tz_estimates", "visits", "visit_media"),
               ("moments", "moment_media", "moment_snapshot"), moments.build),
         Stage("stays", locations.STAY_ALGO, ("location_records",), ("stays",), locations.derive_stays),
@@ -134,7 +134,7 @@ def run(conn, root=None, workers=4, inference=True, *, progress=None):
 
 
 def refresh_trips(batch: runs.Batch):
-    """Update only the trip projection while a home edit holds the write lock."""
+    """Update the trip projection while a home or boundary edit holds the lock."""
     return _refresh(batch, [s for s in stages() if s.name in {"trips", "segments"}], {}, None)
 
 

@@ -14,6 +14,17 @@ In Photos, open a thumbnail to step through the current results or choose **See 
 
 Use the review form on a stop to confirm, reject, skip, or name the place when a question is open. The owner’s answer takes precedence in the title. The original map ranking remains visible for comparison. Reopen History after a new import or reconstruction.
 
+## Possible meals
+
+Open **See evidence** on a stop to look for a meal suggestion above its photos. `crumbs meals` counts tentative types and unknowns. `crumbs meals 2025-03-01` lists the suggestions, supporting photo IDs, local times and visible dish readings on one day.
+
+The rule requires a food classification and a dish marked visible in the same photo. It skips indeterminate readings, menu, receipt and document photos, and detailed evidence tags that omit a dish. Older classifications without detailed tags still need an explicit visual reading. The clock comes from the supporting photos.
+
+- If all eligible names match a short English and Japanese drinks list, the suggestion is drinks. Recognized snacks, alone or with those drinks, suggest a snack.
+- Otherwise, all supporting local times must fall within one period. The windows start at 05:00 for breakfast, 11:00 for lunch and 17:00 for dinner. They end before 11:00, 15:00 and 22:00 respectively. Gaps and conflicting windows remain unknown.
+
+These are heuristics. They can miss late meals, misinterpret an unfamiliar drink name, or inherit a bad camera clock. They do not establish an order, who ate the dish or the venue. They have no effect on place scores.
+
 ## Owner API
 
 `GET /v1/history` returns summary groups and cover photo IDs. Pass one selector to open a timeline, for example `?day=2025-11-24`, `?trip=5` or `?place=p1`. Use the keys returned by the index. A place key is opaque. Follow `next` as the next `offset` until it is null. The response contains up to 16 stops with the same evidence cards as Ask. Use `?visit=1` to include the photo-level evidence and moment boundaries for a single stop.

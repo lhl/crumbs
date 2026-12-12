@@ -4,8 +4,8 @@ A visit is one stop (group.py: photos within an hour and 300 m), which can
 still span a long lunch and a walk. A "moment" is a run of photos within
 one local date and offset with no gap longer than MOMENT_GAP_MIN. `day_timeline` lists the
 moments of every stop on a day.
-Everything here is read from stored extractions (photo text, dish names);
-nothing is inferred beyond grouping by time.
+The time partition is independent of meals. Readings and tentative meal
+cues are attached at query time.
 """
 
 from datetime import datetime, timedelta
@@ -13,8 +13,8 @@ import json
 import re
 from typing import NamedTuple
 
-from .ask import _food_media, _in_scope, dish_basis
-from . import runs
+from .ask import _in_scope, dish_basis
+from . import meals, runs
 
 MOMENT_GAP_MIN = 20
 ALGO = f"moments-v1({MOMENT_GAP_MIN}min,local-day,offset)"
@@ -82,20 +82,22 @@ def build(conn):
     return run.stats
 
 
-def windows(conn, visit_id):
+def partitions(conn, visit_id=None):
     """Use the stored partition when current. Keep standalone grouping and old stores readable."""
-    rows = conn.execute("""
-        SELECT m.started_local,m.ended_local,m.offset_min,
+    where = "AND m.visit_id=?" if visit_id is not None else ""
+    rows = conn.execute(f"""
+        SELECT m.visit_id,m.started_local,m.ended_local,m.offset_min,
                (SELECT json_group_array(media_id) FROM (
                   SELECT media_id FROM moment_media WHERE moment_id=m.id ORDER BY position))
-        FROM current_moments m WHERE m.visit_id=? AND m.created_by=? ORDER BY m.position""",
-        (visit_id, ALGO)).fetchall()
-    if rows:
-        for start, end, offset, media in rows:
-            yield start, end, offset, json.loads(media)
-    else:
+        FROM current_moments m WHERE m.created_by=? {where} ORDER BY m.visit_id,m.position""",
+        (ALGO, visit_id) if visit_id is not None else (ALGO,))
+    found = False
+    for vid, start, end, offset, media in rows:
+        found = True
+        yield vid, start, end, offset, json.loads(media)
+    if not found:
         for group in split(conn, visit_id):
-            yield group[0].local, group[-1].local, group[0].offset, [shot.photo for shot in group]
+            yield group[0].visit, group[0].local, group[-1].local, group[0].offset, [shot.photo for shot in group]
 
 
 def _photo_text(data: dict) -> tuple[list[str], str, list[dict]]:
@@ -107,12 +109,12 @@ def _photo_text(data: dict) -> tuple[list[str], str, list[dict]]:
 
 def visit_moments(conn, visit_id: int, ex: dict) -> list[dict]:
     """Split a visit's photos into moments by time gaps."""
-    food = _food_media(conn, visit_id)
+    food = meals.food_photos(conn, ex, visit_id)
     moments = []
-    for start, end, offset, media in windows(conn, visit_id):
+    for _, start, end, offset, media in partitions(conn, visit_id):
         cur = {"visit_id": visit_id, "date": start[:10], "start": start[11:16], "end": end[11:16],
                "offset_min": offset, "media": media, "food": [mid for mid in media if mid in food],
-               "names": [], "texts": [], "dishes": []}
+               "meal_hint": meals.hint(media, food), "names": [], "texts": [], "dishes": []}
         moments.append(cur)
         found = set()
         for mid in media:
@@ -153,6 +155,8 @@ def moment_line(m: dict) -> dict:
         out["photo_text_names"] = m["names"][:3]
     if m["texts"]:
         out["photo_text"] = m["texts"][:2]
+    if hint := m.get("meal_hint"):
+        out["possible_meal"] = {"kind": hint["kind"], "basis": hint["basis"]}
     if m["dishes"]:
         # Limit names, not evidence types. A menu item may also be visible.
         readings = {}

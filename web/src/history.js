@@ -203,6 +203,13 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         }
         h.textContent = `${moment.date} · ${clock} · ${count(moment.media.length, 'photo')}`;
         box.append(h);
+        if (moment.meal_hint) {
+          const clue = document.createElement('small');
+          const hint = moment.meal_hint;
+          clue.textContent = `Possible ${hint.kind} · ${hint.basis} · ${dateRange(hint.start, hint.end)}`;
+          clue.className = 'meal-hint';
+          box.append(clue);
+        }
       }
       const row = document.createElement('div');
       row.className = 'evidence-row';

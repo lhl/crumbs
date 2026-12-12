@@ -56,6 +56,7 @@ Rules:
 - Never infer a restaurant from what the food looks like.
 - Keep dishes seen in a photo separate from names on menus and receipts. A menu alone shows availability.
   A receipt can support a purchase. None of these proves who ate a dish.
+- A possible_meal is a tentative clue from local time or visible food and drink, never a confirmed event.
 - If the tools return nothing relevant, say plainly that the history has no record of it. Unknown is a fine answer.
 - Search dishes with short English food words (e.g. "dumpling", "grilled fish"); try one alternative wording if the first search is empty.
 - Simple questions need one tool call; anchored questions need a few. Answer in 1-3 short sentences, \

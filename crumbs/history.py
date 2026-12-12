@@ -156,7 +156,7 @@ def _inspect(conn, vid, ex):
     return {"photos": photos, "stays": stays, "ranking": ranking, "notes": reasons if isinstance(reasons, list) else [],
             "score_status": score["status"] if score else None,
             "scorer": score["created_by"] if score else None,
-            "moments": [{k: m[k] for k in ("date", "start", "end", "offset_min", "media")}
+            "moments": [{k: m[k] for k in ("date", "start", "end", "offset_min", "media", "meal_hint")}
                         for m in moments.visit_moments(conn, vid, ex)]}
 
 

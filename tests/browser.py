@@ -126,6 +126,7 @@ def main(root):
         page.locator(".history-tile").click()
         page.get_by_text("See evidence", exact=True).click()
         expect(page.locator(".evidence-row")).to_contain_text("grilled fish")
+        expect(page.locator(".meal-hint")).to_contain_text("Possible lunch · local time and visible dishes")
         clue = page.locator(".directory-clue")
         expect(clue).to_contain_text("Cedar Arts Center")
         expect(clue).to_contain_text("50 m")

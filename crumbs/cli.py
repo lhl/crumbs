@@ -59,6 +59,8 @@ def main(argv=None) -> int:
     p_events = sub.add_parser("events", help="summarize source history or inspect one calendar day")
     p_events.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     sub.add_parser("lodging", help="summarize overnight evidence and owner answers away from home")
+    p_meals = sub.add_parser("meals", help="show tentative meal counts or the evidence on one local day")
+    p_meals.add_argument("day", metavar="YYYY-MM-DD", nargs="?")
     p_creds = sub.add_parser("import-foursquare-credentials", help="import the owner token from legacy credentials")
     p_creds.add_argument("path", type=Path)
     sub.add_parser("stays", help="derive dwell stays from location history")
@@ -201,6 +203,14 @@ def main(argv=None) -> int:
         print("similar:", report, f"| {count} pairs")
         for a, b, s in pairs[:25]:
             print(f"  media {a} ~ {b}  cos={s}")
+    elif args.cmd == "meals":
+        import json
+        from .meals import report
+
+        try:
+            print(json.dumps(report(conn, args.day), ensure_ascii=False, indent=2))
+        except ValueError:
+            ap.error("Expected a date in YYYY-MM-DD format and valid stored evidence")
     elif args.cmd == "group":
         from .group import group_all
 

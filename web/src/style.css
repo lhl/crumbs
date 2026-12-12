@@ -272,8 +272,16 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
   .v-related button { flex-basis: 44px; height: 44px; }
   .v-meta { max-height: 50px; overflow: auto; }
 }
-.other-stays, .trip-context, .trip-legs, .trip-flights { max-width: 720px; margin: 12px auto; font-size: 14px; }
-.trip-legs summary, .trip-flights summary { cursor: pointer; font-weight: 650; }
+.other-stays, .trip-context, .trip-legs, .trip-flights, .trip-dates { max-width: 720px; margin: 12px auto; font-size: 14px; }
+.trip-legs summary, .trip-flights summary, .trip-dates summary { cursor: pointer; font-weight: 650; }
+.trip-dates p { line-height: 1.5; margin: 8px 0; color: #425d53; }
+.trip-dates div:first-of-type { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.trip-dates label { cursor: pointer; padding: 8px 0; display: flex; gap: 8px; align-items: center; }
+#history .trip-dates input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #14523f; }
+.date-list { display: grid; gap: 6px; max-height: 40dvh; overflow: auto; padding: 3px; margin-top: 6px; }
+#history .date-list button { display: flex; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; border-radius: 10px; text-align: left; }
+.date-list span { color: #42665d; }
+#history-tools .date-nav:disabled { color: #68766f; border-color: #ccd9d1; background: transparent; cursor: default; }
 .trip-flights article > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(248px,100%), 1fr)); gap: 8px; margin-top: 12px; }
 .trip-flights small { display: block; color: #42665d; font-size: 13px; margin-top: 4px; }
 #history .trip-flights button { border-radius: 12px; text-align: left; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }

@@ -12,6 +12,7 @@ import { documentBrowser } from './documents.js';
 import { boundaryReview } from './trip-boundaries.js';
 import { videoBrowser } from './videos.js';
 import { tripMap } from './trip-map.js';
+import { tripDates, dateNav } from './trip-days.js';
 
 const get = (id) => document.getElementById(id);
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -288,6 +289,7 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
     const datesOf = leg => dateRange(leg.first_day || 'Unknown date', leg.last_day || 'Unknown date');
     function openLeg(leg) {
       parent.leg = leg.id;
+      delete parent.selectedDate;
       push('segment', leg.id, `${name(leg)} · ${datesOf(leg)}`);
     }
     function selectLegs(group) {
@@ -362,13 +364,14 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
   }
 
   async function timeline(offset = 0) {
-    const { kind, key, heading, expectedTrip } = stack.at(-1);
+    const current = stack.at(-1);
+    const { kind, key, heading, expectedTrip, on } = current;
     if (!offset) reset(heading);
-    const page = await read({ [kind]: key, offset });
+    const page = await read({ [kind]: key, offset, ...(on ? { on } : {}) });
     if (!page) return;
     if (expectedTrip && (page.trip_key || page.trip_name?.key) !== expectedTrip) {
       reset(heading);
-      status.textContent = 'This trip changed since you asked. Return to Trips to find its current stops.';
+      status.textContent = 'This trip changed. Return to Trips to find its current stops.';
       return;
     }
     if (page.trip_name) {
@@ -381,11 +384,27 @@ export function createHistory({ renderCards, esc, onOpen, onClose, showPhotos, s
         tools.append(button);
       }
     }
-    status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' ? 'source dates' : 'camera local time'}`;
+    status.textContent = `${count(page.total, 'visit')} · ${kind === 'day' || on ? 'source dates' : 'camera local time'}`;
+    function openDay(day, dates, replace = false) {
+      if (replace) stack.pop();
+      const parent = stack.at(-1);
+      parent.selectedDate = day;
+      delete parent.leg;
+      parent.expectedTrip = page.trip_key;
+      stack.push({ kind: 'trip', key, heading: `${day} · ${parent.heading}`, expectedTrip: page.trip_key, on: day, dates });
+      timeline();
+    }
+    if (page.trip_days?.length) tripDates(content, page.trip_days, current, openDay);
+    if (page.trip_day) {
+      dateNav(tools, on, current.dates, day => openDay(day, current.dates, true));
+      const checks = page.trip_day.checkins;
+      status.textContent += checks == null ? ' · No UTC window for check-ins' : ' · Check-ins grouped by time';
+      if (checks?.length) drawEvents(content, { checkins: checks, travel: [], photos: [], tracks: [] }, { esc });
+    }
     if (page.events) drawEvents(content, page.events, { esc, showPhotos, showPhoto });
     const onReview = page.segments?.length ? outline(page.segments) : null;
     if (page.flight_connections?.length) drawConnections(content, page.flight_connections, push);
-    if (kind === 'segment' && page.lodging) {
+    if ((kind === 'segment' || on) && page.lodging) {
       drawLodging(content, page.lodging, { esc, push, showPhoto, inTrip: true });
     } else if (page.plans?.length || page.lodging?.nights.length || page.lodging?.other_checkins.length) {
       const details = document.createElement('details');

@@ -143,6 +143,12 @@ To apply an option, send the response's `state`, the option's `key` and its `act
 
 `GET /v1/trip-boundaries` without a trip lists current changes. An unmatched change remains visible as `detached` and accepts `clear`. [The original evidence](pipeline.md) determines when a rule can apply again. A restored photo group can recover an earlier owner title.
 
+## Trip dates
+
+In **History → Trips**, open a trip and expand **Trip dates**. Each recorded date shows counts for photo stops, their photos, Foursquare check-ins and overnight GPS records. Dates with no records are omitted. Long trips can be filtered by month. Use **Only dates without photo stops** to find check-ins and overnight evidence outside the photo timeline.
+
+Open a date to see its check-ins, overnight evidence and stops. **Previous date** and **Next date** follow the current filters. **Back** returns to the selected date in the list. The full Calendar can include other events on the same date. Check-ins here fall inside the trip's time window and may be unrelated to the photo stops. See [the source clock rules](#owner-api).
+
 ## Trip legs
 
 Open **History → Trips** and select a trip. Expand **Trip legs** to open an approximate area and see just its visits and overnight evidence. Longer outlines have a filter for area names and displayed dates. A GPS night means the location track covered 03:00. Confirmed stays have a separate count. A leg with no photos can still have a GPS night.

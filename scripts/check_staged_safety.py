@@ -137,8 +137,10 @@ def index_blob(path: str) -> bytes:
 def path_violation(path: str) -> str | None:
     lower = path.lower()
     name = Path(lower).name
-    if name == "crumbs-snapshot.json" or re.search(r"(?:^|/)crumbs-\d{8}t\d{6}z-[^/]+/", lower):
+    if name == "crumbs-snapshot.json" or re.search(r"(?:^|/)(?:crumbs-\d{8}t\d{6}z-|\.crumbs-restore-)[^/]+/", lower):
         return "private archive snapshot"
+    if re.search(r"(?:^|/)analysis/[0-9a-f]{64}\.jpg$", lower):
+        return "private analysis image"
     if lower.startswith(FORBIDDEN_DIR_PREFIXES):
         return "personal-data directory (keep photos/location exports out of git; see AGENTS.md)"
     if name in ALLOWED_ENV_NAMES:

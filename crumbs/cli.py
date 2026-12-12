@@ -31,6 +31,9 @@ def main(argv=None) -> int:
     backup.add_argument("--with-analysis", action="store_true", help="include referenced private analysis JPEGs")
     verify = sub.add_parser("verify-backup", help="recheck a snapshot without opening the active archive")
     verify.add_argument("directory", type=Path)
+    restore = sub.add_parser("restore-backup", help="verify a working copy in a new private directory")
+    restore.add_argument("directory", type=Path)
+    restore.add_argument("destination", type=Path)
     sources.register(sub)
     sub.add_parser("stats", help="row counts per table")
     sub.add_parser("embed", help="DINOv3-embed all imported photos (EMB-01)")
@@ -111,17 +114,23 @@ def main(argv=None) -> int:
     sub.add_parser("correlate", help="cross-correlate photo visits with location stays")
 
     args = ap.parse_args(argv)
-    if args.cmd in ("backup", "verify-backup"):
+    if args.cmd in ("backup", "verify-backup", "restore-backup"):
         import json
         import sqlite3
         from . import backup as snapshots
 
         try:
-            report = (snapshots.verify(args.directory) if args.cmd == "verify-backup"
-                      else snapshots.create(args.directory, args.with_analysis))
+            if args.cmd == "verify-backup":
+                report = snapshots.verify(args.directory)
+            elif args.cmd == "restore-backup":
+                report = snapshots.restore(args.directory, args.destination)
+            else:
+                report = snapshots.create(args.directory, args.with_analysis)
         except (OSError, ValueError, OverflowError, sqlite3.Error, RecursionError):
             if args.cmd == "verify-backup":
                 ap.error("Backup verification failed. Keep the original store and check the snapshot files.")
+            if args.cmd == "restore-backup":
+                ap.error("Restore failed. Verify the backup and choose a new directory outside the snapshot.")
             ap.error("Backup failed. Check the existing database, destination space and any selected analysis files.")
         print(json.dumps(report, indent=2))
         return 0

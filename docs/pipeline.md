@@ -105,6 +105,22 @@ Run `crumbs verify-backup SNAPSHOT_DIRECTORY` after copying or moving a snapshot
 
 The command uses SQLite [VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuum_with_an_into_clause) for a consistent snapshot of committed records, including changes in the write-ahead log. On POSIX, new snapshot directories are private to their owner and files are created with mode 600. Store snapshots under ignored `data/` or outside the checkout. Keep their contents out of public Git history.
 
+### Restore to a new directory
+
+Use `crumbs restore-backup SNAPSHOT_DIRECTORY NEW_DIRECTORY`. Crumbs checks the working copy against the manifest on the destination volume, including any analysis images, before creating the new directory. It refuses an existing destination, even an empty folder. It leaves the active store and the snapshot alone.
+
+For example, set `SNAPSHOT` to your private snapshot directory and choose an unused location under `data/`. Keep the same model profile for the status check and any subsequent work.
+
+```sh
+crumbs restore-backup "$SNAPSHOT" data/recovered
+env -u CRUMBS_DB CRUMBS_DATA_DIR=data/recovered crumbs status
+env -u CRUMBS_DB CRUMBS_DATA_DIR=data/recovered crumbs serve
+```
+
+Use `crumbs-shisa` in place of `crumbs` for a Shisa archive. The explicit data directory selects the restored copy. An existing `CRUMBS_DB` would override the database selection. Opening the working copy may migrate its schema. To use both copies at once, choose a different API port.
+
+The database retains its original source paths. If the originals moved, [relink photos](#verify-the-photo-archive) in the restored copy. A database-only snapshot needs a matching `analysis/` directory or a rescan of available originals for photo previews. Restore does not switch profiles, update environment settings or place a credential file in the new directory.
+
 ## Remove an import
 
 Use `crumbs imports` to find the batch ID. Run `crumbs remove-import ID` in the same archive to preview the retained rows, current event dates, dependent links, open questions, cursor changes and any blockers. A preview leaves the import intact. The command handles Foursquare, TripIt, iCalendar, Flighty, [booking email](msgvault.md), saved SAM scans, video and photo imports, relocated paths, Wanderings, device locations and offline place files.

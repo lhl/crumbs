@@ -16,12 +16,17 @@ from . import config, migrations
 MANIFEST = "crumbs-snapshot.json"
 
 
+def _standalone(path):
+    if path.is_symlink() or any(path.with_name(path.name + suffix).exists()
+                                for suffix in ("-wal", "-shm", "-journal")):
+        raise ValueError("Expected a standalone database.")
+
+
 def _reader(path: Path, *, immutable=False):
     # Read a live store with WAL support. Only completed, journal-free
     # snapshots can use immutable mode, which avoids creating sidecars.
-    if immutable and (path.is_symlink() or any(path.with_name(path.name + suffix).exists()
-                                               for suffix in ("-wal", "-shm", "-journal"))):
-        raise ValueError("Expected a standalone database.")
+    if immutable:
+        _standalone(path)
     uri = path.resolve(strict=True).as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri + ("&immutable=1" if immutable else ""), uri=True)
     conn.execute("PRAGMA trusted_schema=OFF")
@@ -67,6 +72,8 @@ def _images(conn, directory, source=None):
     from .images import jpeg_stream_status
 
     if source is not None:
+        if source.is_symlink():
+            raise ValueError("Expected a regular analysis directory.")
         directory.mkdir(mode=0o700)
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Missing analysis directory.")
@@ -147,15 +154,48 @@ def create(parent: Path, with_analysis=False):
         raise
 
 
-def verify(folder: Path):
-    folder = folder.expanduser()
+def _manifest(folder):
     manifest = folder / MANIFEST
     if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 4096:
         raise ValueError("Missing or invalid manifest.")
     report = json.loads(manifest.read_bytes())
     if not isinstance(report, dict) or report.get("format") != 1:
         raise ValueError("Unsupported backup.")
+    return report
+
+
+def verify(folder: Path):
+    folder = folder.expanduser()
+    report = _manifest(folder)
     actual = _inspect(folder, report.get("analysis") is not None)
     if actual != report:
         raise ValueError("Backup does not match its manifest.")
     return _summary(folder, actual)
+
+
+def restore(folder: Path, destination: Path):
+    """Check a working copy on the destination volume before making it available."""
+    folder = folder.expanduser().resolve(strict=True)
+    destination = destination.expanduser()
+    if destination.exists() or destination.is_symlink() or destination.resolve().is_relative_to(folder):
+        raise ValueError("Choose a new working directory outside the snapshot.")
+    report = _manifest(folder)
+    source = folder / "crumbs.db"
+    _standalone(source)
+    with_analysis = report.get("analysis") is not None
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".crumbs-restore-", dir=destination.parent) as tmp:
+        staged = Path(tmp)
+        if _copy(source, staged / "crumbs.db").hex() != report.get("database_sha256"):
+            raise ValueError("Database checksum mismatch.")
+        if _inspect(staged, with_analysis, folder / "analysis") != report:
+            raise ValueError("Copy does not match the snapshot.")
+        # Reserve a fresh directory exclusively, even if an empty one appeared
+        # during verification. Publish the database last. Never merge folders.
+        destination.mkdir(mode=0o700)
+        if with_analysis:
+            (staged / "analysis").rename(destination / "analysis")
+        (staged / "crumbs.db").rename(destination / "crumbs.db")
+        _sync_directory(destination)
+        _sync_directory(destination.parent)
+    return {**_summary(folder, report), "restored": True}

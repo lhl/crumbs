@@ -129,3 +129,52 @@ class BackupTests(TestCase):
         with self.assertRaises(ValueError):
             backup.create(self.snapshots)
         self.assertFalse(list(self.snapshots.iterdir()))
+
+    def test_restore_is_separate_with_only_verified_files(self):
+        self.photos()
+        for mode in ((), ("--with-analysis",)):
+            snap = self.snapshots / self.invoke("backup", self.snapshots, *mode)["snapshot"]
+            unrelated = snap / "unrelated.txt"
+            unrelated.write_bytes(b"omit")
+            dest = self.root / ("with-images" if mode else "database")
+            restored = self.invoke("restore-backup", snap, dest)
+            self.assertTrue(restored["restored"])
+            self.assertEqual(restored["analysis_included"], bool(mode))
+            self.assertFalse((dest / backup.MANIFEST).exists())
+            self.assertFalse((dest / unrelated.name).exists())
+            self.assertEqual(len(list((dest / "analysis").glob("*.jpg"))), 3 if mode else 0)
+            with closing(db.connect(dest / "crumbs.db")) as copy, copy:
+                db.init_schema(copy)
+                copy.execute("UPDATE visits SET status='restored' WHERE id=1")
+            self.assertEqual(self.live.execute("SELECT status FROM visits WHERE id=1").fetchone()[0], "synthetic")
+            self.assertTrue(backup.verify(snap)["verified"])
+            with self.assertRaises(ValueError):
+                backup.restore(snap, dest)
+            with closing(sqlite3.connect(dest / "crumbs.db")) as copy:
+                self.assertEqual(copy.execute("SELECT status FROM visits WHERE id=1").fetchone()[0], "restored")
+
+    def test_restore_refuses_overlap_and_checks_images_before_publication(self):
+        self.photos()
+        snap = self.snapshots / self.invoke("backup", self.snapshots, "--with-analysis")["snapshot"]
+        empty = self.root / "empty"
+        empty.mkdir()
+        for existing in (self.root, self.path, snap, snap / "nested", empty):
+            with self.assertRaises(ValueError):
+                backup.restore(snap, existing)
+        target = self.root / "recovered"
+        (snap / "analysis/hash2.jpg").unlink()
+        with self.assertRaises(ValueError):
+            backup.restore(snap, target)
+        self.assertFalse(target.exists())
+        self.assertFalse(list(self.root.glob(".crumbs-restore-*")))
+        self.assertFalse(list(empty.iterdir()))
+
+    def test_empty_archive_can_include_an_empty_analysis_set(self):
+        empty = self.root / "unused.db"
+        with closing(db.connect(empty)) as c:
+            db.init_schema(c)
+        with patch.multiple(config, DB_PATH=empty, ANALYSIS_DIR=self.root / "absent"):
+            snap = self.snapshots / self.invoke("backup", "--with-analysis")["snapshot"]
+        dest = self.root / "recovered"
+        self.assertEqual(backup.restore(snap, dest)["photos"], 0)
+        self.assertFalse(list((dest / "analysis").iterdir()))

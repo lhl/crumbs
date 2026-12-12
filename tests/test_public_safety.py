@@ -11,7 +11,8 @@ class SafetyTests(TestCase):
         for path in ("legacy.creds", "nested/private.ICS", "calendar.ical", "archive.db", "x.sqlite3-shm",
                      "x.sqlite-wal", "x.db-journal", "data/.env.example", "非公開.ics", "raw.DNG",
                      "message.eml", "mail.MBOX", "nested/crumbs-snapshot.json",
-                     "other/crumbs-20250101T012345Z-test/analysis/test.jpg"):
+                     "other/crumbs-20250101T012345Z-test/analysis/test.jpg",
+                     ".crumbs-restore-test/analysis/test.jpg", "recovered/analysis/" + "a"*64 + ".jpg"):
             self.assertTrue(guard.path_violation(path))
         for path in ("docs/calendar.md", ".env.example", "tests/test_public_safety.py"):
             self.assertIsNone(guard.path_violation(path))

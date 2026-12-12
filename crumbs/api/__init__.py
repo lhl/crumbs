@@ -30,7 +30,7 @@ from .guard import error
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "crumbs-skill.md"
 Identifier = Annotated[int, PathParam(gt=0, lt=2**63)]
 Positive = Annotated[int, Query(gt=0, le=2**31 - 1)]
-ReviewKind = Literal["place", "checkin", "sign", "regroup", "unknown-food"]
+ReviewKind = Literal["place", "checkin", "sign", "regroup", "unknown-food", "manual"]
 Latitude = Annotated[float | None, Query(ge=-90, le=90, include_in_schema=False)]
 Longitude = Annotated[float | None, Query(ge=-180, le=180, include_in_schema=False)]
 Start = Annotated[str | None, Query(alias="from")]
@@ -451,6 +451,15 @@ def create_app(conn) -> FastAPI:
             return error(400, str(e))
         except sqlite3.Error:
             return error(503, "Could not save. Please try again.")
+
+    @owner.post("/review/reopen")
+    def reopen_review(item: contract.ReopenReview):
+        from ..review import reopen
+
+        try:
+            return reopen(conn, **item.model_dump())
+        except ValueError:
+            return error(409, "Answer or photos changed. Refresh Review places.")
 
     @owner.post("/review/{id}")
     def answer(id: Identifier, review: contract.Review):

@@ -206,7 +206,7 @@ CREATE TABLE IF NOT EXISTS corrections (
     id INTEGER PRIMARY KEY,
     target TEXT NOT NULL DEFAULT 'visit_place',  -- what was corrected
     media_ids_json TEXT NOT NULL,        -- the photos the answer was about
-    status TEXT NOT NULL,                -- confirmed | rejected | named | skipped
+    status TEXT NOT NULL,                -- confirmed | rejected | named | skipped | reopened
     place_id INTEGER REFERENCES places(id),
     answer_json TEXT NOT NULL,           -- the answer as given
     question TEXT,                       -- the question shown, if any

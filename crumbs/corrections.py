@@ -16,7 +16,8 @@ removed them) is kept but not projected; `reproject` reports it as orphaned.
 
 import json
 
-ANSWER_STATUS = {"confirm": "confirmed", "reject": "rejected", "name": "named", "skip": "skipped"}
+ANSWER_STATUS = {"confirm": "confirmed", "reject": "rejected", "name": "named",
+                 "skip": "skipped", "reopen": "reopened"}
 
 
 def visit_media_ids(conn, visit_id: int) -> list[int]:
@@ -93,15 +94,22 @@ def reproject(conn, question_algo: str) -> dict:
                 "VALUES (?, ?, 'regroup', 100, 'corrections-v1')",
                 (visit_id, "The photos in this stop changed. What place do they show?"))
             continue
+        if c["status"] == "reopened":
+            from .reconcile import owner_question
+
+            owner_question(conn, visit_id, c["id"])
+            stats["projected"] += 1
+            continue
         if c["status"] != "skipped":
             conn.execute(
                 "INSERT OR REPLACE INTO visit_resolutions (visit_id, top_place_id, status, tier, reasons_json, created_by) "
                 "VALUES (?, ?, ?, 'user', ?, 'user')",
                 (visit_id, c["place_id"], c["status"], c["answer_json"]))
+        skipped = c["status"] == "skipped" and json.loads(c["answer_json"]).get("answer") != "reject"
         conn.execute(
             "INSERT OR REPLACE INTO review_questions (visit_id, question, status, answer, created_by) "
             "VALUES (?, ?, ?, ?, ?)",
             (visit_id, c["question"] or "(answered before regrouping)",
-             "skipped" if c["status"] == "skipped" else "answered", c["answer_json"], question_algo))
+             "skipped" if skipped else "answered", c["answer_json"], question_algo))
         stats["projected"] += 1
     return stats

@@ -193,6 +193,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(filtered["open_by_kind"], {"unknown-food": 1})
         self.assertEqual(filtered["calibration"]["positives"], 1)
         self.assertEqual(filtered["calibration"]["needed"], 29)
+        reopen = urllib.request.Request(base + "/v1/review/reopen", headers=auth,
+                                        data=json.dumps(filtered["history"][0]["reopen"]).encode())
+        with urllib.request.urlopen(reopen, timeout=3) as r:
+            new_id = json.load(r)["question_id"]
+        self.assertGreater(new_id, 11)
+        self.assertEqual(inbox()["question"]["question_id"], new_id)
+        with self.assertRaises(urllib.error.HTTPError) as stale:
+            urllib.request.urlopen(reopen, timeout=3)
+        self.assertEqual(stale.exception.code, 409)
 
     def test_review_and_preview_routes_on_empty_store(self):
         base = self.start_server()
@@ -271,7 +280,8 @@ class ApiTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     get(path, "synthetic-owner")
                 self.assertEqual(err.exception.code, code)
-            for path in ("/v1/review/1", "/v1/current", "/v1/labels/1", "/v1/lodging", "/v1/trip-name"):
+            for path in ("/v1/review/1", "/v1/review/reopen", "/v1/current", "/v1/labels/1",
+                         "/v1/lodging", "/v1/trip-name"):
                 req = urllib.request.Request(base + path, method="POST", data=b'{"lat": 1, "lon": 2}',
                                              headers={"Authorization": "Bearer synthetic-agent"})
                 with self.subTest(path=path):

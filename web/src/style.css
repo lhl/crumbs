@@ -146,6 +146,9 @@ body.demo .maplibregl-ctrl-top-right { display: none !important; }
 #inbox .candidate > span { color: #52665d; font-size: 13px; }
 #inbox .candidate button { color: #14523f; border-color: #95bdae; }
 #inbox time { font-size: 12px; color: #586761; }
+#inbox-history summary { margin-top: 6px; color: #14523f; cursor: pointer; font-weight: 600; }
+#inbox-history p { margin: 6px 0; }
+#inbox-history [role=status] { color: #9a3518; }
 @media (max-width: 720px) {
   .inbox-layout { grid-template-columns: minmax(0, 1fr); }
   .inbox-bar h1 { width: 100%; }

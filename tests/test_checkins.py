@@ -89,6 +89,11 @@ class EvidenceTests(TestCase):
         self.assertIsNone(checkins.evidence(c, 1))
         self.assertNotEqual(ask.visit_place(c, 1)["name"], "Synthetic Bell")
         self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 1)
+        review.reopen(c, **review.inbox(c)["history"][0]["reopen"])
+        reopened = review.inbox(c)["question"]
+        self.assertEqual(reopened["kind"], "checkin")
+        self.assertEqual(reopened["visit"]["place"]["status"], "candidate-checkin")
+        self.assertEqual(reopened["subject"], "Synthetic Bell")
 
 
 class CheckinTimelineTests(TestCase):

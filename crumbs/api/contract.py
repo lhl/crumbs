@@ -19,6 +19,12 @@ class Review(BaseModel):
     choice: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
+class ReopenReview(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    revision: int = Field(gt=0, lt=2**63)
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class FoursquareSync(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     scope: Literal["checkins"]

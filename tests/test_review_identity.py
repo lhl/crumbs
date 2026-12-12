@@ -16,6 +16,65 @@ def fixture():
 
 
 class ReviewIdentityTests(TestCase):
+    def test_reopen_is_durable_but_keeps_the_old_question_closed(self):
+        c = fixture()
+        self.addCleanup(c.close)
+        reconcile.reconcile_all(c)
+        original = review.inbox(c, kind="place")["question"]["question_id"]
+        review.answer_question(c, original, "confirm")
+        old = review.inbox(c)["history"][0]["reopen"]
+        self.assertEqual(calibrate.progress(c)["positives"], 1)
+        qid = review.reopen(c, **old)["question_id"]
+        info = review.inbox(c)
+        self.assertEqual([a["status"] for a in info["history"]], ["reopened", "confirmed"])
+        self.assertFalse(any(a["reopen"] for a in info["history"]))
+        self.assertEqual(info["question"]["question_id"], qid)
+        self.assertGreater(qid, original)
+        self.assertEqual(info["calibration"]["answers"], 0)
+        self.assertNotEqual(ask.visit_place(c, 1)["status"], "confirmed")
+        with self.assertRaises(ValueError):
+            review.answer_question(c, original, "confirm")
+        with self.assertRaises(ValueError):
+            review.reopen(c, **old)
+        with c:
+            c.execute("DELETE FROM review_questions")
+            c.execute("DELETE FROM visit_resolutions")
+            corrections.reproject(c, reconcile.ALGO)
+        self.assertIsNotNone(review.inbox(c)["question"])
+        reconcile.reconcile_all(c, budget=0)
+        next_q = review.inbox(c)["question"]
+        self.assertEqual(next_q["kind"], "place")
+        self.assertGreater(next_q["question_id"], qid)
+        review.answer_question(c, next_q["question_id"], "reject")
+        self.assertEqual(calibrate.progress(c)["negatives"], 1)
+        self.assertEqual(review.inbox(c)["counts"], {"answered": 1})
+        self.assertEqual(c.execute("SELECT count(*) FROM corrections").fetchone()[0], 3)
+
+    def test_reopen_detects_rebuilt_or_changed_stops(self):
+        c = fixture()
+        self.addCleanup(c.close)
+        reconcile.reconcile_all(c)
+        q = review.inbox(c, kind="sign")["question"]
+        review.answer_question(c, q["question_id"], "skip")
+        old = review.inbox(c)["history"][0]["reopen"]
+        self.assertTrue(old)
+        with c:
+            c.execute("DELETE FROM review_questions")
+            c.execute("DELETE FROM visit_resolutions")
+            corrections.reproject(c, reconcile.ALGO)
+        with self.assertRaises(ValueError):
+            review.reopen(c, **old)
+        current = review.inbox(c)["history"][0]["reopen"]
+        with c:
+            c.execute("UPDATE visit_media SET visit_id=4 WHERE media_id=100")
+        with self.assertRaises(ValueError):
+            review.reopen(c, **current)
+        self.assertIsNone(review.inbox(c)["history"][0]["reopen"])
+        with c:
+            c.execute("UPDATE visit_media SET visit_id=1 WHERE media_id=100")
+        review.reopen(c, **current)
+        self.assertEqual(review.inbox(c)["question"]["kind"], "sign")
+
     def test_confirming_an_alternative_survives_regrouping(self):
         c = fixture()
         self.addCleanup(c.close)

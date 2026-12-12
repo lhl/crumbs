@@ -16,7 +16,7 @@ and answered questions alone. Each question accepts one answer. A fresh question
 import hmac
 import json
 
-from . import calibrate, checkins, corrections
+from . import calibrate, checkins, corrections, reconcile
 from .ask import _latest_extractions, visit_card
 
 ANSWERS = ("confirm", "reject", "name", "skip", "select")
@@ -90,13 +90,7 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
             answer = "skip"
 
         if q["kind"] == "place" and answer in ("confirm", "reject", "select"):
-            current = conn.execute(
-                """SELECT r.top_place_id, p.name FROM visit_resolutions r
-                   JOIN places p ON p.id=r.top_place_id
-                   WHERE r.visit_id=? AND r.created_by!='user' AND EXISTS (
-                       SELECT 1 FROM visit_place_candidates c
-                       WHERE c.visit_id=r.visit_id AND c.place_id=p.id)
-                   ORDER BY r.id DESC LIMIT 1""", (q["visit_id"],)).fetchone()
+            current = reconcile.current_candidate(conn, q["visit_id"])
             if not current or current[0] != top or (q["subject"] and current[1] != q["subject"]):
                 raise ValueError("candidate changed, refresh review")
         if answer == "select":
@@ -127,6 +121,45 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
     return {"ok": True, "question_id": question_id, "answer": record["answer"], "visit": card}
 
 
+def _editable(conn, row):
+    """Offer a change only for the answer still active on these exact photos."""
+    if row["status"] == "reopened":
+        return None
+    media = json.loads(row["media_ids_json"])
+    if not media:
+        return None
+    q = conn.execute(
+        """SELECT q.id, q.visit_id FROM visit_media vm JOIN review_questions q ON q.visit_id=vm.visit_id
+           WHERE vm.media_id=? AND q.status IN ('answered','skipped') AND q.answer=?
+             AND NOT EXISTS (SELECT 1 FROM corrections c WHERE c.target='visit_place'
+                             AND c.media_ids_json=? AND c.id>?)""",
+        (media[0], row["answer_json"], row["media_ids_json"], row["id"])).fetchone()
+    if not q or corrections.visit_media_ids(conn, q["visit_id"]) != media:
+        return None
+    secret = conn.execute("SELECT archive_key FROM import_control").fetchone()[0]
+    basis = [q["id"], q["visit_id"], row["id"], row["answer_json"], media]
+    key = hmac.digest(secret, b"reopen:" + json.dumps(basis).encode(), "sha256").hex()
+    return q, {"revision": row["id"], "key": key}
+
+
+def reopen(conn, revision: int, key: str) -> dict:
+    """Withdraw the current projection and retain both actions in the durable log."""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM corrections WHERE target='visit_place' AND id=?", (revision,)).fetchone()
+        current = _editable(conn, row) if row else None
+        if not current or current[1]["key"] != key:
+            raise ValueError("Answer or photos changed. Refresh Review places.")
+        q, _ = current
+        vid = q["visit_id"]
+        conn.execute("DELETE FROM review_questions WHERE id=?", (q["id"],))
+        conn.execute("DELETE FROM visit_resolutions WHERE visit_id=? AND created_by='user'", (vid,))
+        new = corrections.record(conn, vid, "reopen", {"answer": "reopen", "previous": revision},
+                                 question=row["question"])
+        question = reconcile.owner_question(conn, vid, new)
+    return {"ok": True, "question_id": question}
+
+
 def inbox(conn, *, kind=None):
     """The owner's next question, supporting candidates and recent answers."""
     with conn:
@@ -148,13 +181,15 @@ def inbox(conn, *, kind=None):
             )
         history = []
         for r in conn.execute(
-                """SELECT c.status, c.question, c.created_at, c.answer_json, p.name
+                """SELECT c.*, p.name
                    FROM corrections c LEFT JOIN places p ON p.id = c.place_id
                    WHERE c.target = 'visit_place' ORDER BY c.id DESC LIMIT 20"""):
             answer = json.loads(r["answer_json"])
+            editable = _editable(conn, r)
             status = "rejected sign" if answer.get("rejected_sign") else r["status"]
             history.append({"status": "rejected check-in" if answer.get("rejected_checkin") else status,
                             "name": answer.get("name") or answer.get("subject") or r["name"],
-                            "question": r["question"], "created_at": r["created_at"]})
+                            "question": r["question"], "created_at": r["created_at"],
+                            "reopen": editable[1] if editable else None})
     return {"question": question, "counts": counts, "history": history,
             "open_by_kind": by_kind, "calibration": calibration}

@@ -27,6 +27,12 @@ Open **Review places** and choose **Place candidates** in **Show** to focus on d
 
 Look under **Nearby candidates** for up to five directory listings. If you recognize another listing, choose **Confirm this place** beside it. Your confirmation attaches to that listing. The original suggestion stays visible in History and receives no rejection. **Save name** records just the name, which can be useful when the place is missing from the list. Choose **Skip** if you are unsure.
 
+### Revise an answer or a skip
+
+Under **Recent answers**, expand **Review again** and choose **Reopen question**. Crumbs withdraws the current answer, removes it from the next calibration report and puts a fresh question at the front of **All questions**. The prompt follows the current evidence, which may have changed. The previous answer stays in the log. Reopening never changes previously fitted weights.
+
+Recent answers shows the last 20 actions. Only a current answer or skip that still matches the exact photos can be reopened here. If the stop was rebuilt in another tab, refresh before editing. Open owner requests stay in the queue across reranking, even if the automatic question budget is zero.
+
 `crumbs calibrate` reports how many stops have a confirmation or rejection of a specific directory candidate that still has evidence. A typed name may be an alias, so it supplies no yes or no judgment. Skips, sign readings and check-in answers also stay out of calibration. Each stop counts at most once.
 
 With at least 30 eligible answers including both confirmations and rejections, the report fits new weights. Its accuracy is measured on those same answers. To use the fit, run `crumbs calibrate --apply` and then `crumbs reconcile`. To return to hand-set weights, run `crumbs calibrate --reset` and then `crumbs reconcile`. Neither option changes owner answers.

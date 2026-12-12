@@ -23,7 +23,8 @@ the candidate)), where uncertainty is highest for a close call between
 candidates and lowest near a confident score; a place many visits point to
 matters more, but one answer settles one visit, so the open set holds at
 most one question per candidate place and one per sign text. Answered or
-skipped visits are never asked again; open questions are re-ranked each run.
+skipped visits stay settled until the owner requests another review.
+Only automatically ranked questions are subject to the queue budget.
 """
 
 import json
@@ -38,6 +39,8 @@ from .timeutil import utc_ms
 ALGO = "reconcile-v2(evidence-score,ranked-queue)"
 PREFIX = "reconcile-"
 QUESTION_BUDGET = 50
+OWNER_REQUEST = "owner-review"
+OWNER_PRIORITY = 1_000_000
 
 # Hand-set at the hackathon (AUDIT BUG-14: never calibrated). `crumbs
 # calibrate` fits replacements from owner answers once there are enough.
@@ -148,6 +151,39 @@ def _unmatched_sign(conn, visit_id: int):
     return None
 
 
+def current_candidate(conn, visit_id):
+    return conn.execute(
+        """SELECT p.id, p.name FROM places p WHERE p.id=(
+               SELECT top_place_id FROM visit_resolutions
+               WHERE visit_id=?1 AND created_by!='user' ORDER BY id DESC LIMIT 1
+           ) AND EXISTS (SELECT 1 FROM visit_place_candidates c WHERE c.visit_id=?1 AND c.place_id=p.id)""",
+        (visit_id,)).fetchone()
+
+
+def owner_question(conn, visit_id: int, revision: int) -> int:
+    """Reopen against today's evidence, even for a stop outside the ranked queue."""
+    top = current_candidate(conn, visit_id)
+    ref = checkins.evidence(conn, visit_id)
+    media = place = checkin = subject = None
+    if ref and (not top or ref["place_id"] != top["id"]):
+        kind, checkin, subject = "checkin", ref["id"], ref["name"]
+        text = f"A nearby check-in names “{subject}”. Was that this stop?"
+    elif top:
+        kind, place, subject = "place", top["id"], top["name"]
+        text = f"Was this {subject}?"
+    elif sign := _unmatched_sign(conn, visit_id):
+        kind, media, subject = "sign", sign[0], sign[1][:200]
+        text = f"A photo here reads “{subject[:60]}”. Was that the name of this place?"
+    else:
+        kind, text = "manual", "Which place do these photos show?"
+    row = conn.execute(
+        """INSERT OR REPLACE INTO review_questions
+           (visit_id,question,kind,priority,place_id,media_id,subject,checkin_id,created_by)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
+        (visit_id, text, kind, OWNER_PRIORITY + revision, place, media, subject, checkin, OWNER_REQUEST))
+    return row.lastrowid
+
+
 def reconcile_all(conn, budget: int = QUESTION_BUDGET) -> dict:
     from . import runs
 
@@ -224,6 +260,12 @@ def _reconcile(conn, w: dict, budget: int) -> dict:
                          "photos": photos, "question": "You took food photos here, but no restaurant nearby is "
                                                        "known. Do you remember the place?"})
 
+    # Regrouping restores the requests before map candidates and check-in
+    # links exist. Refresh them only after the new evidence is available.
+    requests = conn.execute("SELECT visit_id,priority FROM review_questions WHERE created_by=? AND status='open'",
+                            (OWNER_REQUEST,)).fetchall()
+    for vid, priority in requests:
+        owner_question(conn, vid, int(priority) - OWNER_PRIORITY)
     shared = Counter(a["place_id"] for a in asks if a["place_id"])
     for a in asks:
         bonus = 1 + 0.5 * math.log2(shared[a["place_id"]]) if a["place_id"] else 1.0

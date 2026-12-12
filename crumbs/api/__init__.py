@@ -522,6 +522,18 @@ def create_app(conn) -> FastAPI:
 
         return {"questions": open_questions(conn, limit=min(limit, 100), kind=kind)}
 
+    @owner.get("/review/{id}/directory")
+    def review_directory(request: Request, id: Identifier, q: str = "", sector: Sector | None = None,
+                         offset: Annotated[int, Query(ge=0, lt=2**63)] = 0):
+        from ..directory_review import page
+
+        if any(k not in ("q", "sector", "offset") or len(v) != 1 for k, v in _params(request).items()):
+            return error(400, "invalid directory parameters")
+        try:
+            return page(conn, id, q=q, sector=sector, offset=offset)
+        except LookupError:
+            return error(404, "Question unavailable. Refresh review.")
+
     @owner.post("/current")
     def post_current(position: contract.Position):
         at = current.record(conn, position.lat, position.lon, position.accuracy_m)

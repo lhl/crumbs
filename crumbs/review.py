@@ -16,7 +16,7 @@ and answered questions alone. Each question accepts one answer. A fresh question
 import hmac
 import json
 
-from . import calibrate, checkins, corrections, reconcile
+from . import calibrate, checkins, corrections, directory_review, reconcile
 from .ask import _latest_extractions, visit_card
 
 ANSWERS = ("confirm", "reject", "name", "skip", "select")
@@ -100,7 +100,11 @@ def answer_question(conn, question_id: int, answer: str, name: str | None = None
             options = _candidates(conn, q["visit_id"], question_id, top)
             selected = next((p for p in options if p.get("choice") == choice), None)
             if not selected:
-                raise ValueError("candidate changed, refresh review")
+                selected = directory_review.selected(conn, q, choice)
+                if not selected:
+                    raise ValueError("candidate changed, refresh review")
+                record.update(selection_source="directory", sector=selected["sector"],
+                              distance_m=selected["distance_m"], directory_source=selected["source"])
             top, answer = selected["id"], "confirm"
             record.update(selected_place_id=top, name=selected["name"])
         elif answer in ("confirm", "reject"):

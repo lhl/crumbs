@@ -31,6 +31,14 @@ Look under **Nearby candidates** for up to five directory listings. If you recog
 
 When a later import renames a listing, your answer keeps the name you reviewed. Ask can still find the stop by its confirmed name. Older answers without a recorded name use the current listing.
 
+### Search beyond the ranked candidates
+
+The owner can request `GET /v1/review/{id}/directory` for an open question. It returns up to ten listings per page in distance order within 150 m of the photo stop. A stop with no position returns `located: false`. Search uses only the imported directory. The list can miss a business or include several nearby branches.
+
+Supply `q` for a substring of a name or alias (up to 120 characters), `sector` for `food`, `lodging`, `transport`, `attraction` or `shop`, and `offset` from `next` or `previous` to page. The search folds case, Unicode width and punctuation. A result can include the alias that matched.
+
+Send `{"answer":"select","choice":"…"}` with the returned `choice` to `POST /v1/review/{id}`. The listing already in the question uses the regular confirm action. Refresh if a listing, question or stop has changed. Selecting a place outside the ranked list preserves the existing scores and adds no calibration example unless the stop also has candidate evidence for that listing.
+
 ### Revise an answer or a skip
 
 Under **Recent answers**, expand **Review again** and choose **Reopen question**. Crumbs withdraws the current answer, removes it from the next calibration report and puts a fresh question at the front of **All questions**. The prompt follows the current evidence, which may have changed. The previous answer stays in the log. Reopening never changes previously fitted weights.

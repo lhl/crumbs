@@ -26,7 +26,7 @@ class ModelHandler(BaseHTTPRequestHandler):
     bodies = []
     unavailable = False
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
@@ -134,6 +134,12 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(body["temperature"], 0.2)
                 self.assertFalse(any(key.startswith("dry_") for key in body))
                 self.assertEqual(body["messages"][0]["content"][1]["text"], extract.PROMPT)
+                for retry in (False, True):
+                    body, method = classify._request(target, "synthetic", retry=retry)
+                    self.assertEqual(method, "classify-v1-long" if retry else "classify-v1")
+                    self.assertEqual(body["max_tokens"], 32768 if retry else 8192)
+                    self.assertFalse(any(key.startswith("dry_") for key in body))
+                    self.assertEqual(body["messages"][0]["content"][1]["text"], classify.PROMPT)
 
     def test_indeterminate_without_clues_is_an_abstention(self):
         blank = {**EVIDENCE, "visible_text": " \n ", "cannot_determine": True}
@@ -258,8 +264,25 @@ class PipelineTests(unittest.TestCase):
         with patch.object(model_endpoints.urllib.request.OpenerDirector, "open", side_effect=response):
             result = classify.classify_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"]["category"], "food")
-        self.assertEqual(result["created_by"], "classify-v1-long")
-        self.assertEqual([b["max_tokens"] for b in bodies], [8192, 32768])
+        self.assertEqual(result["created_by"], "classify-v2-dry-long")
+        self.assertEqual([b["max_tokens"] for b in bodies], [1024, 2048])
+        self.assertEqual(bodies[0]["messages"][0]["content"][1]["text"], classify.PROMPT)
+        self.assertNotIn("dry_multiplier", bodies[0])
+        self.assertTrue(bodies[1]["messages"][0]["content"][1]["text"].endswith(classify.SHORT_READ))
+        self.assertEqual(bodies[1]["dry_multiplier"], 0.8)
+        self.assertEqual(bodies[0]["messages"][0]["content"][0], bodies[1]["messages"][0]["content"][0])
+
+    def test_gguf_tag_distinguishes_first_pass_from_exhausted_retries(self):
+        for reason, limit in (("stop", 1), ("length", 2)):
+            choice = {"message": {"content": json.dumps(TRIAGE)}, "finish_reason": reason}
+            with self.subTest(reason=reason), patch.object(model_endpoints, "chat", return_value={"choices": [choice]}) as send:
+                if limit == 1:
+                    result = classify.classify_one(self.analysis / "hash1.jpg")
+                    self.assertEqual(result["created_by"], "classify-v2-local")
+                else:
+                    with self.assertRaisesRegex(ValueError, "token budget"):
+                        classify.classify_one(self.analysis / "hash1.jpg")
+                self.assertEqual(send.call_count, limit)
 
     def test_classification_rejects_truncated_and_malformed_outputs(self):
         cases = [(TRIAGE, "length"),

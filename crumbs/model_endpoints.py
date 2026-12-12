@@ -15,6 +15,8 @@ from . import config
 SHISA_URL = "https://api.shisa.ai/openai/v1"
 SHISA_DECISION = "shisa-ai/shisa-de-2.1"
 SHISA_GENERAL = "office-pool/Qwen4-35B-A3B-Unbound"
+# Local llama.cpp sampling settings for a second attempt at a looping read.
+GLIMMER_DRY = {"dry_multiplier": 0.8, "dry_allowed_length": 6, "dry_penalty_last_n": 128}
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,10 @@ class Endpoint:
     @property
     def checkpoint(self):
         return self.model or config.GLIMMER_CHECKPOINT
+
+    @property
+    def local_glimmer_gguf(self):
+        return self.local and self.provider == "glimmer" and not self.model
 
     def key(self):
         key = os.environ.get(self.key_env) if self.key_env else None

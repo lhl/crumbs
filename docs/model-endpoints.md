@@ -20,6 +20,8 @@ This starts one local server. Stop it with Ctrl+C to release memory. In a second
 
 ### Long transcription retries
 
+For local Glimmer GGUF classification, Crumbs allows 1,024 output tokens. If that limit is reached it retries once, asks for a concise response and uses repetition control with a 2,048-token budget. The longest of 440 saved local comparison reads took 417 output tokens. These limits leave room for image inputs in the tested context window. The method is `classify-v2-local` or `classify-v2-dry-long` on retry.
+
 If a photo reading hits its 1,100-token limit or fails field validation, Crumbs tries once more with 4,096 tokens. A refusal or content filter stops the read. For the loopback Glimmer GGUF server, the second request asks for each line once and uses [llama.cpp DRY sampling](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md) to reduce repetition. A successful retry appears as `extract-v2-dry-long` in [stop evidence](history.md). The extra sampling parameters stay off hosted and FP8 requests.
 
 An interrupted answer can contain valid-looking JSON. Crumbs discards it and leaves the photo eligible for a later run. A complete response can still omit text or misread it. Check the photo itself before relying on a name.

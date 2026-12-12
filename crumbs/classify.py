@@ -45,6 +45,11 @@ PROMPT = (
     "Leave the list empty rather than guessing."
 )
 
+SHORT_READ = (
+    "Choose a single category and confidence level. Include each visible evidence type at most once. "
+    "No transcription or commentary. Keep the JSON short."
+)
+
 
 EVIDENCE_ENUM = list(labels.EVIDENCE)
 _EVIDENCE_HINTS = [
@@ -85,6 +90,26 @@ def _extract_json(content: str) -> dict:
     return json.loads(content[start : end + 1])
 
 
+def _request(target, image_url, retry=False):
+    # The longest measured local GGUF classification on 440 photos used 417
+    # tokens. A looping response can otherwise exceed the server context.
+    if target.local_glimmer_gguf:
+        budget = 2048 if retry else 1024
+        method = "classify-v2-dry-long" if retry else "classify-v2-local"
+    else:
+        budget = 32768 if retry else 8192
+        method = "classify-v1-long" if retry else "classify-v1"
+    dry = retry and target.local_glimmer_gguf
+    body = model_endpoints.structured_body(target,
+        [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": image_url}},
+            {"type": "text", "text": PROMPT + " " + SHORT_READ if dry else PROMPT},
+        ]}], budget, SCHEMA)
+    if dry:
+        body.update(model_endpoints.GLIMMER_DRY)
+    return body, method
+
+
 def classify_one(image_path: Path, *, target=None) -> dict:
     target = target or model_endpoints.endpoint("decision")
     if target.provider == "shisa-de":
@@ -92,15 +117,9 @@ def classify_one(image_path: Path, *, target=None) -> dict:
 
         with client(target) as decision:
             return classify_photo(decision, image_path, target)
-    # reasoning_effort=none is measured to cut this read from ~51 s to ~25 s
-    # on text-heavy photos; the template still emits a short reasoning trace.
-    body = model_endpoints.structured_body(target,
-        [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": model_image(image_path, target)}},
-            {"type": "text", "text": PROMPT},
-        ]}], 8192, SCHEMA)
-    for budget in (8192, 32768):
-        body["max_tokens"] = budget
+    image_url = model_image(image_path, target)
+    for retry in (False, True):
+        body, method = _request(target, image_url, retry)
         resp = model_endpoints.chat(target, body, timeout=900)
         choice = resp["choices"][0]
         if not model_endpoints.retryable_length(choice):
@@ -115,8 +134,7 @@ def classify_one(image_path: Path, *, target=None) -> dict:
             not all(isinstance(item, str) for item in parsed["evidence_types"]) or
             parsed["confidence"] not in SCHEMA["properties"]["confidence"]["enum"]):
         raise ValueError("invalid classification fields")
-    return {"parsed": normalize_labels(parsed), "raw": resp, "content": content,
-            "created_by": "classify-v1-long" if budget > 8192 else "classify-v1"}
+    return {"parsed": normalize_labels(parsed), "raw": resp, "content": content, "created_by": method}
 
 
 def classification_targets(conn, *, target=None, labeled_only=False, cue=None):

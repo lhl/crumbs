@@ -90,14 +90,14 @@ def validate_extraction(parsed) -> dict:
 def _request(target, image_url, retry):
     # With a longer budget a dense menu can loop for thousands of tokens.
     # Only our local llama.cpp dialect uses DRY sampling on that second read.
-    dry = retry and target.local and target.provider == "glimmer" and not target.model
+    dry = retry and target.local_glimmer_gguf
     body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": image_url}},
             {"type": "text", "text": PROMPT + " " + LONG_READ if dry else PROMPT},
         ]}], 4096 if retry else 1100, SCHEMA)
     if dry:
-        body.update(dry_multiplier=0.8, dry_allowed_length=6, dry_penalty_last_n=128)
+        body.update(model_endpoints.GLIMMER_DRY)
         return body, "extract-v2-dry-long"
     if retry:
         body["temperature"] = 0.2

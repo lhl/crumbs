@@ -102,7 +102,11 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `6bd53dd`, `56e729e`, `ee592f4`, `53e4d36`, `be22772` | Skip empty live import batches, report JSON counts and stop sync on contradictory check-in pages. FEAT-SRC-01. |
 | `45444bb`, `2d10305` | Find uncertain readings and recovered labels in Photos. Request classifications for individual photos. Parts of FEAT-UI-02 and FEAT-MDL-08. |
 | `cd79915` | Measure the Ask context budget over every nonempty day in the local store. FEAT-AGT-02. |
-| `60af44d`, `2d902d8` | Recover originals by selected file and protect clock backfill from concurrent changes. |
+| `60af44d`, `2d902d8`, `6515865` | Recover originals by selected file, protect clock backfill from concurrent changes and check suspect GPS times against local offsets. |
+| `4c216a8`, `1f0900e` | Compare remaining photo reads offline and preview category and cue batches before sending photos. Parts of FEAT-MDL-08 and FEAT-UI-05. |
+| `31039e1`, `959f92d`, `d80d4c6`, `3215eb0` | Report JSON stage counts, guard in-flight photo results against archive edits and skip credential checks for fully cached work. |
+| `0f23d44` | Verify offline DINOv3 embeddings with the current processor, skip cached work and protect concurrent writes. FEAT-MDL-05. |
+| `643a8c9` | Measure the local Glimmer prompt on Strix Halo and report the decision methods behind each comparison. FEAT-MDL-08. |
 
 ### Current priorities
 
@@ -138,7 +142,7 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 - [x] Keep a separate copy of the analysis images.
 - [ ] Check representative Flighty, lodging and Timeline exports.
 - Status supports [file previews](pipeline.md#preview-a-structured-file), [batch inspection](pipeline.md#inspect-import-batches) and [local reconstruction](pipeline.md#rebuild-from-status). Both Status and the CLI [preview dependencies](pipeline.md#remove-an-import) before withdrawing a batch and can [back up the database](pipeline.md#back-up-the-archive).
-- A snapshot on a second local drive matched the contents of all 76 database tables. A [recovery test](pipeline.md#restore-to-a-new-directory) verified all 53,652 analysis images and 962 stop associations. The snapshot is private and unencrypted. It includes 53,557 older copies with metadata. Original photos and source exports need separate protection.
+- The latest database snapshot on a second local drive matched all 3,150,391 rows across 76 tables. It includes 962 inferred associations between check-ins and stops. A [recovery test](pipeline.md#restore-to-a-new-directory) checked the restored database against an earlier [image backup](pipeline.md#back-up-the-archive). All 53,652 JPEGs decoded and the combined checksum matched. Of these, 53,557 older copies have metadata. Both snapshots are private and unencrypted. Original photos and source exports need separate protection.
 - The [fixture](development.md#build-a-synthetic-archive) covers the main import sequence. [Booking email](msgvault.md) was exercised separately with generated mail. No personal mail is configured.
 - The main archive now includes 40 [TripIt records](itineraries.md) on 19 dates. These predate the current photo trips. [Airport comparisons](itineraries.md#check-ins-near-flight-times) yielded 58 nearby check-in matches across 22 planned departures and ten arrivals. Four of five [scheduled stays](itineraries.md#check-ins-near-a-planned-stay) had nearby lodging check-ins, with no exact normalized name match. Proximity cannot verify boarding or a particular stay.
 - The general iCalendar checks used an isolated store. Flighty, lodging-provider and Google Timeline coverage still need selected exports.
@@ -164,14 +168,17 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 
 #### 7. Evaluate models on representative inputs
 
-- [ ] Measure new production candidates on Strix Halo before changing routing or weights.
+- [x] Compare the local GGUF prompt on Strix Halo and run the generated model checks.
+- [ ] Collect explicit positive and negative decisions for signs, documents and other cues before expanding automatic photo reading.
+- The [new local Glimmer prompt](model-endpoints.md#local-glimmer-cue-comparison) found 55 of 63 marked cues on 123 held-out photos, compared with nine in saved local GGUF decisions. It selected 57 of 59 target photos and 23 others. Category agreement fell from 108 to 102. All 15 generated checks passed. No stored decisions were replaced.
+- The saved [Shisa DE comparisons](model-endpoints.md#estimate-extraction-workload) would require 86 additional readings with hosted decisions or 87 with local decisions on the same 440 labeled photos, holding the current vision model fixed. All 75 marked photos already have readings. Use [Status](pipeline.md#check-batch-size-before-sending-photos) to check the size of an actual request.
 - [6,178 usable SAM boxes](regions.md) are available. [Crop comparison](regions.md#compare-venue-name-readings) and [captioning](model-endpoints.md#describe-selected-photos) ran on generated Shisa examples. The main store has no captions.
 - [Per-cue evaluation](model-endpoints.md#check-a-single-cue) supports 68 visual questions with independent and prediction-guided samples.
 - Requiring a hosted Shisa sign prediction alongside a [SAM sign box](regions.md#estimate-additional-extraction-reads) reduced extra extraction candidates on the 440 labeled photos from 105 to 60. The active rule missed two of 71 targets marked for food or one of the five SAM cues. Both now have readings, as do all four additional targets marked for documents.
 - On 38 [repeat visits with competing venues](foursquare.md#compare-repeat-visits), nearest GPS agreed with the reference 29 times and DINOv3 agreed 28 times. A bounded NumPy index preserved the existing scores and outperformed the tested sqlite-vec setup.
-- [Local text retrieval](model-endpoints.md#index-dish-readings-and-captions) indexed 15,945 readings from 5,018 photos. In 97 translation probes with known target readings, 67 targets ranked within 24 nonliteral results. Indexing precomputes 1,392 recurring terms without saving searches.
+- [Local text retrieval](model-endpoints.md#index-dish-readings-and-captions) indexed 16,001 readings from 5,025 photos, covering 11,635 distinct terms. In 99 translation probes with known target readings, 67 targets ranked within 24 nonliteral results. Indexing precomputes 1,392 recurring terms without saving searches.
 - On 440 labeled photos, [eight fixed visual queries](model-endpoints.md#evaluate-visual-search-on-labeled-photos) retrieved 42 of 91 marks within the first 24 results per query. Six of these marks were absent in saved hosted Shisa DE tags and four in local Shisa DE tags. This remains an offline experiment.
-- Real extraction gains and the performance of new production models on Strix Halo remain unmeasured.
+- The value of additional readings still needs owner review. Measure new model candidates on Strix Halo before changing routing or scoring weights.
 
 ---
 

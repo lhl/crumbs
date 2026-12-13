@@ -324,6 +324,8 @@ On a Strix Halo CPU with eight threads and bfloat16, 97 queries had a target amo
 
 Timings exclude startup and the synthetic test. The evaluator uses bfloat16 when PyTorch reports AVX-512 BF16 support, float32 otherwise. No search results, place scores or production model settings change during this comparison.
 
+After adding 56 terms, the local EmbeddingGemma index covered 11,635 terms. All 97 original queries kept the same top-24 hit or miss outcome for nonliteral matches. Two additional queries gained target readings. Neither reached the first 24 results. The expanded test therefore found 67 of 99 targets within 24 nonliteral results.
+
 ## Index dish readings and captions
 
 Set up [a local text encoder](#evaluate-cross-language-retrieval) first. Use the same archive and model settings when building and searching.

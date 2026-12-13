@@ -375,9 +375,13 @@ class PipelineTests(unittest.TestCase):
         with patch.object(model_endpoints.urllib.request.OpenerDirector, "open", side_effect=response):
             result = classify.classify_one(self.analysis / "hash1.jpg")
         self.assertEqual(result["parsed"]["category"], "food")
-        self.assertEqual(result["created_by"], "classify-v2-dry-long")
+        self.assertEqual(result["created_by"], "classify-v3-dry-long")
         self.assertEqual([b["max_tokens"] for b in bodies], [1024, 2048])
-        self.assertEqual(bodies[0]["messages"][0]["content"][1]["text"], classify.PROMPT)
+        self.assertEqual(bodies[0]["messages"][0]["content"][1]["text"], classify.LOCAL_PROMPT)
+        self.assertEqual(bodies[1]["messages"][0]["content"][1]["text"], classify.LOCAL_PROMPT + " " + classify.SHORT_READ)
+        self.assertNotEqual(classify.LOCAL_PROMPT, classify.PROMPT)
+        for cue in classify.EVIDENCE_ENUM:
+            self.assertIn(cue, classify.LOCAL_PROMPT)
         self.assertNotIn("dry_multiplier", bodies[0])
         self.assertTrue(bodies[1]["messages"][0]["content"][1]["text"].endswith(classify.SHORT_READ))
         self.assertEqual(bodies[1]["dry_multiplier"], 0.8)
@@ -389,7 +393,7 @@ class PipelineTests(unittest.TestCase):
             with self.subTest(reason=reason), patch.object(model_endpoints, "chat", return_value={"choices": [choice]}) as send:
                 if limit == 1:
                     result = classify.classify_one(self.analysis / "hash1.jpg")
-                    self.assertEqual(result["created_by"], "classify-v2-local")
+                    self.assertEqual(result["created_by"], "classify-v3-local")
                 else:
                     with self.assertRaisesRegex(ValueError, "token budget"):
                         classify.classify_one(self.analysis / "hash1.jpg")

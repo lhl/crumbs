@@ -36,13 +36,23 @@ SCHEMA = {
     "required": ["category", "evidence_types", "confidence"],
 }
 
-PROMPT = (
+CATEGORY_PROMPT = (
     "You are cataloguing one photo from a personal travel/food history. "
     "Reply with JSON only, matching the schema. Rules: category is the single best fit "
     "(sightseeing = landmark/viewpoint/tourist scene; trip = travel context like transit, hotel, "
     "street abroad; personal = people/everyday life at home; food = dish, meal, menu, receipt, "
-    "restaurant food context; unknown = none fits). evidence_types lists what is visibly present. "
-    "Leave the list empty rather than guessing."
+    "restaurant food context; unknown = none fits). "
+)
+
+PROMPT = CATEGORY_PROMPT + "evidence_types lists what is visibly present. Leave the list empty rather than guessing."
+
+LOCAL_PROMPT = CATEGORY_PROMPT + (
+    "Choose evidence_types separately from category. Include only clear subjects of the photo. "
+    "Use dish for visible food. Use menu, receipt or document when that item is shown as a subject. "
+    "Its heading belongs to that item. Use sign for a prominent, legible place or business sign, "
+    "including in travel scenes. Use storefront for a clearly shown shopfront. "
+    "Other choices are interior, lodging, landmark, people, nature, other. "
+    "Ignore incidental background details and inferred objects. Leave the list empty if unsure."
 )
 
 SHORT_READ = (
@@ -91,19 +101,20 @@ def _extract_json(content: str) -> dict:
 
 
 def _request(target, image_url, retry=False):
-    # The longest measured local GGUF classification on 440 photos used 417
-    # tokens. A looping response can otherwise exceed the server context.
+    # Limit looping local replies while leaving room for the image and prompt.
     if target.local_glimmer_gguf:
+        prompt = LOCAL_PROMPT
         budget = 2048 if retry else 1024
-        method = "classify-v2-dry-long" if retry else "classify-v2-local"
+        method = "classify-v3-dry-long" if retry else "classify-v3-local"
     else:
+        prompt = PROMPT
         budget = 32768 if retry else 8192
         method = "classify-v1-long" if retry else "classify-v1"
     dry = retry and target.local_glimmer_gguf
     body = model_endpoints.structured_body(target,
         [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": image_url}},
-            {"type": "text", "text": PROMPT + " " + SHORT_READ if dry else PROMPT},
+            {"type": "text", "text": prompt + " " + SHORT_READ if dry else prompt},
         ]}], budget, SCHEMA)
     if dry:
         body.update(model_endpoints.GLIMMER_DRY)

@@ -35,6 +35,24 @@ class ScoreTests(TestCase):
         self.c.execute("DELETE FROM labels")
         self.assertEqual(score.compare_models(self.c)["runs"], [])
 
+    def test_method_counts_describe_only_the_latest_decision_on_each_slice(self):
+        with self.c:
+            self.c.execute("UPDATE labels SET method='sample' WHERE media_id=2")
+            self.c.execute("UPDATE classifications SET created_by='classify-v2-local' WHERE model='synthetic'")
+            self.c.execute("""UPDATE classifications SET created_by='classify-v3-local'
+                              WHERE model='synthetic' AND json_extract(labels_json,'$.category')='food'""")
+            self.c.execute("""INSERT INTO classifications(media_id,model,checkpoint,labels_json)
+                              VALUES(2,'synthetic','v2','{"category":"unknown"}')""")
+            self.c.execute("""INSERT INTO classifications(media_id,model,checkpoint,role,created_by,labels_json)
+                              VALUES(1,'synthetic','v2','comparator','classify-v3-dry-long','{"category":"trip"}')""")
+        result = {r["role"]: r["decision_methods"] for r in score.compare_models(self.c)["runs"]
+                  if r["model"] == "synthetic"}
+        self.assertEqual(result["production"], {
+            "all": {"classify-v3-local": 1, "unrecorded": 1}, "common": {"classify-v3-local": 1},
+            "sample": {"unrecorded": 1}})
+        self.assertEqual(result["comparator"], {
+            "all": {"classify-v3-dry-long": 1}, "common": {"classify-v3-dry-long": 1}, "sample": {}})
+
     def test_file_is_read_only_and_output_is_aggregate(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "synthetic.jsonl"
@@ -43,6 +61,7 @@ class ScoreTests(TestCase):
             p.write_text(json.dumps(row) + '\n{"file":"hash2.jpg","pred":"unknown"}\n')
             initial = self.c.total_changes
             out = score.compare_models(self.c, [f"test={p}"])
+            self.assertNotIn("decision_methods", next(r for r in out["runs"] if r["role"] == "file"))
             self.assertEqual(self.c.total_changes, initial)
             self.assertNotIn("hash1", json.dumps(out))
             self.assertNotIn("scratch", json.dumps(out))

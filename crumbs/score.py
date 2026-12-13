@@ -324,18 +324,24 @@ def compare_models(conn, files=()):
 
 
 def saved_decisions(conn, files, media_ids):
+    return _decisions(conn, files, media_ids)[:3]
+
+
+def _decisions(conn, files, media_ids):
     requested = json.dumps(sorted(media_ids))
     models = defaultdict(dict)
     scores = defaultdict(dict)
     evidence = defaultdict(dict)
-    for mid, model, checkpoint, role, raw in conn.execute(
-            """SELECT media_id,model,checkpoint,role,labels_json
+    methods = defaultdict(dict)
+    for mid, model, checkpoint, role, raw, method in conn.execute(
+            """SELECT media_id,model,checkpoint,role,labels_json,created_by
                FROM classifications WHERE media_id IN
                (SELECT value FROM json_each(?)) ORDER BY id""", (requested,)):
         # Keep production and comparator passes distinct even for the same checkpoint.
         data = json.loads(raw)
         if label := data.get("category"):
             models[model, checkpoint, role][mid] = label
+            methods[model, checkpoint, role][mid] = method or "unrecorded"
             if "category_probs" in data:
                 dist = probabilities.distribution(data["category_probs"])
                 if label not in dist:
@@ -362,7 +368,7 @@ def saved_decisions(conn, files, media_ids):
             models[key], scores[key], cues = _from_file(path, by_hash)
             if cues:
                 evidence[key] = cues
-    return models, scores, evidence
+    return models, scores, evidence, methods
 
 
 def _compare_models(conn, files):
@@ -373,7 +379,7 @@ def _compare_models(conn, files):
     groups = cue_checks.judgments(conn)
     cue_ids = {m for cue, methods in groups.items() if cue.startswith("evidence_types.")
                for group in methods.values() for m in group}
-    models, scores, evidence = saved_decisions(conn, files, set(truth) | cue_ids)
+    models, scores, evidence, versions = _decisions(conn, files, set(truth) | cue_ids)
     # A cue-only run cannot shrink the comparison set for category labels.
     cue_metrics = cue_checks.compare(conn, groups, evidence, SHARED_EVIDENCE)
     models = {k: rows for k, rows in models.items() if not truth.keys().isdisjoint(rows)}
@@ -410,6 +416,11 @@ def _compare_models(conn, files):
         run = {"model": name, "checkpoint": checkpoint, "role": role,
                "all": stats(truth, output), "common": stats(shared, output),
                **({"sample": stats(sample, output)} if sample else {})}
+        if key in versions:
+            # A new prompt can share a checkpoint with previously cached decisions.
+            run["decision_methods"] = {
+                group: dict(Counter(versions[key][mid] for mid in ids if mid in versions[key]))
+                for group, ids in (("all", truth), ("common", shared), ("sample", sample)) if group in run}
         if values := scores.get(key):
             run["food_probability"] = {"all": probabilities.food_scores(truth, values),
                                        "common": probabilities.food_scores(shared_scores, values),

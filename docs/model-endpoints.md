@@ -18,9 +18,11 @@ llama-server --host 127.0.0.1 --port 18080 --offline --jinja \
 
 This starts one local server. Stop it with Ctrl+C to release memory. In a second terminal, use the local profile with `GLIMMER_MODEL` unset and no model role overrides. Run `crumbs status` to confirm the expected models and zero remote batch servers. Use `crumbs check-models` for generated cards or [check the context window](#measure-how-much-ask-evidence-fits). After reviewing [pending photo counts](pipeline.md#check-batch-size-before-sending-photos), `crumbs run --workers 1` fills missing results.
 
-### Long transcription retries
+### Local classification and retries
 
-For local Glimmer GGUF classification, Crumbs allows 1,024 output tokens. If that limit is reached it retries once, asks for a concise response and uses repetition control with a 2,048-token budget. The longest of 440 saved local comparison reads took 417 output tokens. These limits leave room for image inputs in the tested context window. The method is `classify-v2-local` or `classify-v2-dry-long` on retry.
+The loopback Glimmer GGUF prompt asks for visible cues separately from the category. A travel photo can show a readable sign. A heading on a menu belongs to the menu. The classifier should ignore incidental details and leave uncertain cues empty. See [the local comparison](#local-glimmer-cue-comparison) for the cost and coverage tradeoff.
+
+Crumbs allows 1,024 output tokens for a local GGUF classification. If that limit is reached it retries once, asks for a concise response and uses repetition control with a 2,048-token budget. New decisions record `classify-v3-local` or `classify-v3-dry-long` on retry. Existing classifications, including comparison results, keep their original methods and count toward the same checkpoint cache. A prompt change does not trigger an archive rerun.
 
 If a photo reading hits its 1,100-token limit or fails field validation, Crumbs tries once more with 4,096 tokens. A refusal or content filter stops the read. For the loopback Glimmer GGUF server, the second request asks for each line once and uses [llama.cpp DRY sampling](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md) to reduce repetition. A successful retry appears as `extract-v2-dry-long` in [stop evidence](history.md). The extra sampling parameters stay off hosted and FP8 requests.
 
@@ -159,6 +161,8 @@ crumbs compare-models hosted=data/crumbs/compare/de21.jsonl local=data/crumbs/co
 
 Each JSON line contains `file` (the analysis JPEG named by content hash) and `category`, `pred` or `parsed.category`. Only the filename stem is used to join the prediction to a label. Conflicting predictions for the same photo in one file are rejected. Database comparisons take the latest category within each model, checkpoint and role. Neither command calls a model.
 
+For database results, `decision_methods` counts the methods behind the latest decisions in each category comparison. It includes explicit abstentions and marks older decisions with no recorded method as `unrecorded`. Check for mixed versions before attributing a score to a particular prompt. External files have no database method history.
+
 The report includes all labeled photos and the intersection with predictions from every compared system. Missing reads are distinct from explicit `unknown` abstentions. Both reduce food recall if the owner labeled the photo as food. Decided-only category accuracy excludes both. Metrics with no denominator are null. Treat suggested labels cautiously because they can favor the model that supplied the suggestions. The historical sample's food positives were individually reviewed. See [model measurements](../MODELS.md) for context.
 
 ### Check food probability calibration
@@ -231,6 +235,26 @@ On the historical set of 440 photos, 122 had active readings, covering all 75 ow
 | Local Shisa DE | 195 | 67 of 71 | 87 |
 
 Combining either Shisa run with the active decisions selected 206 photos and covered all 71 shared targets before checking the cache. The additional unread photos need direct review to assess their value.
+
+### Local Glimmer cue comparison
+
+After trying two prompts on 24 photos, we tested the selected prompt on a separate 123 photos from the historical labels. The test included the remaining 59 photos marked for food or an extraction cue and 64 other photos selected in content-hash order. This deliberately emphasizes marked evidence. It cannot predict how many reads a full archive would require. Older category suggestions may have influenced the labels.
+
+| Decisions | Category correct / 123 | Food found / 52 | Cues found / 63 | Targets selected / 59 | Other selections / 64 | New reads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Saved local Glimmer GGUF | 108 | 52 | 9 | 55 | 0 | 0 |
+| Saved active Glimmer FP8 | 91 | 52 | 20 | 55 | 10 | 0 |
+| Saved hosted Shisa DE | 78 | 47 | 49 | 53 | 18 | 10 |
+| Saved local Shisa DE | 71 | 44 | 50 | 53 | 19 | 11 |
+| Local Glimmer GGUF v3 prompt | 102 | 51 | 55 | 57 | 23 | 14 |
+
+The cue counts include documents and allow multiple marks per photo. A target can qualify for reading through any cue or food. New reads hold the active vision model and its cache fixed. The Shisa rows use saved decisions offline. No new private photos went to a hosted model.
+
+The new prompt matched all 11 marked signs, 34 of 37 dishes, seven of eight menus, three of five storefronts and neither of two documents. There were no marked receipts in this test. Against the saved local GGUF decisions, it selected three previously missed targets and missed one food photo they selected. It proposed 102 cue tags. The other tags and selections lack complete negative judgments, so precision remains unknown.
+
+On Strix Halo, 123 local classifications finished in 3,712 seconds with a median of 29.45 seconds per photo, including one retry in the batch. These timings exclude extraction. The prompt only affects future loopback GGUF decisions. FP8, hosted services, non-loopback replicas and extraction rules keep their existing behavior.
+
+The live `crumbs check-models` run on generated cards passed 15 of 15 checks in 272 seconds. The previous prompt passed 14 of 15, missing the hotel sign during classification. These checks exercise the pipeline with generated text, so the counts above are more informative about actual photo coverage.
 
 ### Run a decision comparison
 

@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import subprocess
@@ -18,6 +19,13 @@ from test_model_pipeline import EVIDENCE, TRIAGE
 
 
 class BatchTests(TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.addCleanup(self.conn.close)
+        with self.conn:
+            self.conn.execute("CREATE TABLE media_items(id INTEGER PRIMARY KEY, content_hash TEXT)")
+            self.conn.executemany("INSERT INTO media_items VALUES(?,?)", [(i, str(i)) for i in range(6)])
+
     def test_slow_progress_and_failures_keep_stdout_for_results(self):
         rows = [{"id": n, "content_hash": str(n)} for n in (1, 2)]
         out, err = StringIO(), StringIO()
@@ -29,7 +37,7 @@ class BatchTests(TestCase):
 
         with redirect_stdout(out), redirect_stderr(err), patch.object(model_batch, "time") as clock:
             clock.monotonic.side_effect = [0, 22, 22]
-            report = model_batch.process(rows, 1, [read], lambda *_: None, "read")
+            report = model_batch.process(self.conn, rows, 1, [read], lambda *_: None, "read")
             print(json.dumps(report))
         self.assertEqual(json.loads(out.getvalue()), {"read": 1, "failed": 1, "unattempted": 0})
         self.assertIn("read 1/2", err.getvalue())
@@ -48,7 +56,7 @@ class BatchTests(TestCase):
             attempted.append(path.stem)
             return {"ok": True}
 
-        report = model_batch.process(rows, 1, [unavailable, healthy], lambda mid, data: saved.append(mid), "read")
+        report = model_batch.process(self.conn, rows, 1, [unavailable, healthy], lambda mid, data: saved.append(mid), "read")
         self.assertEqual(saved, [1, 2, 3, 4, 5])
         self.assertEqual(len(set(attempted)), len(attempted))
         self.assertEqual((report["failed"], report["unattempted"]), (1, 0))
@@ -68,7 +76,7 @@ class BatchTests(TestCase):
             if len(order) == 5:
                 ready.set()
 
-        stats = model_batch.process(rows, 2, [slow, lambda path: {"ok": True}], save, "read")
+        stats = model_batch.process(self.conn, rows, 2, [slow, lambda path: {"ok": True}], save, "read")
         self.assertEqual(order, [1, 2, 3, 4, 5, 0])
         self.assertEqual(stats["read"], 6)
 
@@ -99,7 +107,7 @@ class BatchTests(TestCase):
             auth = []
             down = False
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
             def do_POST(self):

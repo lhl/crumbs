@@ -213,26 +213,34 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cu
     rows = pending if pending is not None else classification_targets(
         conn, target=servers[0], labeled_only=labeled_only, cue=cue)
 
+    def eligible(row):
+        mid = row["id"]
+        if pending is not None:
+            latest = conn.execute("SELECT id,labels_json,raw_json FROM current_classification WHERE media_id=?",
+                                  (mid,)).fetchone()
+            if expected is None:
+                return latest is None
+            before = expected[mid]
+            return tuple(latest or (None, None, None)) == (before["decision"], before["labels_json"], before["raw_json"])
+        if labeled_only:
+            field = "cue:evidence_types." + cue if cue else "category"
+            answer = conn.execute("""SELECT value FROM labels WHERE media_id=? AND source='user' AND field=?
+                                     ORDER BY id DESC LIMIT 1""", (mid, field)).fetchone()
+            if not answer or (cue and answer[0] not in ("yes", "no")):
+                return False
+        return not conn.execute("""SELECT 1 FROM classifications WHERE media_id=? AND model=? AND checkpoint=?
+                                   AND role=?""", (mid, model, checkpoint, role)).fetchone()
+
     def save(media_id, result):
-        with conn:
-            if expected is not None:
-                before = expected[media_id]
-                conn.execute("BEGIN IMMEDIATE")
-                if not conn.execute("""
-                    SELECT 1 FROM media_items m LEFT JOIN current_classification c ON c.media_id=m.id
-                    WHERE m.id=? AND m.content_hash=? AND c.id IS ? AND c.labels_json IS ? AND c.raw_json IS ?
-                """, (media_id, before["content_hash"], before["decision"],
-                      before["labels_json"], before["raw_json"])).fetchone():
-                    raise ValueError("The photo or classification changed. Check the selection and try again.")
-            conn.execute(
-                "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json, created_by, run_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (media_id, model, checkpoint, role,
-                 json.dumps(result["parsed"], ensure_ascii=False),
-                 json.dumps({"content_text": result.get("content", ""),
-                             "timings": result["raw"].get("timings", {})}, ensure_ascii=False),
-                 result.get("created_by"), run.id if run is not None else None),
-            )
+        conn.execute(
+            "INSERT INTO classifications (media_id, model, checkpoint, role, labels_json, raw_json, created_by, run_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (media_id, model, checkpoint, role,
+             json.dumps(result["parsed"], ensure_ascii=False),
+             json.dumps({"content_text": result.get("content", ""),
+                         "timings": result["raw"].get("timings", {})}, ensure_ascii=False),
+             result.get("created_by"), run.id if run is not None else None),
+        )
 
     with ExitStack() as stack:
         readers = []
@@ -244,5 +252,5 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cu
                 readers.append(partial(classify_photo, decision, target=server))
             else:
                 readers.append(partial(classify_one, target=server))
-        stats = model_batch.process(rows, workers, readers, save, "classified", run=run)
+        stats = model_batch.process(conn, rows, workers, readers, save, "classified", run=run, eligible=eligible)
         return {**stats, "pending_before": len(rows)}

@@ -202,25 +202,30 @@ def extract_all(conn, workers: int = 4, *, pending=None, run=None, expected=None
         server.key()
     targets = pending if pending is not None else extraction_targets(conn)
 
+    def eligible(row):
+        mid = row["id"]
+        if expected is not None:
+            # Explicit selections can include skipped photos and invalid readings.
+            latest = conn.execute("SELECT id,data_json FROM current_extraction WHERE media_id=?", (mid,)).fetchone()
+            before = expected[mid]
+            return tuple(latest or (None, None)) == (before["reading"], before["data_json"])
+        decision = conn.execute("SELECT labels_json FROM current_classification WHERE media_id=?", (mid,)).fetchone()
+        if not decision or not routes_to_extraction(json.loads(decision[0])):
+            return False
+        if pending is not None:
+            return not conn.execute("SELECT 1 FROM current_extraction WHERE media_id=?", (mid,)).fetchone()
+        return not conn.execute("""SELECT 1 FROM extractions WHERE media_id=? AND model=? AND checkpoint=?
+                                   AND role='production'""", (mid, servers[0].storage_model, servers[0].checkpoint)).fetchone()
+
     def save(media_id, result):
-        with conn:
-            if expected is not None:
-                # A later, valid reading must win even if it arrived during inference.
-                before = expected[media_id]
-                conn.execute("BEGIN IMMEDIATE")
-                if not conn.execute("""
-                    SELECT 1 FROM media_items m LEFT JOIN current_extraction e ON m.id=e.media_id
-                    WHERE m.id=? AND m.content_hash=? AND e.id IS ? AND e.data_json IS ?
-                """, (media_id, before["content_hash"], before["reading"], before["data_json"])).fetchone():
-                    raise ValueError("The photo or reading changed. Check the selection and try again.")
-            conn.execute(
-                "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text, created_by, run_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (media_id, servers[0].storage_model, servers[0].checkpoint,
-                 json.dumps(result["parsed"], ensure_ascii=False), result["content"],
-                 result.get("created_by"), run.id if run is not None else None),
-            )
+        conn.execute(
+            "INSERT INTO extractions (media_id, model, checkpoint, data_json, raw_text, created_by, run_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (media_id, servers[0].storage_model, servers[0].checkpoint,
+             json.dumps(result["parsed"], ensure_ascii=False), result["content"],
+             result.get("created_by"), run.id if run is not None else None),
+        )
 
     readers = [partial(extract_one, target=server) for server in servers]
-    stats = model_batch.process(targets, workers, readers, save, "extracted", run=run)
+    stats = model_batch.process(conn, targets, workers, readers, save, "extracted", run=run, eligible=eligible)
     return {**stats, "targets": len(targets)}

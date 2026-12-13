@@ -51,7 +51,7 @@ def progress(stage, stats):
     return {"total": total, "saved": saved, "failed": failed, "updated_at": updated}
 
 
-def process(rows, workers, readers, save, verb, *, run=None):
+def process(conn, rows, workers, readers, save, verb, *, run=None, eligible=None):
     """Keep free slots busy. Retire failed endpoints until an explicit resume.
 
     Never replay a submitted image on a different endpoint automatically.
@@ -59,10 +59,21 @@ def process(rows, workers, readers, save, verb, *, run=None):
     """
     if workers < 1 or not readers:
         raise ValueError("Expected at least one worker and reader")
+    if rows and conn.in_transaction:
+        raise ValueError("Finish the current transaction before sending photos.")
+
+    def current(row):
+        # A withdrawn import can leave the old JPEG on disk. A later import
+        # can also reuse the media ID for a different photo.
+        photo = conn.execute("SELECT 1 FROM media_items WHERE id=? AND content_hash=?",
+                             (row["id"], row["content_hash"])).fetchone()
+        return photo is not None and (eligible is None or eligible(row))
+
     available = set(range(len(readers)))
     active = [0] * len(readers)
     counts = [{"attempted": 0, "failed": 0} for _ in readers]
     pending = {}
+    changed = False
     index = done = failed = 0
     if run is not None:
         _publish(run, len(rows), done, failed)
@@ -70,20 +81,24 @@ def process(rows, workers, readers, save, verb, *, run=None):
     last_print = time.monotonic()
     with ThreadPoolExecutor(max_workers=workers) as pool:
         while True:
-            while available and len(pending) < workers and index < len(rows):
+            while not changed and available and len(pending) < workers and index < len(rows):
                 # Prefer the least busy endpoint. Rotate ties even with one worker.
                 i = min(available, key=lambda x: (active[x], counts[x]["attempted"], x))
                 row = rows[index]
+                if not current(row):
+                    changed = True
+                    break
                 index += 1
                 active[i] += 1
                 counts[i]["attempted"] += 1
                 path = config.ANALYSIS_DIR / f"{row['content_hash']}.jpg"
-                pending[pool.submit(readers[i], path)] = (row["id"], i)
+                pending[pool.submit(readers[i], path)] = (row, i)
             if not pending:
                 break
             completed, _ = wait(pending, return_when=FIRST_COMPLETED)
             for future in completed:
-                mid, i = pending.pop(future)
+                row, i = pending.pop(future)
+                mid = row["id"]
                 active[i] -= 1
                 try:
                     result = future.result()
@@ -97,15 +112,29 @@ def process(rows, workers, readers, save, verb, *, run=None):
                     failed += 1
                     print(f"media {mid} failed on server {i + 1}: {reason}", file=sys.stderr, flush=True)
                 else:
-                    save(mid, result)
-                    done += 1
-                    if done % 20 == 0 or time.monotonic() - last_print >= 20:
+                    # Never hold this lock across a provider request. A stale
+                    # selection stops new work but still drains other replies.
+                    with runs.atomic(conn):
+                        valid = current(row)
+                        if valid:
+                            save(mid, result)
+                    if valid:
+                        done += 1
+                    else:
+                        failed += 1
+                        counts[i]["failed"] += 1
+                        changed = True
+                    if valid and (done % 20 == 0 or time.monotonic() - last_print >= 20):
                         print(f"{verb} {done}/{len(rows)}", file=sys.stderr, flush=True)
                         last_print = time.monotonic()
                 finished = not pending and (not available or index == len(rows))
                 if run is not None and (finished or time.monotonic() - last_update >= 1):
                     _publish(run, len(rows), done, failed)
                     last_update = time.monotonic()
+    if changed:
+        if run is not None:
+            _publish(run, len(rows), done, failed)
+        raise ValueError("The photo or selection changed during processing. Check status before resuming.")
     if not available:
         print("Model servers unavailable. Rerun to resume.", file=sys.stderr, flush=True)
     stats: dict = {verb: done, "failed": failed, "unattempted": len(rows) - done - failed}
@@ -154,15 +183,16 @@ def read_selected(conn, ids, workers, *, stage, algo, reader):
             server.key()
         with runs.run(conn, stage, algo, {"model": model, "checkpoint": checkpoint,
                                           "workers": workers, "targets": len(missing)}) as run:
+            def eligible(row):
+                return not conn.execute(f"""SELECT 1 FROM {table} WHERE media_id=? AND model=?
+                                             AND checkpoint=? AND created_by=?""", (row["id"], *key)).fetchone()
+
             def save(mid, result):
-                with conn:
-                    conn.execute(f"""INSERT INTO {table}(media_id,model,checkpoint,created_by,data_json,run_id)
-                                    VALUES (?,?,?,?,?,?)
-                                    ON CONFLICT(media_id,model,checkpoint,created_by) DO NOTHING""",
-                                 (mid, *key, json.dumps(result, ensure_ascii=False), run.id))
+                conn.execute(f"""INSERT INTO {table}(media_id,model,checkpoint,created_by,data_json,run_id)
+                                VALUES (?,?,?,?,?,?)""", (mid, *key, json.dumps(result, ensure_ascii=False), run.id))
 
             readers = [partial(reader, target=server) for server in servers]
-            run.stats = process(missing, workers, readers, save, verb, run=run)
+            run.stats = process(conn, missing, workers, readers, save, verb, run=run, eligible=eligible)
             if run.stats["failed"] or run.stats["unattempted"]:
                 raise ValueError(f"{failure} incomplete. Check the vision endpoint and analysis files, then rerun.")
             summary.update(run.stats)

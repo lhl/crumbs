@@ -82,7 +82,8 @@ class EndpointTests(unittest.TestCase):
 
     def test_decision_keeps_complete_scores_without_another_call_or_raw_metadata(self):
         class Result(dict):
-            pass
+            answers: dict
+            raw: dict
 
         dist = dict.fromkeys(decision.CATEGORIES, .05)
         dist["food"] = .8
@@ -126,8 +127,12 @@ class EndpointTests(unittest.TestCase):
                       "place_name_candidates": [], "cannot_determine": False}
             with patch.object(models, "chat", return_value={"choices": [{"message": {
                 "content": json.dumps(parsed)}}]}) as chat:
+                with self.assertRaisesRegex(ValueError, "transaction"):
+                    extract.extract_all(conn, workers=1)
+                chat.assert_not_called()
+                conn.commit()
                 self.assertEqual(extract.extract_all(conn, workers=1)["extracted"], 1)
-                self.assertIn("Synthetic Cafe", agent._vision(conn, 1, "Read the sign"))
+                self.assertIn("Synthetic Cafe", agent._vision(conn, 1, "Read the sign") or "")
                 self.assertEqual([c.args[0].model for c in chat.call_args_list], ["test-vision", "test-vision"])
                 self.assertNotIn("chat_template_kwargs", chat.call_args.args[1])
             self.assertEqual(conn.execute("SELECT model FROM current_extraction").fetchone()[0], "test-vision")

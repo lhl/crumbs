@@ -13,7 +13,7 @@ crumbs runs
 
 Source import commands such as `import-tripit`, `import-photos` and `import-foursquare` write one JSON object with their counts to standard output. `sync-foursquare` writes the final counts there too, with progress on standard error. Scripts that parsed the earlier command prefix and Python dictionary should read JSON instead. Check the exit code as well. A photo import can report individual analysis failures and exit unsuccessfully.
 
-`run`, individual reconstruction stages such as `group`, and `embed`, `classify`, `classify-labeled` and `extract` also return JSON reports. The three classification and extraction commands write progress to standard error. On a partial batch, they still report counts and exit with code 1. Check `failed` and `unattempted` before resuming. A setup error can end the command before it writes a report.
+`run`, individual reconstruction stages such as `group`, and `embed`, `classify`, `classify-labeled` and `extract` also return JSON reports. The three classification and extraction commands write progress to standard error. On model request failures, they still report counts and exit with code 1. Check `failed` and `unattempted` before resuming. A setup error or a change to the selection can end the command with code 2 before it writes a report.
 
 The registry in `crumbs/sources/` handles CLI registration and inventory. New readers accept a connection and parsed arguments, validate the source-specific format, own their transactions and return aggregate statistics. Attach a reader to a source with a count query, source import kinds, evidence description and explicit network setting. Keep private values out of both output and validation messages.
 
@@ -38,6 +38,8 @@ Individual commands can select thousands of photos even if `run` has nothing lef
 **Recovered classifications** in Status (`counts.recovered_classifications` in the CLI) counts active results explicitly marked as recovered from partial replies by an older reader. Some evidence labels may be missing, which can affect which photos get a text reading. They remain active until superseded. You can [classify individual photos](#classify-selected-photos) without starting the full checkpoint batch. When shown, classification confidence is the model's own estimate.
 
 While photos are processing, refresh **Status** or check `unfinished_runs` in `crumbs status`. The latest unfinished classification, extraction, caption or document batch for each stage shows how many photos were saved and how many failed, with the time of the last update in UTC. Cached results do not count toward the batch. An interrupted process can leave a run marked `running`. Check the original terminal before restarting. For a failed batch, `crumbs runs` lists the recorded error.
+
+Photo batches check the photo ID, content hash and eligibility before submitting each job and again while saving. If a photo changes or no longer qualifies, Crumbs stops scheduling work. It keeps other valid results already in flight. Removing an import cannot recall a request already sent. Check Status before resuming.
 
 ## Run incremental stages
 

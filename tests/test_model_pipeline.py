@@ -442,6 +442,93 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at least 1"):
             extract.extract_all(self.conn, workers=0)
 
+    def test_new_photo_at_the_same_id_stops_dispatch_and_drains_valid_replies(self):
+        ready = threading.Event()
+        calls = []
+
+        def read(path, *, target):
+            calls.append(path.stem)
+            if path.stem == "hash1":
+                with contextlib.closing(db.connect(self.path)) as other, other:
+                    other.execute("UPDATE media_items SET content_hash='replacement' WHERE id=1")
+            else:
+                self.assertTrue(ready.wait(4))
+            return {"parsed": EVIDENCE, "content": ""}
+
+        publish = model_batch._publish
+
+        def progress(run, total, saved, failed):
+            publish(run, total, saved, failed)
+            if failed:
+                ready.set()
+
+        with patch.object(extract, "extract_one", read), patch.object(model_batch, "_publish", progress), \
+                self.assertRaisesRegex(ValueError, "changed"):
+            model_batch.record(self.conn, "extract", "synthetic", extract.extract_all, workers=2)
+        self.assertCountEqual(calls, ["hash1", "hash2"])
+        self.assertEqual(list(map(tuple, self.conn.execute("SELECT media_id FROM extractions"))), [(2,)])
+        issue, = pipeline.status(self.conn)["unfinished_runs"]
+        self.assertEqual(issue["status"], "failed")
+        self.assertEqual([issue["progress"][k] for k in ("total", "saved", "failed")], [5, 1, 1])
+
+    def test_decision_and_extraction_batches_recheck_cache_before_send(self):
+        data = {"parsed": TRIAGE, "content": "", "raw": {}}
+
+        def new_decision(path, *, target):
+            with contextlib.closing(db.connect(self.path)) as other, other:
+                other.execute("INSERT INTO classifications(media_id,model,checkpoint,labels_json) VALUES(2,?,?,?)",
+                              (target.storage_model, target.checkpoint, json.dumps({"category": "trip"})))
+            return data
+
+        with patch.object(classify, "classify_one", side_effect=new_decision) as reader, \
+                self.assertRaisesRegex(ValueError, "changed"):
+            classify.classify_all(self.conn, workers=1)
+        self.assertEqual(reader.call_count, 1)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM classifications").fetchone()[0], 7)
+        self.assertEqual([r["id"] for r in extract.extraction_targets(self.conn)], [1, 3, 4, 5])
+
+        def changed_routing(path, *, target):
+            with contextlib.closing(db.connect(self.path)) as other, other:
+                other.execute("UPDATE classifications SET labels_json='{}' WHERE media_id=3")
+            return {"parsed": EVIDENCE, "content": ""}
+
+        with patch.object(extract, "extract_one", side_effect=changed_routing) as vision, \
+                self.assertRaisesRegex(ValueError, "changed"):
+            extract.extract_all(self.conn, workers=1)
+        self.assertEqual(vision.call_count, 1)
+        self.assertEqual([r["id"] for r in extract.extraction_targets(self.conn)], [4, 5])
+
+    def test_revised_cue_prevents_sending_an_unsure_photo(self):
+        with self.conn:
+            self.conn.executemany("INSERT INTO labels(media_id,field,value) VALUES(?,'cue:evidence_types.menu','yes')",
+                                  [(1,), (2,)])
+
+        def revise(path, *, target):
+            with contextlib.closing(db.connect(self.path)) as other, other:
+                other.execute("INSERT INTO labels(media_id,field,value) VALUES(2,'cue:evidence_types.menu','unsure')")
+            return {"parsed": TRIAGE, "content": "", "raw": {}}
+
+        with patch.object(classify, "classify_one", side_effect=revise) as reader, \
+                self.assertRaisesRegex(ValueError, "changed"):
+            classify.classify_all(self.conn, workers=1, labeled_only=True, cue="menu")
+        self.assertEqual(reader.call_count, 1)
+        self.assertEqual(classify.comparison_pending(self.conn)["cues"]["menu"], 0)
+
+    def test_caption_and_document_jobs_do_not_count_a_competing_result_as_saved(self):
+        for stage, table in (("describe", "photo_descriptions"), ("read-documents", "photo_documents")):
+            def compete(path, *, target, table=table):
+                with contextlib.closing(db.connect(self.path)) as other, other:
+                    run = other.execute("INSERT INTO runs(stage,created_by,status) VALUES('other','synthetic','ok')")
+                    other.execute(f"INSERT INTO {table}(media_id,model,checkpoint,created_by,data_json,run_id) "
+                                  "VALUES(1,?,?,'synthetic','{}',?)", (target.storage_model, target.checkpoint, run.lastrowid))
+                return {"caption": "discard"}
+
+            with self.subTest(stage=stage), self.assertRaisesRegex(ValueError, "changed"):
+                model_batch.read_selected(self.conn, [1], 1, stage=stage, algo="synthetic", reader=compete)
+            self.assertEqual(self.conn.execute(f"SELECT data_json FROM {table}").fetchone()[0], "{}")
+            progress = pipeline.status(self.conn)["unfinished_runs"][0]["progress"]
+            self.assertEqual((progress["saved"], progress["failed"]), (0, 1))
+
     def test_classification_commits_before_next_model_wait(self):
         self.conn.execute("DELETE FROM classifications")
         self.conn.commit()

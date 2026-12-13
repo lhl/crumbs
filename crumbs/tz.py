@@ -6,10 +6,10 @@ an observed fact and needs no estimate. For every other timed photo this
 stage infers an offset, in 15-minute steps, from the strongest evidence
 available, and records which method produced it:
 
-1. ``gps-time``: the GPS fix carries its own UTC timestamp. When the wall
-   clock minus that timestamp is within 5 minutes of a 15-minute step,
-   that step is the offset. A stale fix near a different step can still
-   be misleading.
+1. ``gps-time``: the GPS fix carries its own UTC timestamp. Round the
+   difference from the wall clock to a 15-minute step. Allow a residual
+   of 5 minutes, reduced to 30 seconds if the step conflicts with the local
+   time zone. An older fix can land close to a different step.
 2. ``gps-zone``: the IANA zone at the photo's GPS position (offline
    boundary data via timezonefinder), with its DST-correct offset at that
    wall-clock time. Assumes the camera clock follows local time, which
@@ -42,10 +42,11 @@ from zoneinfo import ZoneInfo
 
 from .timeutil import utc_naive
 
-ALGO = "tz-v4(exif>gps-time-5min>gps-zone>track>propagated>checkins-12h>camera,15min)"
+ALGO = "tz-v5(exif>gps-time-5min-zone-conflict-30s>gps-zone>track>propagated>checkins-12h>camera,15min)"
 PREFIX = "tz-"
 STEP_MIN = 15
-GPS_TIME_TOLERANCE_MIN = 5  # must be less than half a step to reject off-grid fixes
+GPS_TIME_TOLERANCE_S = 5 * 60  # must be less than half a step to reject off-grid fixes
+GPS_TIME_CONFLICT_S = 30
 TRACK_AGREE_M = 300
 TRACK_DISAGREE_M = 2000
 PROPAGATE_HOURS = 24
@@ -80,16 +81,18 @@ def zone_offset_min(zone: str, local: datetime) -> int:
     return int(off.total_seconds() // 60)
 
 
-def gps_time_offset(local: datetime, gps_utc: str | None) -> int | None:
+def gps_time_offset(local: datetime, gps_utc: str | None, *, zone_offset: int | None = None) -> int | None:
     if not gps_utc:
         return None
     try:
         g = utc_naive(gps_utc).replace(tzinfo=None)
     except (ValueError, OverflowError):
         return None
-    diff = (local - g).total_seconds() / 60
-    step = snap(diff)
-    if abs(diff - step) > GPS_TIME_TOLERANCE_MIN or not -12 * 60 <= step <= 14 * 60:
+    seconds = (local - g).total_seconds()
+    step = snap(seconds / 60)
+    conflict = zone_offset is not None and zone_offset != step
+    tolerance = GPS_TIME_CONFLICT_S if conflict else GPS_TIME_TOLERANCE_S
+    if abs(seconds - step * 60) > tolerance or not -12 * 60 <= step <= 14 * 60:
         return None
     return step
 
@@ -164,16 +167,14 @@ def estimate(conn, track_loader=None) -> dict:
         if r["captured_offset_min"] is not None:
             observed[r["id"]] = r["captured_offset_min"]
             continue
-        g = gps_time_offset(local, r["gps_utc"])
+        zone = zone_at(r["gps_lat"], r["gps_lon"]) if None not in (r["gps_lat"], r["gps_lon"]) else None
+        z = zone_offset_min(zone, local) if zone is not None else None
+        g = gps_time_offset(local, r["gps_utc"], zone_offset=z)
         if g is not None:
             est[r["id"]] = (g, None, "gps-time", None)
             continue
-        if r["gps_lat"] is None:
+        if z is None:
             continue
-        zone = zone_at(r["gps_lat"], r["gps_lon"])
-        if zone is None:  # open ocean: no zone polygon
-            continue
-        z = zone_offset_min(zone, local)
         est[r["id"]] = (z, zone, "gps-zone", None)
         ms = (local - datetime(1970, 1, 1)).total_seconds() * 1000
         if track and t_lo - 15 * 3600_000 <= ms <= t_hi + 13 * 3600_000:

@@ -21,7 +21,7 @@ def _new():
     return c
 
 
-def _photo(c, mid, local, pos=None, offset=None, camera="Phone", gps_utc=None, precision="second"):
+def _photo(c, mid, local, pos=None, offset=None, camera: str | None = "Phone", gps_utc=None, precision="second"):
     lat, lon = pos or (None, None)
     c.execute(
         "INSERT INTO media_items (id,content_hash,source_path,rel_path,captured_at,captured_at_source,captured_local,"
@@ -209,6 +209,24 @@ class EstimateTests(unittest.TestCase):
         t = _times(c)
         self.assertEqual((t[1]["offset_min"], t[1]["tz_source"]), (540, "gps-zone"))
         self.assertEqual((t[2]["offset_min"], t[2]["tz_source"]), (330, "exif-offset"))
+
+    def test_stale_gps_time_needs_a_closer_fit_to_override_the_local_zone(self):
+        c = _new()
+        local = "2025-03-01 12:00:00"
+        # A local clock at noon and an old fix can resemble a different offset.
+        _photo(c, 1, local, TOKYO, gps_utc="2025-03-01 02:45:31")
+        _photo(c, 2, local, TOKYO, gps_utc="2025-03-01 02:45:30")
+        _photo(c, 3, local, TOKYO, gps_utc="2025-03-01 02:44:29")
+        _photo(c, 4, local, TOKYO, gps_utc="2025-03-01 02:55:00")
+        _photo(c, 5, local, gps_utc="2025-03-01 02:46:01")
+        _photo(c, 6, local, TOKYO, offset=0, gps_utc="2025-03-01 02:46:01")
+        tz.estimate(c)
+        times = _times(c)
+        self.assertEqual([(times[mid]["offset_min"], times[mid]["tz_source"]) for mid in range(1, 7)], [
+            (540, "gps-zone"), (555, "gps-time"), (540, "gps-zone"), (540, "gps-time"),
+            (555, "gps-time"), (0, "exif-offset")])
+        self.assertEqual(c.execute("SELECT gps_utc FROM media_items WHERE id=1").fetchone()[0], "2025-03-01 02:45:31")
+        self.assertIsNone(tz.gps_time_offset(datetime.fromisoformat(local), "2025-03-01 11:44:29", zone_offset=0))
 
     def test_methods(self):
         c = _new()

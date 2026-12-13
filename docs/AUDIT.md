@@ -99,6 +99,10 @@ Section 1 is the audit-day snapshot; this table tracks fixes since then. The cor
 | `43d554a`, `68738aa` | Compare calibrated place scores on held-out listings and report active weights. Part of FEAT-REC-02. |
 | `960dc60`, `4945c45`, `513329a`, `05e4b21`, `1c83130` | Validate readings, retain per-photo methods and batches, limit local retries and read selected photos. Part of FEAT-MDL-08. |
 | `656c058`, `fb47356`, `1e142d2` | Show uncertainty and recovered evidence in review, History, Ask and Status. Parts of FEAT-UI-02/05. |
+| `6bd53dd`, `56e729e`, `ee592f4`, `53e4d36`, `be22772` | Skip empty live import batches, report JSON counts and stop sync on contradictory check-in pages. FEAT-SRC-01. |
+| `45444bb`, `2d10305` | Find uncertain readings and recovered labels in Photos. Request classifications for individual photos. Parts of FEAT-UI-02 and FEAT-MDL-08. |
+| `cd79915` | Measure the Ask context budget over every nonempty day in the local store. FEAT-AGT-02. |
+| `60af44d`, `2d902d8` | Recover originals by selected file and protect clock backfill from concurrent changes. |
 
 ### Current priorities
 
@@ -107,8 +111,9 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 #### 1. Close source gaps
 
 - [x] Finish the 12 pending reads and check saved results against the pre-run backup.
-- [ ] [Reconnect the missing originals](pipeline.md#reconnect-moved-originals). Only 440 of 53,652 originals were reachable at the last check. Analysis copies still support browsing.
+- [ ] [Reconnect the missing originals](pipeline.md#reconnect-moved-originals). A search by content recovered 43 renamed originals. Of 53,652 photos, 483 had a verified original and 53,169 still need their source files. All analysis copies decoded.
 - [ ] Compare the missing check-ins with a personal Swarm download when available.
+- [Clock recovery](pipeline.md#camera-clocks-and-gps) filled 255 missing GPS timestamps from verified originals. GPS time now supports 249 offsets previously estimated from the local zone. All 3,639 estimated offsets and 51,518 photo assignments stayed the same. Another 30 timed photos have no supported offset.
 - The local archive has 53,652 classified and embedded photos, 17,736 active extractions and no missing reads for [incremental processing](pipeline.md#check-batch-size-before-sending-photos). Of those readings, four were [selected individually](pipeline.md#read-selected-photos). One invalid earlier record got a new reading while retaining the original.
 - [Format checks](pipeline.md#check-stored-photo-readings) passed for every active reading. The model returned clues alongside an explicit abstention on 7,941 photos. Separately, 9,230 classifications came from partial replies recovered by an older process. Keep these caveats visible when reviewing a match.
 - The last full [Foursquare sync](foursquare.md) returned 11,313 of 11,376 reported check-ins. A second pagination method returned the same IDs. Incremental sync brought the totals to 11,315 of 11,378. Use [the Swarm comparison](foursquare.md#compare-a-personal-swarm-download) to investigate the difference of 63 records when a personal download is available. The cause is unknown.
@@ -137,7 +142,7 @@ Sections 1–6 preserve the audit-day findings and proposed designs. Read the pr
 - The [fixture](development.md#build-a-synthetic-archive) covers the main import sequence. [Booking email](msgvault.md) was exercised separately with generated mail. No personal mail is configured.
 - The main archive now includes 40 [TripIt records](itineraries.md) on 19 dates. These predate the current photo trips. [Airport comparisons](itineraries.md#check-ins-near-flight-times) yielded 58 nearby check-in matches across 22 planned departures and ten arrivals. Four of five [scheduled stays](itineraries.md#check-ins-near-a-planned-stay) had nearby lodging check-ins, with no exact normalized name match. Proximity cannot verify boarding or a particular stay.
 - The general iCalendar checks used an isolated store. Flighty, lodging-provider and Google Timeline coverage still need selected exports.
-- Of 440 reachable photo originals, 374 had distinct [Live Photo identifiers](pipeline.md#match-live-photos). No companion clips were found in the same folders.
+- Of 483 reachable photo originals, 376 had distinct [Live Photo identifiers](pipeline.md#match-live-photos). No imported clips matched.
 
 #### 5. Extend reconstruction
 

@@ -276,22 +276,42 @@ def verify(folder: Path):
     return _summary(folder, actual)
 
 
-def restore(folder: Path, destination: Path):
+def restore(folder: Path, destination: Path, *, analysis_from: Path | None = None):
     """Check a working copy on the destination volume before making it available."""
     folder = folder.expanduser().resolve(strict=True)
     destination = destination.expanduser()
-    if destination.exists() or destination.is_symlink() or destination.resolve().is_relative_to(folder):
+    images = folder if analysis_from is None else analysis_from.expanduser().resolve(strict=True)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Choose a new working directory outside the snapshot.")
+    destination = destination.resolve()
+    if destination.is_relative_to(folder) or destination.is_relative_to(images):
         raise ValueError("Choose a new working directory outside the snapshot.")
     report = _manifest(folder)
     source = folder / "crumbs.db"
     _standalone(source)
-    with_analysis = report.get("analysis") is not None
+    if analysis_from is not None:
+        donor = _manifest(images)
+        if ("analysis" not in report or report["analysis"] is not None
+                or not isinstance(donor.get("analysis"), dict) or donor.get("photos") != report.get("photos")):
+            raise ValueError("Use a database-only backup and a matching image snapshot.")
+        # _inspect enumerates the restored database's keys, in order. The image
+        # manifest binds those keys to the JPEG bytes, even for equal-sized sets.
+        report = {**report, "analysis": donor["analysis"]}
+    analysis = report.get("analysis")
+    if analysis is not None and not isinstance(analysis, dict):
+        raise ValueError("Invalid analysis manifest.")
+    with_analysis = analysis is not None
+    image_bytes = analysis.get("bytes") if analysis is not None else 0
+    if type(image_bytes) is not int or image_bytes < 0:
+        raise ValueError("Invalid image size.")
+    if source.stat().st_size + image_bytes > shutil.disk_usage(_volume(destination.parent)).free:
+        raise InsufficientSpace("Restore exceeds free space. Choose a larger destination.")
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".crumbs-restore-", dir=destination.parent) as tmp:
         staged = Path(tmp)
         if _copy(source, staged / "crumbs.db").hex() != report.get("database_sha256"):
             raise ValueError("Database checksum mismatch.")
-        if _inspect(staged, with_analysis, folder / "analysis") != report:
+        if _inspect(staged, with_analysis, images / "analysis") != report:
             raise ValueError("Copy does not match the snapshot.")
         # Reserve a fresh directory exclusively, even if an empty one appeared
         # during verification. Publish the database last. Never merge folders.
@@ -301,4 +321,7 @@ def restore(folder: Path, destination: Path):
         (staged / "crumbs.db").rename(destination / "crumbs.db")
         _sync_directory(destination)
         _sync_directory(destination.parent)
-    return {**_summary(folder, report), "restored": True}
+    result = {**_summary(folder, report), "restored": True}
+    if analysis_from is not None:
+        result["analysis_snapshot"] = images.name
+    return result

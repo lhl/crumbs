@@ -299,6 +299,70 @@ class BackupTests(TestCase):
         self.assertFalse(list(self.root.glob(".crumbs-restore-*")))
         self.assertFalse(list(empty.iterdir()))
 
+    def test_restore_pairs_a_web_backup_with_images_from_an_earlier_snapshot(self):
+        self.photos()
+        full = self.invoke("backup", "--with-analysis")
+        images = self.snapshots / full["snapshot"]
+        with self.live:
+            self.live.execute("UPDATE visits SET status='revised' WHERE id=1")
+        record = self.post(self.web())
+        latest = self.snapshots / record["snapshot"]
+        dest = self.root / "recovered"
+        result = self.invoke("restore-backup", latest, dest, "--analysis-from", images)
+        self.assertEqual(result["snapshot"], latest.name)
+        self.assertEqual(result["analysis_snapshot"], images.name)
+        self.assertTrue(result["restored"] and result["verified"] and result["analysis_included"])
+        self.assertEqual(result["analysis_bytes"], full["analysis_bytes"])
+        with closing(sqlite3.connect(dest / "crumbs.db")) as c:
+            self.assertEqual(c.execute("SELECT status FROM visits WHERE id=1").fetchone()[0], "revised")
+        self.assertEqual(len(list((dest / "analysis").iterdir())), 3)
+        for file in (dest / "analysis").iterdir():
+            donor = images / "analysis" / file.name
+            self.assertFalse(file.samefile(donor))
+            self.assertEqual(file.read_bytes(), donor.read_bytes())
+        self.assertEqual(backup.verify(latest), record)
+        self.assertEqual(backup.verify(images), full)
+
+    def test_paired_restore_requires_matching_keys_and_bytes_even_at_same_count(self):
+        self.photos()
+        images = self.snapshots / self.invoke("backup", "--with-analysis")["snapshot"]
+        latest = self.snapshots / self.invoke("backup")["snapshot"]
+        dest = self.root / "recovered"
+        with self.live:
+            self.live.execute("UPDATE media_items SET content_hash='other' WHERE content_hash='hash1'")
+        other = self.snapshots / self.invoke("backup")["snapshot"]
+        # Even a spare file with identical bytes cannot substitute a different photo.
+        photo = images / "analysis/hash1.jpg"
+        (images / "analysis/other.jpg").write_bytes(photo.read_bytes())
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            backup.restore(other, dest, analysis_from=images)
+        Image.new("RGB", (6, 5), "blue").save(photo)
+        with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+            cli.main(["restore-backup", str(latest), str(dest), "--analysis-from", str(images)])
+        self.assertIn("matching image snapshot", err.getvalue())
+        self.assertNotIn("omit", err.getvalue())
+        self.assertFalse(dest.exists())
+        self.assertFalse(list(self.root.glob(".crumbs-restore-*")))
+
+    def test_paired_restore_checks_scope_destination_and_space_before_copying(self):
+        self.photos()
+        full = self.invoke("backup", "--with-analysis")
+        images = self.snapshots / full["snapshot"]
+        record = self.invoke("backup")
+        latest = self.snapshots / record["snapshot"]
+        target = self.root / "new" / "recovered"
+        free = full["analysis_bytes"] + record["database_bytes"] - 1
+        with patch.object(backup, "_copy", side_effect=AssertionError("started copying")):
+            for source, donor, dest in ((latest, latest, target), (images, images, target),
+                                        (latest, images, images / "nested"), (latest, images, latest / "nested")):
+                with self.assertRaises(ValueError):
+                    backup.restore(source, dest, analysis_from=donor)
+                self.assertFalse(dest.exists())
+            with patch("crumbs.backup.shutil.disk_usage", return_value=Mock(free=free)), \
+                    self.assertRaises(backup.InsufficientSpace):
+                backup.restore(latest, target, analysis_from=images)
+            self.assertFalse(target.parent.exists())
+
     def test_empty_archive_can_include_an_empty_analysis_set(self):
         empty = self.root / "unused.db"
         with closing(db.connect(empty)) as c:

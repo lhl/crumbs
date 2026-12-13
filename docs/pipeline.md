@@ -182,7 +182,7 @@ The command uses SQLite [VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#va
 
 ### Restore to a new directory
 
-Use `crumbs restore-backup SNAPSHOT_DIRECTORY NEW_DIRECTORY`. Crumbs checks the working copy against the manifest on the destination volume, including any analysis images, before creating the new directory. It refuses an existing destination, even an empty folder. It leaves the active store and the snapshot alone.
+Use `crumbs restore-backup SNAPSHOT_DIRECTORY NEW_DIRECTORY`. Crumbs checks available space for the database and selected images before copying. Leave extra room for filesystem overhead and future writes. It verifies the working copy against the manifest on the destination volume before creating the new directory. It refuses an existing destination, even an empty folder. It leaves the active store and the snapshot alone.
 
 For a recovery test, set `SNAPSHOT` to your private snapshot directory. Choose an unused working directory on a volume with space for another copy of the database and any included images. Keep the same model profile for the checks and any subsequent work.
 
@@ -197,7 +197,20 @@ Compare the restored counts to the archive at backup time. For a snapshot with i
 
 Use `crumbs-shisa` in place of `crumbs` for a Shisa archive. The explicit data directory selects the restored copy. An existing `CRUMBS_DB` would override the database selection. Opening the working copy may migrate its schema. To use both copies at once, choose a different API port.
 
-The database retains its original source paths. If the originals moved, [relink photos](#verify-the-photo-archive) in the restored copy. A database-only snapshot needs a matching `analysis/` directory or a rescan of available originals for photo previews. Restore does not switch profiles, update environment settings or place a credential file in the new directory. Preview proposed file imports and removals again in the new copy. Approval codes are specific to the database path.
+The database retains its original source paths. If the originals moved, [relink photos](#verify-the-photo-archive) in the restored copy. A database-only snapshot needs matching [analysis images](#restore-images-from-a-separate-snapshot) or a rescan of available originals for photo previews. Restore does not switch profiles, update environment settings or place a credential file in the new directory. Preview proposed file imports and removals again in the new copy. Approval codes are specific to the database path.
+
+#### Restore images from a separate snapshot
+
+If you backed up the database in Status after making a full backup, you can restore later edits alongside the earlier photos. Use the database-only snapshot as `DATABASE` and the folder made with `backup --with-analysis` as `IMAGES`. Choose an unused destination outside both snapshots.
+
+```sh
+crumbs restore-backup "$DATABASE" data/recovered --analysis-from "$IMAGES"
+env -u CRUMBS_DB CRUMBS_DATA_DIR=data/recovered crumbs storage
+```
+
+Crumbs takes the database from `DATABASE` and only the analysis JPEGs and their manifest information from `IMAGES`. The restored database must reference exactly the same set of photo hashes. Crumbs decodes each copied image and checks the combined digest of the hashes and JPEG bytes before publishing the working copy. A missing or substituted image fails the restore. If you added or removed photos, use a matching image backup or restore the database alone.
+
+The report names both `snapshot` and `analysis_snapshot`. The image bytes are from the image backup date and may retain older metadata, even if you later replaced those copies. Keep the restored store private.
 
 ## Remove an import
 

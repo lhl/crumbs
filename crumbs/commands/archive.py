@@ -21,6 +21,8 @@ def register(add):
     restore = add("restore-backup", snapshot, "verify a working copy in a new private directory", store=False)
     restore.add_argument("directory", type=Path)
     restore.add_argument("destination", type=Path)
+    restore.add_argument("--analysis-from", type=Path, metavar="SNAPSHOT",
+                         help="pair a database-only backup with a snapshot of the same analysis images")
     api = add("serve", serve, "local API for the web app and Muse bridge", store=False)
     api.add_argument("--port", type=int, default=8770)
     api.add_argument("--host", default="127.0.0.1", help="bind address outside localhost requires CRUMBS_API_TOKEN")
@@ -78,7 +80,7 @@ def snapshot(_conn, args):
         if args.cmd == "verify-backup":
             report = snapshots.verify(args.directory)
         elif args.cmd == "restore-backup":
-            report = snapshots.restore(args.directory, args.destination)
+            report = snapshots.restore(args.directory, args.destination, analysis_from=args.analysis_from)
         else:
             report = snapshots.create(args.directory, args.with_analysis)
     except snapshots.InsufficientSpace:
@@ -87,6 +89,9 @@ def snapshot(_conn, args):
         if args.cmd == "verify-backup":
             raise ValueError("Backup verification failed. Keep the original store and check the snapshot files.") from None
         if args.cmd == "restore-backup":
+            if args.analysis_from is not None:
+                raise ValueError("Restore failed. Check the database-only backup, matching image snapshot "
+                                 "and new directory outside both snapshots.") from None
             raise ValueError("Restore failed. Verify the backup and choose a new directory outside the snapshot.") from None
         raise ValueError("Backup failed. Check the existing database, destination space and any selected analysis files.") from None
     print(json.dumps(report, indent=2))

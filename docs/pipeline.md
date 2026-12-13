@@ -28,8 +28,12 @@ Open **Status → Processing** for the server’s pending photo counts. When the
 | `run` | `pending.classify` and `pending.extract` | Missing a production result for the selected model, allowing any checkpoint |
 | `classify` | `standalone_pending.classify` | Missing a production classification from the configured checkpoint |
 | `extract` | `standalone_pending.extract` | Eligible under the current classifications and missing an extraction from the configured checkpoint |
+| `classify-labeled` | `comparison_pending.category` | Owner category label and no comparison classification from this checkpoint |
+| `classify-labeled --cue menu` | `comparison_pending.cues.menu` | Latest menu answer is yes or no and this checkpoint has no comparison classification |
 
 Individual commands can select thousands of photos even if `run` has nothing left to do. Comparison results never satisfy production work. Check again after a scan or classification pass, which can change the extraction count. These figures count photos. Retries and multiple prompts can increase requests. In `batch`, a positive `remote` count means a batch can send photos off the server.
+
+**Labeled comparison** appears in Status when a comparison would send photos. Its main count is for category labels. Each [cue option](model-endpoints.md#check-a-single-cue) is a separate selection and can include the same photos. Do not add the counts together. The first successful comparison saves a decision for that photo and checkpoint across all these options. Refresh the counts after each batch. The web app shows the server's configuration. Use `crumbs-shisa status` to preview the hosted launcher.
 
 **Recovered classifications** in Status (`counts.recovered_classifications` in the CLI) counts active results explicitly marked as recovered from partial replies by an older reader. Some evidence labels may be missing, which can affect which photos get a text reading. They remain active until superseded. You can [classify individual photos](#classify-selected-photos) without starting the full checkpoint batch. When shown, classification confidence is the model's own estimate.
 

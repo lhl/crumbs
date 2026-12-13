@@ -210,6 +210,21 @@ function report(body, data, reload, saved) {
       ' can send photos again when the model checkpoint changes. Refresh after classification to check how many photos need reading.');
     body.append(note);
   }
+  const labeled = data.comparison_pending;
+  if (labeled) {
+    const cues = Object.entries(labeled.cues).filter(([, count]) => count)
+      .map(([cue, count]) => `${cue} (${amount(count)})`);
+    if (labeled.category || cues.length) {
+      const row = metric('Labeled comparison', amount(labeled.category), 'Category labels pending with classify-labeled.');
+      const detail = row.querySelector('small');
+      if (cues.length) detail.append(` The --cue option selects ${cues.join(', ')}. These groups can overlap.`);
+      if (data.batch?.decision?.remote) {
+        detail.append(' A comparison can send these photos off this server.');
+        row.classList.add('archive-warning');
+      }
+      body.append(row);
+    }
+  }
   body.append(metric('Photo descriptions', amount(counts.descriptions), `${amount(counts.captions)} with captions · optional`));
   body.append(metric('Stored moments', amount(counts.current_moments), 'Timed photo groups within stops'));
   body.append(element('h2', 'Models and privacy'));

@@ -159,6 +159,16 @@ def classification_targets(conn, *, target=None, labeled_only=False, cue=None):
     ).fetchall()
 
 
+def comparison_pending(conn):
+    """Count each alternative selection with the same cache and label rules as the command."""
+    target = model_endpoints.endpoint("decision")
+
+    def count(cue=None):
+        return len(classification_targets(conn, target=target, labeled_only=True, cue=cue))
+
+    return {"category": count(), "cues": {cue: count(cue) for cue in labels.EVIDENCE}}
+
+
 def classify_selected(conn, photos) -> dict:
     """Fill missing or explicitly recovered classifications for individual photos."""
     ids = model_batch.selection(photos)

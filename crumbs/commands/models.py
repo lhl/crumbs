@@ -15,7 +15,8 @@ def register(add):
     cls.add_argument("--workers", type=int, default=4)
     selected = add("classify-photos", classify_photos, "classify selected photos with missing or recovered labels")
     selected.add_argument("photos", metavar="ID", nargs="+", help="individual photo IDs only")
-    labeled = add("classify-labeled", classify, "evaluate the decision model on owner-labeled photos only")
+    labeled = add("classify-labeled", classify,
+                  "evaluate the decision model on owner-labeled photos. Check comparison_pending in crumbs status first")
     labeled.add_argument("--workers", type=int, default=4)
     labeled.add_argument("--cue", choices=labels.EVIDENCE,
                          help="send only photos with a yes or no answer to this cue instead of category labels")

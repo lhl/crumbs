@@ -122,7 +122,7 @@ def status(conn):
         failures.append(issue)
     return {"models": models, "batch": model_endpoints.batch_summary(), "selected_evidence": model_endpoints.production_models(),
             "embedding_configured": bool(config.DINOV3_MODEL), "counts": counts, "pending": pending,
-            "standalone_pending": standalone,
+            "standalone_pending": standalone, "comparison_pending": classify.comparison_pending(conn),
             "stale": stale_stages(conn), "unfinished_runs": failures, "foursquare": foursquare.coverage(conn)}
 
 

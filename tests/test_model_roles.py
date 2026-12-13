@@ -35,14 +35,25 @@ class ModelRoleTests(TestCase):
                 classify.classify_all(c, labeled_only=True, cue="privacy_cues.faces")
             with self.assertRaises(ValueError):
                 classify.classify_all(c, labeled_only=True, pending=[1], cue="dish")
+            before = c.total_changes
+            preview = pipeline.status(c)["comparison_pending"]
+            self.assertEqual(c.total_changes, before)
+            self.assertEqual(preview["category"], 1)
+            self.assertEqual(preview["cues"]["dish"], 1)
+            self.assertEqual(preview["cues"]["menu"], 2)
+            self.assertEqual(preview["cues"]["receipt"], 0)
+            self.assertEqual(sum(preview["cues"].values()), 3)
             self.assertEqual(classify.classify_all(c, labeled_only=True, cue="receipt")["classified"], 0)
             predict.assert_not_called()
             self.assertEqual(classify.classify_all(c, labeled_only=True, cue="dish")["classified"], 1)
             self.assertEqual(predict.call_args.args[0].name, "hash3.jpg")
+            self.assertEqual(pipeline.status(c)["comparison_pending"]["cues"]["menu"], 1)
             self.assertEqual(classify.classify_all(c, labeled_only=True, cue="dish")["classified"], 0)
             self.assertEqual(classify.classify_all(c, labeled_only=True, cue="menu")["classified"], 1)
             self.assertEqual(predict.call_args.args[0].name, "hash1.jpg")
             self.assertEqual(classify.classify_all(c, labeled_only=True)["classified"], 0)
+            after = pipeline.status(c)["comparison_pending"]
+            self.assertEqual(after["category"] + sum(after["cues"].values()), 0)
             self.assertEqual(predict.call_count, 2)
         self.assertEqual(c.execute("SELECT count(*) FROM current_classification").fetchone()[0], 3)
         run, = score.compare_models(c)["cue_checks"]["evidence_types.dish"]["sample"]["runs"]

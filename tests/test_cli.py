@@ -15,8 +15,15 @@ class CommandTests(TestCase):
     def setUp(self):
         self.store = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.multiple(config, DATA_DIR=self.store, DB_PATH=self.store / "synthetic.db"))
-        self.out = self.enterContext(redirect_stdout(StringIO()))
+        self.enterContext(redirect_stdout(StringIO()))
         self.err = self.enterContext(redirect_stderr(StringIO()))
+
+    def report(self, *args, code=0):
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(cli.main(list(args)), code)
+        result = json.loads(out.getvalue())
+        self.assertIsInstance(result, dict)
+        return result
 
     def test_every_registered_reader_and_stage_has_an_individual_command(self):
         parser = cli.parser()
@@ -32,9 +39,8 @@ class CommandTests(TestCase):
                 args = parser.parse_args([stage.name])
                 self.assertEqual(args.stage.name, stage.name)
                 self.assertTrue(args.needs_store)
-                self.assertEqual(cli.main([stage.name]), 0)
-                self.assertIn(stage.name + ":", self.out.getvalue())
-        self.assertEqual(cli.main(["run", "--no-inference"]), 0)
+                self.report(stage.name)
+        self.assertEqual(list(self.report("run", "--no-inference")), [stage.name for stage in pipeline.stages()])
         with sqlite3.connect(config.DB_PATH) as conn:
             self.addCleanup(conn.close)
             self.assertEqual(pipeline.stale_stages(conn), [])
@@ -43,9 +49,7 @@ class CommandTests(TestCase):
         from test_reconcile import add_judgments
 
         def report(*args, code=0):
-            with redirect_stdout(StringIO()) as out:
-                self.assertEqual(cli.main(["calibrate", *args]), code)
-            return json.loads(out.getvalue())
+            return self.report("calibrate", *args, code=code)
 
         insufficient = report()
         self.assertEqual(insufficient["status"], "insufficient")

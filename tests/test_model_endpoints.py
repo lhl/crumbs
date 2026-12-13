@@ -40,6 +40,34 @@ class EndpointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHISA_API_KEY"):
                 target.key()
 
+    def test_cached_shisa_batches_need_no_credentials_but_missing_work_does(self):
+        os.environ.update(CRUMBS_MODEL_PROFILE="shisa", CRUMBS_ALLOW_REMOTE_MODELS="1")
+        with sqlite3.connect(":memory:") as conn, patch.object(decision, "client") as client, \
+                patch.object(models, "chat") as chat:
+            conn.row_factory = sqlite3.Row
+            db.init_schema(conn)
+            with conn:
+                conn.execute("INSERT INTO source_imports(kind,scope,source_ref) VALUES('photos','synthetic','synthetic')")
+                conn.execute("INSERT INTO media_items(id,content_hash,source_path,rel_path,import_id) "
+                             "VALUES(1,'sample','synthetic','synthetic.jpg',1)")
+                conn.execute("INSERT INTO labels(media_id,field,value) VALUES(1,'category','food')")
+            for labeled in (False, True):
+                with self.assertRaisesRegex(ValueError, "SHISA_API_KEY"):
+                    classify.classify_all(conn, labeled_only=labeled)
+                with conn:
+                    conn.execute("INSERT INTO classifications(media_id,model,checkpoint,role,labels_json) "
+                                 "VALUES(1,?,?,?,?)", (models.SHISA_DECISION, models.SHISA_DECISION,
+                                                      "comparator" if labeled else "production", '{"category":"food"}'))
+                self.assertEqual(classify.classify_all(conn, labeled_only=labeled)["classified"], 0)
+            with self.assertRaisesRegex(ValueError, "SHISA_API_KEY"):
+                extract.extract_all(conn)
+            with conn:
+                conn.execute("INSERT INTO extractions(media_id,model,checkpoint,data_json) VALUES(1,?,?,'{}')",
+                             (models.SHISA_GENERAL, models.SHISA_GENERAL))
+            self.assertEqual(extract.extract_all(conn)["extracted"], 0)
+            client.assert_not_called()
+            chat.assert_not_called()
+
     def test_override_does_not_forward_default_key(self):
         with patch.dict(os.environ, {"CRUMBS_MODEL_PROFILE": "shisa", "CRUMBS_ALLOW_REMOTE_MODELS": "1",
                                      "SHISA_API_KEY": "synthetic", "CRUMBS_GENERAL_BASE_URL": "https://example.test/service",

@@ -206,12 +206,13 @@ def classify_all(conn, workers: int = 4, *, pending=None, labeled_only=False, cu
     if labeled_only and pending is not None:
         raise ValueError("The evaluation sample is determined by owner labels")
     servers = model_endpoints.batch_targets("decision")
-    for server in servers:
-        server.key()
     model, checkpoint = servers[0].storage_model, servers[0].checkpoint
     role = "comparator" if labeled_only else "production"
     rows = pending if pending is not None else classification_targets(
         conn, target=servers[0], labeled_only=labeled_only, cue=cue)
+    if rows:
+        for server in servers:
+            server.key()
 
     def eligible(row):
         mid = row["id"]

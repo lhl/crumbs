@@ -198,9 +198,10 @@ def extract_all(conn, workers: int = 4, *, pending=None, run=None, expected=None
     if workers < 1:
         raise ValueError("workers must be at least 1")
     servers = model_endpoints.batch_targets("vision")
-    for server in servers:
-        server.key()
     targets = pending if pending is not None else extraction_targets(conn)
+    if targets:
+        for server in servers:
+            server.key()
 
     def eligible(row):
         mid = row["id"]

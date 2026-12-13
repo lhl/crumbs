@@ -36,6 +36,8 @@ New analysis images have metadata removed after orientation. Before sending any 
 
 Install with `pip install -e '.[shisa]'`. Use `crumbs-shisa` in place of `crumbs` to enable both hosted settings for one command. For example, `crumbs-shisa init-db` creates a separate store in `data/crumbs-shisa/`. Explicit `CRUMBS_DATA_DIR` and `CRUMBS_DB` settings still take precedence. Check those settings before running a batch.
 
+`status` and `compare-models` work offline without a model key. Fully cached `classify`, `classify-labeled` and `extract` batches also return zero work without a key. If any photos need processing, Crumbs checks credentials for the configured servers before starting requests. Use `check-models` with generated images to verify a live connection.
+
 To use the profile with the regular `crumbs` command, choose a data directory explicitly. In the shell or service environment that runs Crumbs, provide `SHISA_API_KEY` through your secret manager or an ignored `.env` file you load explicitly. Crumbs does not automatically load `.env`. Then run:
 
 ```sh

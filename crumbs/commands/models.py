@@ -62,7 +62,7 @@ def _batch(conn, args, role, reader, **kwargs):
         stats = model_batch.record(conn, args.cmd, model, reader, workers=args.workers, **kwargs)
     except model_batch.Incomplete as error:
         stats = error.stats
-    print("extract:" if args.cmd == "extract" else args.cmd, stats)
+    print(json.dumps(stats, indent=2))
     return int(bool(stats["failed"] or stats["unattempted"]))
 
 
@@ -147,7 +147,7 @@ def score(conn, args):
 def embed(conn, args):
     from ..embed import embed_all
 
-    print("embed:", embed_all(conn))
+    print(json.dumps(embed_all(conn), indent=2))
 
 
 def check_models(_conn, args):

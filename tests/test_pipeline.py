@@ -1,11 +1,13 @@
 """Pipeline planning over synthetic observations and model responses."""
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import sqlite3
 from unittest import TestCase
 from unittest.mock import patch
 from urllib.error import URLError
 
-from crumbs import config, db, pipeline, runs
+from crumbs import cli, config, db, pipeline, runs
 from test_ask_review import build_store
 
 
@@ -19,6 +21,19 @@ class PipelineTests(TestCase):
         model = patch.object(config, "DINOV3_MODEL", "")
         model.start()
         self.addCleanup(model.stop)
+
+    def test_individual_stage_reports_are_json_objects(self):
+        parser = cli.parser()
+        for stage in pipeline.stages():
+            args = parser.parse_args([stage.name])
+            with self.subTest(stage=stage.name), redirect_stdout(StringIO()) as out:
+                args.handler(self.c, args)
+                self.assertIsInstance(json.loads(out.getvalue()), dict)
+        args = parser.parse_args(["embed"])
+        stats = {"embedded": 3, "seconds": 1.5, "img_per_s": 2.0}
+        with patch("crumbs.embed.embed_all", return_value=stats), redirect_stdout(StringIO()) as out:
+            args.handler(self.c, args)
+            self.assertEqual(json.loads(out.getvalue()), stats)
 
     def test_noop_then_only_affected_stages(self):
         c = self.c

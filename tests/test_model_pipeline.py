@@ -472,7 +472,7 @@ class PipelineTests(unittest.TestCase):
         try:
             failed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(failed.returncode, 1, failed.stderr)
-            self.assertIn("'unattempted': 3", failed.stdout)
+            self.assertEqual(json.loads(failed.stdout), {"targets": 5, "extracted": 0, "failed": 2, "unattempted": 3})
             issue, = pipeline.status(self.conn)["unfinished_runs"]
             self.assertEqual((issue["stage"], issue["status"]), ("extract", "failed"))
             self.assertEqual([issue["progress"][key] for key in ("total", "saved", "failed")], [5, 0, 2])
@@ -480,10 +480,10 @@ class PipelineTests(unittest.TestCase):
             ModelHandler.unavailable = False
             passed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(passed.returncode, 0, passed.stderr)
-            self.assertIn("'extracted': 5", passed.stdout)
+            self.assertEqual(json.loads(passed.stdout), {"targets": 5, "extracted": 5, "failed": 0, "unattempted": 0})
             resumed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(resumed.returncode, 0, resumed.stderr)
-            self.assertIn("'targets': 0", resumed.stdout)
+            self.assertEqual(json.loads(resumed.stdout), {"targets": 0, "extracted": 0, "failed": 0, "unattempted": 0})
             self.assertEqual(self.conn.execute("SELECT DISTINCT checkpoint FROM extractions").fetchall()[0][0],
                              "synthetic-fp8")
             self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM extractions").fetchone()[0], 5)
@@ -497,6 +497,14 @@ class PipelineTests(unittest.TestCase):
             for body in ModelHandler.bodies:
                 self.assertEqual(body["model"], "synthetic-fp8")
                 self.assertIn("json_schema", body["response_format"])
+            with self.conn:
+                self.conn.execute("INSERT INTO labels(media_id,field,value) VALUES(1,'category','food')")
+            for name, selected in (("classify-labeled", 1), ("classify", 5), ("classify-labeled", 0)):
+                run = subprocess.run([*command[:3], name], env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(json.loads(run.stdout), {
+                    "pending_before": selected, "classified": selected, "failed": 0, "unattempted": 0})
+            self.assertEqual(len(ModelHandler.bodies), count + 6)
         finally:
             server.shutdown()
             server.server_close()

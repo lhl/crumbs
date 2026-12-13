@@ -13,6 +13,8 @@ crumbs runs
 
 Source import commands such as `import-tripit`, `import-photos` and `import-foursquare` write one JSON object with their counts to standard output. `sync-foursquare` writes the final counts there too, with progress on standard error. Scripts that parsed the earlier command prefix and Python dictionary should read JSON instead. Check the exit code as well. A photo import can report individual analysis failures and exit unsuccessfully.
 
+`run`, individual reconstruction stages such as `group`, and `embed`, `classify`, `classify-labeled` and `extract` also return JSON reports. The three classification and extraction commands write progress to standard error. On a partial batch, they still report counts and exit with code 1. Check `failed` and `unattempted` before resuming. A setup error can end the command before it writes a report.
+
 The registry in `crumbs/sources/` handles CLI registration and inventory. New readers accept a connection and parsed arguments, validate the source-specific format, own their transactions and return aggregate statistics. Attach a reader to a source with a count query, source import kinds, evidence description and explicit network setting. Keep private values out of both output and validation messages.
 
 `status` reports the selected model roles, evidence counts, missing inferences, stale reconstruction stages and the latest unsuccessful or unfinished stage runs. It does not contact model servers.

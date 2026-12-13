@@ -64,7 +64,7 @@ def standalone(conn, args):
         result = args.stage.action(conn, budget=args.budget)
     else:
         result = args.stage.action(conn)
-    print(args.cmd + ":", result)
+    print(json.dumps(result, indent=2))
 
 
 def evaluate_names(conn, args):

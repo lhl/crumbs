@@ -45,6 +45,16 @@ The first run after migration rebuilds derived records. Later runs use database 
 
 A directory scan rereads metadata and hashes files. There is no persistent directory watcher. Run again after adding photos, importing places, syncing check-ins or changing models.
 
+### Embed photos locally
+
+`crumbs status` reports missing vectors under `pending.embed`. `crumbs embed` fills those gaps using the analysis copies. It skips model loading when the selected label already covers every photo.
+
+Install the `models` extra with matching PyTorch and Torchvision builds. Set `DINOV3_MODEL` to a trusted local DINOv3 ViT directory with safetensors weights, model configuration and image processor configuration. Crumbs loads these files offline. The default `DINOV3_LABEL` identifies ViT-L/16 trained on LVD-1689M. Choose a distinct label for any other checkpoint and keep it set for retrieval. Matching vector dimensions alone cannot establish that two checkpoints are compatible.
+
+An invalid batch, a photo replacement or a competing write to the same vector stops the command. Previously completed batches stay saved. Check the configuration and `crumbs status` before resuming.
+
+### Rebuild stops and trips
+
 In `crumbs run`, the `group` stage builds photo stops. The `trips` stage then uses the stored stops, photo times and location observations to reconstruct home periods and trips. Changes confined to trip grouping refresh trips and legs without replacing stop IDs, place candidates or review questions. The standalone `crumbs group` command still rebuilds stops and trips together in one transaction.
 
 For troubleshooting, `crumbs trips`, `crumbs moments`, `crumbs segments` and `crumbs place-links` each force a single stage using the inputs already present. They can leave dependent results stale. Use `crumbs run --no-inference` afterward to check dependencies and refresh the local archive. It can repeat a manually run stage to bring its recorded input and output versions up to date.
@@ -54,6 +64,8 @@ Each rebuild first infers groups, then applies owner splits and joins between co
 The `moments` stage stores ordered membership within each stop. The [moment boundaries](history.md) depend only on photo times, offsets and visit membership. History and Ask use the same grouping rule on demand if the snapshot is missing or stale. They read the selected model’s evidence at query time. Rebuilding moments never changes a place or a correction.
 
 The `segments` stage uses grouped stops, trips, home periods and overnight GPS dwells to build [trip legs](history.md#trip-legs). Owner stay answers update the confirmation counts when you read a trip. They do not change the movement observations.
+
+### Import photo formats
 
 Photo imports recognize JPEG, PNG, HEIC, WebP and DNG, including uppercase extensions. ExifTool reads the recorded image dimensions and available time and GPS fields. Analysis images are oriented for display.
 

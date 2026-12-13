@@ -1,18 +1,17 @@
-"""DINOv3 embedding stage (EMB-01/05): embed every analysis image and store
-float32 vectors in SQLite. Runs on the processing box (ROCm torch).
+"""Embed missing analysis images with a local DINOv3 checkpoint.
 
-Model is env-selected (DINOV3_MODEL) so mirror/official checkpoints can be
-swapped without code changes; the model string stored per row records which
-checkpoint produced the vectors.
+SQLite stores float32 vectors under the configured DINOV3_LABEL. The caller
+must keep different checkpoints in separate embedding spaces.
 """
 
 from heapq import nlargest
+from importlib import import_module
 import os
-import struct
+from pathlib import Path
 import threading
 import time
 
-from . import config
+from . import config, runs
 
 # Label stored with every vector. Defaults to the ViT-L/16 LVD-1689M checkpoint
 # the corpus was embedded with; set DINOV3_LABEL when DINOV3_MODEL points at a
@@ -29,47 +28,80 @@ def _device(torch) -> str:
     return "cpu"
 
 
-def embed_all(conn, batch_size: int = 32) -> dict:
-    from importlib import import_module
-
+def _encoder():
+    root = Path(config.DINOV3_MODEL).expanduser()
+    if not config.DINOV3_MODEL or not root.is_dir():
+        raise ValueError("Set DINOV3_MODEL to a local DINOv3 checkpoint directory.")
     try:
         torch = import_module("torch")
         Image = import_module("PIL.Image")
         transformers = import_module("transformers")
+        device = _device(torch)
+        proc = transformers.DINOv3ViTImageProcessor.from_pretrained(str(root), local_files_only=True)
+        model, info = transformers.DINOv3ViTModel.from_pretrained(
+            str(root), dtype=torch.float32, local_files_only=True, use_safetensors=True, output_loading_info=True)
+        if any(info.values()):
+            raise ValueError("Incompatible model weights")
+        model = model.to(device).eval()
     except ImportError:
-        raise ImportError("Install the models extra to compute DINOv3 embeddings") from None
+        raise ValueError("Install the models extra with compatible PyTorch and Torchvision builds.") from None
+    except Exception:
+        raise ValueError("Cannot load the local DINOv3 processor or safetensors weights.") from None
 
-    model_dir = config.DINOV3_MODEL
-    if not model_dir:
-        raise SystemExit("DINOV3_MODEL env var must point at a local DINOv3 checkpoint")
-    device = _device(torch)
-    model = transformers.DINOv3ViTModel.from_pretrained(model_dir, dtype=torch.float32).to(device).eval()
-    proc = transformers.DINOv3ViTImageProcessor.from_pretrained(model_dir)
+    def encode(chunk):
+        try:
+            images = []
+            for row in chunk:
+                with Image.open(config.ANALYSIS_DIR / f"{row['content_hash']}.jpg") as image:
+                    images.append(image.convert("RGB"))
+            inputs = proc(images=images, return_tensors="pt").to(device)
+            with torch.no_grad():
+                return model(**inputs).pooler_output.float().cpu().numpy()
+        except Exception:
+            raise ValueError("DINOv3 embedding failed. Check the analysis images and available memory.") from None
 
+    return encode
+
+
+def embed_all(conn, batch_size: int = 32) -> dict:
+    import numpy as np
+
+    if batch_size < 1:
+        raise ValueError("Expected a positive embedding batch size")
     rows = conn.execute(
         """SELECT m.id, m.content_hash FROM media_items m
            LEFT JOIN embeddings e ON e.media_id = m.id AND e.model = ?
            WHERE e.media_id IS NULL ORDER BY m.id""",
         (MODEL_LABEL,),
     ).fetchall()
-    done, t0 = 0, time.time()
+    if not rows:
+        return {"embedded": 0, "seconds": 0.0, "img_per_s": None}
+    encode = _encoder()
+    t0 = time.monotonic()
+    dim = None
     for i in range(0, len(rows), batch_size):
         chunk = rows[i : i + batch_size]
-        # convert("RGB"): grayscale-source photos otherwise produce 1-channel
-        # tensors and crash the batch stack (found on the 2025/2026 corpus).
-        imgs = [Image.open(config.ANALYSIS_DIR / f"{r['content_hash']}.jpg").convert("RGB") for r in chunk]
-        inputs = proc(images=imgs, return_tensors="pt").to(device)
-        with torch.no_grad():
-            out = model(**inputs).pooler_output.float().cpu()
-        for r, vec in zip(chunk, out):
-            blob = struct.pack(f"<{vec.numel()}f", *vec.tolist())
-            conn.execute(
-                "INSERT OR REPLACE INTO embeddings (media_id, model, dim, vector) VALUES (?, ?, ?, ?)",
-                (r["id"], MODEL_LABEL, int(vec.numel()), blob),
-            )
-        conn.commit()
-        done += len(chunk)
-    dt = time.time() - t0
+        out = np.asarray(encode(chunk), dtype="<f4")
+        if (out.ndim != 2 or out.shape[0] != len(chunk) or not out.shape[1] or
+                not np.isfinite(out).all() or not out.any(axis=1).all()):
+            raise ValueError("Invalid DINOv3 embedding batch")
+        with runs.atomic(conn) as batch:
+            if dim is None:
+                dim = out.shape[1]
+                if batch.execute("SELECT 1 FROM embeddings WHERE model=? AND dim<>? LIMIT 1", (MODEL_LABEL, dim)).fetchone():
+                    raise ValueError("Embedding dimensions differ. Check DINOV3_MODEL and DINOV3_LABEL.")
+            if out.shape[1] != dim:
+                raise ValueError("Inconsistent DINOv3 embedding dimensions")
+            for r, vec in zip(chunk, out, strict=True):
+                saved = batch.execute("""
+                    INSERT INTO embeddings (media_id, model, dim, vector)
+                    SELECT id,?,?,? FROM media_items WHERE id=? AND content_hash=?
+                    ON CONFLICT(media_id,model) DO NOTHING
+                """, (MODEL_LABEL, dim, vec.tobytes(), r["id"], r["content_hash"]))
+                if not saved.rowcount:
+                    raise ValueError("A photo or embedding changed during processing. Check status and rerun.")
+    dt = time.monotonic() - t0
+    done = len(rows)
     return {"embedded": done, "seconds": round(dt, 1), "img_per_s": round(done / dt, 1) if dt else None}
 
 

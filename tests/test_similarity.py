@@ -1,9 +1,10 @@
 """Local cosine search on synthetic features, without a model checkpoint."""
 import struct
+from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from crumbs import agent, embed
+from crumbs import agent, config, embed
 from test_checkins import fixture
 
 
@@ -23,6 +24,62 @@ class SimilarTests(TestCase):
     def setUp(self):
         self.c = fixture()
         self.addCleanup(self.c.close)
+
+    def test_embed_reuses_completed_work_without_loading_local_models(self):
+        with patch.object(embed, "_encoder") as loader:
+            loader.return_value.side_effect = [[[3, 4], [1, 0]], [[0, 2]]]
+            self.assertEqual(embed.embed_all(self.c, batch_size=2)["embedded"], 3)
+            self.assertEqual(embed.embed_all(self.c), {"embedded": 0, "seconds": 0, "img_per_s": None})
+            loader.assert_called_once()
+        self.assertEqual(self.c.execute("SELECT vector FROM embeddings WHERE media_id=1").fetchone()[0],
+                         struct.pack("<2f", 3, 4))
+        with patch.object(embed, "MODEL_LABEL", "different"), patch.object(config, "DINOV3_MODEL", ""):
+            with self.assertRaisesRegex(ValueError, "DINOV3_MODEL"):
+                embed.embed_all(self.c)
+
+    def test_embed_only_loads_local_complete_weights(self):
+        library = MagicMock()
+        processor = library.DINOv3ViTImageProcessor.from_pretrained
+        model = library.DINOv3ViTModel.from_pretrained
+        model.return_value = MagicMock(), {"missing_keys": ["omitted"]}
+        with TemporaryDirectory() as root, patch.object(config, "DINOV3_MODEL", root), \
+                patch.object(embed, "import_module", return_value=library):
+            with self.assertRaisesRegex(ValueError, "safetensors"):
+                embed.embed_all(self.c)
+            self.assertTrue(processor.call_args.kwargs["local_files_only"])
+            self.assertTrue(model.call_args.kwargs["local_files_only"])
+            self.assertTrue(model.call_args.kwargs["use_safetensors"])
+            self.assertTrue(model.call_args.kwargs["output_loading_info"])
+
+    def test_embed_stops_on_invalid_batches_and_can_resume(self):
+        with patch.object(embed, "_encoder") as loader:
+            loader.return_value.side_effect = [
+                [[0, 1]], [[0, 0]], [[1, 1]], [[float("inf"), 1], [1, 2]], [[1], [2]], [[1, 0], [1, 2]]]
+            with self.assertRaisesRegex(ValueError, "Invalid"):
+                embed.embed_all(self.c, batch_size=1)
+            for error in ("Invalid", "Invalid", "dimensions"):
+                with self.assertRaisesRegex(ValueError, error):
+                    embed.embed_all(self.c)
+                self.assertEqual(self.c.execute("SELECT count(*) FROM embeddings").fetchone()[0], 1)
+            self.assertEqual(embed.embed_all(self.c)["embedded"], 2)
+
+    def test_embed_rolls_back_the_batch_on_a_photo_or_vector_change(self):
+        def changed(chunk):
+            self.assertFalse(self.c.in_transaction)
+            with self.c:
+                if replace_photo:
+                    self.c.execute("UPDATE media_items SET content_hash='other' WHERE id=2")
+                else:
+                    put(self.c, 2, 9, 8)
+            return [[1, 0] for row in chunk]
+
+        for replace_photo in (True, False):
+            with self.subTest(photo=replace_photo), patch.object(embed, "_encoder", return_value=changed):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    embed.embed_all(self.c)
+                self.assertFalse(self.c.execute("SELECT 1 FROM embeddings WHERE media_id=1").fetchone())
+        self.assertEqual(self.c.execute("SELECT vector FROM embeddings WHERE media_id=2").fetchone()[0],
+                         struct.pack("<2f", 9, 8))
 
     def test_exact_ranking_and_metadata(self):
         add_vectors(self.c)

@@ -215,7 +215,20 @@ The `routing` part of `crumbs compare-models` simulates the same eligibility rul
 - `active` and `candidate` count the photos each run would send to extraction. `added` and `lost` describe a switch. `union` shows the workload if either model can request extraction.
 - `marked` counts owner food labels and positive marks for dish, menu, receipt, sign or storefront. The production rule can also route documents. The historical runs lacked that question so a document mark alone is outside this reference set. Missing marks leave the usefulness of many reads unknown.
 
-On the 440-photo historical comparison, the active rule selected 117 photos, including 69 of 71 marked targets. The two saved Shisa runs each selected 195, including 67 marked targets. Combining either with the active decisions selected 206 and covered all 71. The resulting 89 extra reads would recover two known targets. No routing change follows from these counts.
+`incremental_reads` shows how much work would remain for `crumbs run` if you changed only the decision model. It uses the same comparison photos and holds the active vision model fixed. `sample_incremental_reads` covers the independent sample.
+
+- `cached` and `unread` split the comparison photos by whether the active vision model already has a reading. A production reading from an earlier checkpoint counts. A comparison run or a different vision model does not.
+- `active`, `candidate`, `added`, `lost` and `union` here count only unread photos. `targets` counts photos with an owner food label or a mark for any current extraction cue, including documents. A model can select a target for a different reason than the owner. Changing the vision model too can make more readings necessary.
+
+On the historical set of 440 photos, 122 had active readings, covering all 75 owner targets including documents. The following comparison used saved Shisa DE decisions offline.
+
+| Decision source | Eligible before cache | Marked under shared cues | New reads with existing vision model |
+| --- | ---: | ---: | ---: |
+| Active Glimmer | 117 | 69 of 71 | 0 |
+| Hosted Shisa DE | 195 | 67 of 71 | 86 |
+| Local Shisa DE | 195 | 67 of 71 | 87 |
+
+Combining either Shisa run with the active decisions selected 206 photos and covered all 71 shared targets before checking the cache. The additional unread photos need direct review to assess their value.
 
 ### Run a decision comparison
 

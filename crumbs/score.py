@@ -223,8 +223,8 @@ def marked_targets(truth):
             or shared_triggers.intersection(labels.get("evidence", []))}
 
 
-def _routing(truth, active, categories, cues):
-    """Count incremental image reads on a common slice. Unmarked evidence stays unknown."""
+def _routing(truth, active, categories, cues, cached):
+    """Compare eligibility and remaining reads with the current vision model."""
     from .extract import routes_to_extraction
 
     photos = truth.keys() & active.keys()
@@ -233,11 +233,22 @@ def _routing(truth, active, categories, cues):
     proposed = {mid for mid in photos if routes_to_extraction(
         {"category": categories[mid], "evidence_types": cues[mid]["evidence_types"]})}
 
-    def counts(group):
-        return {"photos": len(group), "marked": len(group & marked)}
+    choices = {"active": current, "candidate": proposed, "added": proposed - current,
+               "lost": current - proposed, "union": current | proposed}
+    eligible = {"photos": len(photos), "marked": len(marked), **{
+        name: {"photos": len(group), "marked": len(group & marked)} for name, group in choices.items()}}
 
-    return {"photos": len(photos), "marked": len(marked), "active": counts(current), "candidate": counts(proposed),
-            "added": counts(proposed - current), "lost": counts(current - proposed), "union": counts(current | proposed)}
+    # A document can require a real read even when a historical comparator
+    # never asked that question. Keep the shared-cue benchmark above intact.
+    targets = {mid for mid in photos if routes_to_extraction(
+        {"category": truth[mid]["category"][0], "evidence_types": truth[mid].get("evidence")})}
+
+    def counts(group):
+        return {"photos": len(group), "targets": len(group & targets)}
+
+    remaining = {"cached": counts(photos & cached), "unread": counts(photos - cached),
+                 **{name: counts(group - cached) for name, group in choices.items()}}
+    return eligible, remaining
 
 
 def _file_evidence(row):
@@ -385,9 +396,14 @@ def _compare_models(conn, files):
     common_cues = set(truth).intersection(*evidence.values()) if evidence else set()
     reviewed = {m: annotations[m] for m in common_cues}
     sample_reviews = {m: reviewed[m] for m in sample if m in reviewed}
-    active = {mid: json.loads(data) for mid, data in conn.execute(
-        """SELECT media_id, labels_json FROM current_classification
-           WHERE media_id IN (SELECT value FROM json_each(?))""", (json.dumps(list(common_cues)),))}
+    active, cached = {}, set()
+    for mid, data, reading in conn.execute(
+        """SELECT c.media_id,c.labels_json,e.id FROM current_classification c
+           LEFT JOIN current_extraction e ON e.media_id=c.media_id
+           WHERE c.media_id IN (SELECT value FROM json_each(?))""", (json.dumps(list(common_cues)),)):
+        active[mid] = json.loads(data)
+        if reading is not None:
+            cached.add(mid)
     runs = []
     for key, output in models.items():
         name, checkpoint, role = key
@@ -400,10 +416,11 @@ def _compare_models(conn, files):
                                        **({"sample": probabilities.food_scores(sample, values)} if sample else {})}
         if key in evidence:
             run["common_evidence"] = evidence_scores(reviewed, evidence[key], SHARED_EVIDENCE)
-            run["routing"] = _routing(reviewed, active, output, evidence[key])
+            run["routing"], run["incremental_reads"] = _routing(reviewed, active, output, evidence[key], cached)
             if sample_reviews:
                 run["sample_evidence"] = evidence_scores(sample_reviews, evidence[key], SHARED_EVIDENCE)
-                run["sample_routing"] = _routing(sample_reviews, active, output, evidence[key])
+                run["sample_routing"], run["sample_incremental_reads"] = _routing(
+                    sample_reviews, active, output, evidence[key], cached)
         runs.append(run)
     return {"labeled": len(truth), "food": sum(t == "food" for t in truth.values()),
             "cue_checks": cue_metrics,

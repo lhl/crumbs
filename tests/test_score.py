@@ -157,3 +157,35 @@ class ScoreTests(TestCase):
             c.execute("DELETE FROM classifications WHERE model='muse-glimmer-30b'")
         run = next(r for r in score.compare_models(c)["runs"] if r["model"] == "test")
         self.assertEqual(run["routing"]["photos"], 0)
+        self.assertEqual(run["incremental_reads"]["unread"], {"photos": 0, "targets": 0})
+
+    def test_incremental_reads_reuse_only_active_extractions_and_include_document_targets(self):
+        from crumbs import extract
+
+        c = self.c
+        with c:
+            c.execute("INSERT INTO labels(media_id,field,value) VALUES (3,'evidence','document')")
+            c.execute("UPDATE labels SET method='sample' WHERE media_id IN (1,3)")
+            c.execute("""UPDATE classifications SET labels_json=CASE WHEN media_id=3
+                         THEN '{"category":"trip","evidence_types":[]}'
+                         ELSE '{"category":"food","evidence_types":["dish"]}' END
+                         WHERE model!='synthetic'""")
+            c.execute("UPDATE extractions SET checkpoint='earlier' WHERE media_id=1")
+            c.execute("UPDATE extractions SET role='comparator' WHERE media_id=2")
+            c.execute("UPDATE extractions SET model='different' WHERE media_id=3")
+            c.executemany("INSERT INTO classifications(media_id,model,checkpoint,role,labels_json) "
+                          "VALUES (?,'candidate','v1','comparator',?)",
+                          [(m, json.dumps({"category": "trip", "evidence_types": ["document"] if m == 3 else []}))
+                           for m in (1, 2, 3)])
+        changes = c.total_changes
+        result = next(r for r in score.compare_models(c)["runs"] if r["model"] == "candidate")
+        self.assertEqual(c.total_changes, changes)
+        self.assertEqual(result["routing"]["marked"], 2)
+        self.assertEqual(result["routing"]["lost"]["photos"], 2)
+        self.assertEqual(result["routing"]["candidate"], {"photos": 1, "marked": 0})
+        self.assertEqual([row["id"] for row in extract.extraction_targets(c, active=True)], [2])
+        one, two = {"photos": 1, "targets": 1}, {"photos": 2, "targets": 2}
+        self.assertEqual(result["incremental_reads"], {
+            "cached": one, "unread": two, "active": one, "candidate": one, "added": one, "lost": one, "union": two})
+        self.assertEqual(result["sample_incremental_reads"]["lost"], {"photos": 0, "targets": 0})
+        self.assertEqual(result["sample_incremental_reads"]["added"], one)

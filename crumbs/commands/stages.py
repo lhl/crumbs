@@ -90,7 +90,7 @@ def index_live_photos(conn, args):
 def backfill_time(conn, args):
     from ..importer import backfill_time
 
-    print("backfill-time:", backfill_time(conn))
+    print(json.dumps(backfill_time(conn), indent=2))
 
 
 def evaluate_places(conn, args):

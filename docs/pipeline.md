@@ -273,7 +273,9 @@ Crumbs hashes supported files and remembers additional paths for exact matches. 
 
 `matched` counts recognized files, `matched_photos` counts distinct photos they match and `linked` counts newly remembered paths. Two files can match the same photo. A replay adds no duplicate links. You can [withdraw a relocation batch](#remove-an-import) without deleting the files. A regular photo import can also remember paths to duplicate files, and will import new photos.
 
-The first import path and capture facts stay intact. Verification, [region crops](regions.md) and `crumbs backfill-time` can use matching copies at their new locations. Backfill checks the digest before reading EXIF and uses the original relative path for filename or folder dates. To update grouping after a successful time backfill, run `crumbs run --no-inference`.
+The first import path and capture facts stay intact. Verification, [region crops](regions.md) and `crumbs backfill-time` can use matching copies at their new locations. Backfill checks the digest before and after reading EXIF. If the file changes, Crumbs ignores its metadata and counts it under `unverified_original`. Filename and folder dates always use the original relative path.
+
+Backfill reports progress on standard error and writes a JSON summary on success. If another process changes a clock record being filled, the current batch rolls back. Rerun after the other writer finishes. Run `crumbs run --no-inference` to update grouping after a successful time backfill.
 
 ### Camera clocks and GPS
 

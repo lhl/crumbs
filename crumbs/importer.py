@@ -9,6 +9,7 @@ use ImageMagick. ExifTool supplies metadata in batches.
 
 import math
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -152,7 +153,8 @@ def backfill_time(conn, batch: int = 2000, reader=read_exif) -> dict:
     empty fields are filled; recorded values are never replaced. Originals
     that are no longer reachable are counted and skipped."""
     rows = conn.execute(
-        "SELECT id, content_hash, source_path, rel_path, captured_local, captured_offset_min, gps_utc, captured_at_source "
+        "SELECT id, content_hash, source_path, rel_path, captured_local, captured_offset_min, gps_utc, "
+        "captured_at_source, captured_precision "
         "FROM media_items WHERE captured_offset_min IS NULL OR gps_utc IS NULL OR captured_local IS NULL "
         "ORDER BY id").fetchall()
     stats = {"checked": 0, "missing_original": 0, "unverified_original": 0,
@@ -164,26 +166,45 @@ def backfill_time(conn, batch: int = 2000, reader=read_exif) -> dict:
                     for r in chunk}
         present = [path for path, _ in verified.values() if path is not None]
         exif = reader(present, TIME_TAGS) if present else {}
+        updates = []
         for r in chunk:
             stats["checked"] += 1
             path, status = verified[r["id"]]
+            # A moved file can be replaced between the initial digest and
+            # the end of the metadata read. Check the exact path again.
+            if path is not None and originals.verified(str(path), r["content_hash"])[0] is None:
+                path, status = None, "changed"
             if path is None:
                 stats["missing_original" if status == "missing" else "unverified_original"] += 1
             # File and folder dates refer to the first import even if it has moved.
             t = capture_fields(r["rel_path"], exif.get(str(path), {}) if path is not None else {})
             recovered = r["captured_local"] is None and t["captured_local"] is not None
+            fields = {}
             if recovered:
-                conn.execute(
-                    "UPDATE media_items SET captured_local=?, captured_precision=?, captured_at_source=? WHERE id=?",
-                    (t["captured_local"], t["captured_precision"], t["captured_at_source"], r["id"]))
+                fields.update({key: t[key] for key in ("captured_local", "captured_precision", "captured_at_source")})
                 stats["dated"][t["captured_at_source"]] = stats["dated"].get(t["captured_at_source"], 0) + 1
             if (r["captured_offset_min"] is None and t["captured_offset_min"] is not None
                     and (recovered or (r["captured_at_source"] == "exif" and t["captured_local"] == r["captured_local"]))):
-                conn.execute("UPDATE media_items SET captured_offset_min=? WHERE id=?", (t["captured_offset_min"], r["id"]))
+                fields["captured_offset_min"] = t["captured_offset_min"]
                 stats["offset_filled"] += 1
             if r["gps_utc"] is None and t["gps_utc"] is not None:
-                conn.execute("UPDATE media_items SET gps_utc=? WHERE id=?", (t["gps_utc"], r["id"]))
+                fields["gps_utc"] = t["gps_utc"]
                 stats["gps_utc_filled"] += 1
-        conn.commit()
-        print(f"backfill-time: {min(i + batch, len(rows))}/{len(rows)}", flush=True)
+            if fields:
+                updates.append((r, fields))
+        # Hold the writer lock only while saving. Never overwrite clock
+        # evidence supplied by another process during the file checks.
+        with conn:
+            for before, fields in updates:
+                assignments = ",".join(f"{key}=?" for key in fields)
+                saved = conn.execute(f"""
+                    UPDATE media_items SET {assignments}
+                    WHERE id=? AND content_hash=? AND captured_local IS ? AND captured_offset_min IS ?
+                      AND gps_utc IS ? AND captured_at_source IS ? AND captured_precision IS ?
+                """, (*fields.values(), before["id"], before["content_hash"], before["captured_local"],
+                      before["captured_offset_min"], before["gps_utc"], before["captured_at_source"],
+                      before["captured_precision"]))
+                if not saved.rowcount:
+                    raise ValueError("Photo or clock evidence changed during backfill. Check the archive and retry.")
+        print(f"backfill-time: {min(i + batch, len(rows))}/{len(rows)}", file=sys.stderr, flush=True)
     return stats
